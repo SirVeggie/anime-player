@@ -1,7 +1,7 @@
 //! CEF's side of the offscreen webview: its render handler (view size, screen scale and
 //! paint buffers, handed to the compositor) and cursor changes.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use cef::rc::Rc;
@@ -17,6 +17,7 @@ const UI_FRAME_RATE: i32 = 120;
 
 thread_local! {
     /// The main window's offscreen browser (CEF UI thread, which is the main thread).
+    static CURSOR_HIDDEN: Cell<bool> = const { Cell::new(false) };
     static BROWSER: RefCell<Option<cef::Browser>> = const { RefCell::new(None) };
 }
 
@@ -117,17 +118,19 @@ pub fn offscreen() -> Offscreen {
     offscreen
 }
 
-/// CEF cursor changes, on the CEF UI thread (the main thread). `cursor: none` hides it,
-/// which the player uses while idle.
+/// Player visibility owns hiding. CEF can report a stale CSS cursor on click
+/// and omit its matching restore when controls return under a moving pointer.
+pub(super) fn set_cursor_hidden(hidden: bool) {
+    CURSOR_HIDDEN.set(hidden);
+    super::input::with_window(|window| window.set_cursor_visible(!hidden));
+}
+
 fn on_cursor(cursor: cef::CursorType, _info: Option<&cef::CursorInfo>) {
-    let cursor = Ct::from(cursor);
+    if CURSOR_HIDDEN.get() {
+        return;
+    }
     super::input::with_window(|window| {
-        if cursor == Ct::CT_NONE {
-            window.set_cursor_visible(false);
-            return;
-        }
-        window.set_cursor_visible(true);
-        window.set_cursor(Cursor::Icon(cursor_icon(cursor)));
+        window.set_cursor(Cursor::Icon(cursor_icon(Ct::from(cursor))));
     });
 }
 

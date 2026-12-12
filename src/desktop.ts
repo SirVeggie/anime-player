@@ -33,16 +33,32 @@ export function watchMonitorScale() {
 export function beginWindowDrag(e: React.MouseEvent) {
   if (e.button !== 0) return;
   const { clientX, clientY } = e;
+  const grab = {
+    x: clientX / window.innerWidth,
+    y: clientY / window.innerHeight,
+  };
+  let frame = 0;
+  let dragging = false;
   const stop = () => {
+    cancelAnimationFrame(frame);
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", stop);
     window.removeEventListener("blur", stop);
   };
   const move = (event: MouseEvent) => {
     if (!(event.buttons & 1)) return stop();
-    if (Math.hypot(event.clientX - clientX, event.clientY - clientY) < 4) return;
-    stop();
-    void invoke("desktop_drag").catch(console.warn);
+    const distance = Math.hypot(event.clientX - clientX, event.clientY - clientY);
+    if (frame || distance < (dragging ? 1 : 4)) return;
+    dragging = true;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      void invoke<boolean>("desktop_drag", grab).then((active) => {
+        if (!active) stop();
+      }).catch((error) => {
+        stop();
+        console.warn(error);
+      });
+    });
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", stop);

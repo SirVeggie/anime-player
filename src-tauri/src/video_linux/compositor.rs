@@ -55,7 +55,6 @@ struct Frame {
     /// A render context exists.
     mpv_live: bool,
     thread_running: bool,
-    cursor_hidden: bool,
 }
 
 #[derive(Default)]
@@ -105,11 +104,6 @@ impl Shared {
             }
             frame.ui_dirty = dirty;
         }
-        self.cv.notify_all();
-    }
-
-    pub fn hide_cursor(&self, hidden: bool) {
-        self.lock().cursor_hidden = hidden;
         self.cv.notify_all();
     }
 
@@ -306,8 +300,15 @@ fn run(parent: u64) -> Result<(), String> {
     let screen = unsafe { (xlib.XDefaultScreen)(dpy) };
     let (mut w, mut h) = shared.lock().size;
     let child = unsafe { (xlib.XCreateSimpleWindow)(dpy, parent, 0, 0, w.max(1), h.max(1), 0, 0, 0) };
-    // No input selected on the child: X passes pointer and key events on to the GTK parent.
+    // Event propagation alone is insufficient. When an implicit button grab ends
+    // over a child, GTK sees a leave and loses the next press. Keep the GL child
+    // entirely out of X11 pointer hit testing, including after resizes.
+    let fixes = x11_dl::xfixes::Xlib::open().map_err(|e| e.to_string())?;
+    const SHAPE_INPUT: i32 = 2;
     unsafe {
+        let empty = (fixes.XFixesCreateRegion)(dpy, std::ptr::null_mut(), 0);
+        (fixes.XFixesSetWindowShapeRegion)(dpy, child, SHAPE_INPUT, 0, 0, empty);
+        (fixes.XFixesDestroyRegion)(dpy, empty);
         (xlib.XMapWindow)(dpy, child);
         (xlib.XFlush)(dpy);
     }
@@ -386,20 +387,9 @@ fn run(parent: u64) -> Result<(), String> {
     let mut have_ui = false;
     let mut vsync = VsyncMeter::default();
     let mut stats = Stats::new();
-    // GTK may reset its own cursor when CEF has no pointer movement. Override it
-    // only on our video child, then inherit GTK's cursor again on reveal.
-    let blank = unsafe {
-        let mask = (xlib.XCreateBitmapFromData)(dpy, child, [0i8].as_ptr(), 1, 1);
-        let mut color = std::mem::zeroed();
-        let cursor = (xlib.XCreatePixmapCursor)(dpy, mask, mask, &mut color, &mut color, 0, 0);
-        (xlib.XFreePixmap)(dpy, mask);
-        cursor
-    };
-    let mut cursor_hidden = false;
     let mut guard = shared.lock();
     loop {
         while !(shared.video_dirty.load(Ordering::Acquire)
-            || guard.cursor_hidden != cursor_hidden
             || guard.ui_dirty.is_some()
             || guard.size != (w, h)
             || guard.attach.is_some()
@@ -413,13 +403,6 @@ fn run(parent: u64) -> Result<(), String> {
             guard = next;
             if timeout.timed_out() {
                 break;
-            }
-        }
-        if cursor_hidden != guard.cursor_hidden {
-            cursor_hidden = guard.cursor_hidden;
-            unsafe {
-                (xlib.XDefineCursor)(dpy, child, if cursor_hidden { blank } else { 0 });
-                (xlib.XFlush)(dpy);
             }
         }
         let mut changed = false;

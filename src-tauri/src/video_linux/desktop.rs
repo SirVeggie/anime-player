@@ -6,6 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+use tauri::Manager;
 
 static ZOOM: AtomicU64 = AtomicU64::new(1f64.to_bits());
 
@@ -106,26 +107,30 @@ pub async fn desktop_fullscreen(
 }
 
 #[tauri::command]
-pub async fn desktop_drag(window: tauri::WebviewWindow) -> Result<(), String> {
-    if let Some(client) = client() {
-        if !super::input::left_down() || client["fullscreen"] != 0 {
-            return Ok(());
-        }
-        // The drag dispatcher targets the active window. Check ownership in the same request.
-        let cmd = format!("/eval local w=hl.get_active_window(); if w and w.pid=={} then hl.dispatch(hl.dsp.window.drag()) end", std::process::id());
-        if request(&cmd).as_deref() == Some("ok") {
-            return Ok(());
-        }
+pub async fn desktop_drag(window: tauri::WebviewWindow, x: f64, y: f64) -> Result<bool, String> {
+    if !super::input::left_down() {
+        return Ok(false);
     }
-    if super::input::left_down() {
-        window.start_dragging().map_err(|e| e.to_string())?;
+    // A dispatcher invoked over IPC has no held Hyprland mouse binding.
+    // Move the floating window with the original grab point under the pointer.
+    let cmd = format!(
+        "/eval local w=hl.get_active_window(); local p=hl.get_cursor_pos(); \
+         if w and w.pid=={} and w.fullscreen==0 and w.floating and p then \
+         hl.dispatch(hl.dsp.window.move({{window=w,x=math.floor(p.x-w.size.x*({x})+0.5),y=math.floor(p.y-w.size.y*({y})+0.5)}})) end",
+        std::process::id()
+    );
+    if request(&cmd).as_deref() == Some("ok") {
+        return Ok(true);
     }
-    Ok(())
+    window.start_dragging().map_err(|e| e.to_string())?;
+    Ok(false)
 }
 
 #[tauri::command]
-pub fn set_player_cursor_hidden(hidden: bool) {
-    super::compositor::shared().hide_cursor(hidden);
+pub fn set_player_cursor_hidden(window: tauri::WebviewWindow, hidden: bool) -> Result<(), String> {
+    window
+        .run_on_main_thread(move || super::paint::set_cursor_hidden(hidden))
+        .map_err(|e| e.to_string())
 }
 
 #[test]
