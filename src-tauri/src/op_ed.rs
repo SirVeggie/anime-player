@@ -1,5 +1,8 @@
 //! OP/ED detection via repeated audio fingerprints across episodes.
 
+// On Linux nothing calls this yet: jobs/ is still Windows-only (phase 4) and the Linux
+// command list is filled in with the player (phase 3).
+#![cfg_attr(not(windows), allow(dead_code))]
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
@@ -14,7 +17,7 @@ use tauri::State;
 use crate::db::AppDatabase;
 use crate::media_tools::{
     cache_key, extract_pcm_range, fpcalc_path, hidden_command, normalized_video_path,
-    portable_data_dir, probe_duration, probe_video_fps,
+    probe_duration, probe_video_fps,
 };
 
 /// Fingerprint cache key version. Bump when Chromaprint extract format/params change.
@@ -203,7 +206,7 @@ pub struct PrepareManualOpEdRematchResult {
 }
 
 #[derive(Debug, Clone)]
-struct ManualTemplateRow {
+pub(crate) struct ManualTemplateRow {
     id: i64,
     kind: SegmentKind,
     start_sec: f64,
@@ -213,14 +216,14 @@ struct ManualTemplateRow {
 }
 
 #[derive(Debug, Clone)]
-struct EpisodeRow {
+pub(crate) struct EpisodeRow {
     id: i64,
     path: String,
     duration_seconds: f64,
 }
 
 #[derive(Debug, Clone)]
-struct Fingerprint {
+pub(crate) struct Fingerprint {
     /// Raw signed Chromaprint subfingerprints from `fpcalc -raw -signed`.
     values: Vec<i32>,
 }
@@ -236,7 +239,7 @@ impl Fingerprint {
 }
 
 fn op_ed_data_dir() -> Result<PathBuf, String> {
-    let dir = portable_data_dir()?.join(OP_ED_DATA_DIR);
+    let dir = crate::paths::app_data_dir()?.join(OP_ED_DATA_DIR);
     fs::create_dir_all(&dir).map_err(|e| format!("failed to create {dir:?}: {e}"))?;
     Ok(dir)
 }
@@ -2080,7 +2083,7 @@ fn load_episodes(conn: &Connection, anime_id: i64) -> Result<Vec<EpisodeRow>, St
 }
 
 /// Subset of a title's episodes (in library order) for one detect batch.
-pub fn load_episodes_for_detect(
+pub(crate) fn load_episodes_for_detect(
     conn: &Connection,
     anime_id: i64,
     episode_ids: &[i64],
@@ -3055,7 +3058,7 @@ pub fn list_referenced_op_ed_fingerprint_keys(
 }
 
 pub fn op_ed_cache_directory_size() -> Result<u64, String> {
-    let dir = portable_data_dir()?.join(OP_ED_DATA_DIR);
+    let dir = crate::paths::app_data_dir()?.join(OP_ED_DATA_DIR);
     directory_size(&dir)
 }
 
@@ -3308,7 +3311,7 @@ pub fn validate_manual_templates_for_rematch(
     Ok(())
 }
 
-pub fn load_manual_templates_with_fingerprints(
+pub(crate) fn load_manual_templates_with_fingerprints(
     conn: &Connection,
     anime_id: i64,
 ) -> Result<Vec<(ManualTemplateRow, Fingerprint)>, String> {

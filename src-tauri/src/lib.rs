@@ -30,15 +30,14 @@ mod scanner;
 mod track_prefs;
 mod watcher;
 
-#[cfg(windows)]
 mod disk_volume;
 #[cfg(windows)]
 mod jobs;
 #[cfg(windows)]
 mod mpv;
 mod op_ed;
+mod paths;
 mod scrub_preview;
-#[cfg(windows)]
 mod thumbnails;
 mod updater;
 
