@@ -38,7 +38,6 @@ mod mpv;
 mod op_ed;
 mod paths;
 mod scrub_preview;
-#[cfg(windows)]
 mod thumbnails;
 mod updater;
 

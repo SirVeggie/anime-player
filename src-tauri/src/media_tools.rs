@@ -1,3 +1,7 @@
+// On Linux nothing calls this yet: jobs/ is still Windows-only (phase 4) and the Linux
+// command list is filled in with the player (phase 3).
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -1,5 +1,8 @@
 //! OP/ED detection via repeated audio fingerprints across episodes.
 
+// On Linux nothing calls this yet: jobs/ is still Windows-only (phase 4) and the Linux
+// command list is filled in with the player (phase 3).
+#![cfg_attr(not(windows), allow(dead_code))]
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
@@ -203,7 +206,7 @@ pub struct PrepareManualOpEdRematchResult {
 }
 
 #[derive(Debug, Clone)]
-struct ManualTemplateRow {
+pub(crate) struct ManualTemplateRow {
     id: i64,
     kind: SegmentKind,
     start_sec: f64,
@@ -213,14 +216,14 @@ struct ManualTemplateRow {
 }
 
 #[derive(Debug, Clone)]
-struct EpisodeRow {
+pub(crate) struct EpisodeRow {
     id: i64,
     path: String,
     duration_seconds: f64,
 }
 
 #[derive(Debug, Clone)]
-struct Fingerprint {
+pub(crate) struct Fingerprint {
     /// Raw signed Chromaprint subfingerprints from `fpcalc -raw -signed`.
     values: Vec<i32>,
 }
@@ -2080,7 +2083,7 @@ fn load_episodes(conn: &Connection, anime_id: i64) -> Result<Vec<EpisodeRow>, St
 }
 
 /// Subset of a title's episodes (in library order) for one detect batch.
-pub fn load_episodes_for_detect(
+pub(crate) fn load_episodes_for_detect(
     conn: &Connection,
     anime_id: i64,
     episode_ids: &[i64],
@@ -3308,7 +3311,7 @@ pub fn validate_manual_templates_for_rematch(
     Ok(())
 }
 
-pub fn load_manual_templates_with_fingerprints(
+pub(crate) fn load_manual_templates_with_fingerprints(
     conn: &Connection,
     anime_id: i64,
 ) -> Result<Vec<(ManualTemplateRow, Fingerprint)>, String> {

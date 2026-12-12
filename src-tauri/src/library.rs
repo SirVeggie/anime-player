@@ -1711,6 +1711,8 @@ pub fn save_episode_progress(
     })
 }
 
+// The job queue (Windows-only until phase 4) reads these fields.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone)]
 struct RescanImportedEpisode {
     anime_id: i64,
@@ -2491,20 +2493,25 @@ fn is_shorter_path(a: &Path, b: &Path) -> bool {
 mod episode_folder_tests {
     use super::*;
 
+    /// Test paths written Windows-style; on Linux `C:\a\b` becomes `/C/a/b`.
+    fn p(path: &str) -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(path)
+        } else {
+            PathBuf::from(format!("/{}", path.replacen(':', "", 1).replace('\\', "/")))
+        }
+    }
+
     fn frieren_example_paths() -> Vec<PathBuf> {
         let mut paths = Vec::new();
         for i in 1..=8 {
-            paths.push(PathBuf::from(format!(
-                r"C:\anime\ongoing\frieren\watched\{i:02}.mkv"
-            )));
+            paths.push(p(&format!(r"C:\anime\ongoing\frieren\watched\{i:02}.mkv")));
         }
         for i in 9..=10 {
-            paths.push(PathBuf::from(format!(
-                r"C:\anime\ongoing\frieren\{i:02}.mkv"
-            )));
+            paths.push(p(&format!(r"C:\anime\ongoing\frieren\{i:02}.mkv")));
         }
         for i in 1..=3 {
-            paths.push(PathBuf::from(format!(r"V:\frieren-special\{i}.mkv")));
+            paths.push(p(&format!(r"V:\frieren-special\{i}.mkv")));
         }
         paths
     }
@@ -2514,32 +2521,30 @@ mod episode_folder_tests {
         let picked = pick_preferred_episode_folder(&frieren_example_paths()).expect("folder");
         assert!(paths_equal(
             &picked,
-            Path::new(r"C:\anime\ongoing\frieren"),
+            &p(r"C:\anime\ongoing\frieren"),
         ));
     }
 
     #[test]
     fn pick_preferred_episode_folder_breaks_ties_by_shortest_path() {
         let paths = vec![
-            PathBuf::from(r"D:\show\season 1\01.mkv"),
-            PathBuf::from(r"D:\show\season 1\02.mkv"),
-            PathBuf::from(r"D:\show\season 2\01.mkv"),
-            PathBuf::from(r"D:\show\season 2\02.mkv"),
+            p(r"D:\show\season 1\01.mkv"),
+            p(r"D:\show\season 1\02.mkv"),
+            p(r"D:\show\season 2\01.mkv"),
+            p(r"D:\show\season 2\02.mkv"),
         ];
         let picked = pick_preferred_episode_folder(&paths).expect("folder");
-        assert!(paths_equal(&picked, Path::new(r"D:\show\season 1")));
+        assert!(paths_equal(&picked, &p(r"D:\show\season 1")));
         assert_eq!(count_episodes_under_folder(&picked, &paths), 2);
     }
 
     #[test]
     fn pick_preferred_episode_folder_does_not_match_similar_prefix() {
-        let paths = vec![PathBuf::from(
-            r"C:\anime\ongoing\frieren-extra\01.mkv",
-        )];
+        let paths = vec![p(r"C:\anime\ongoing\frieren-extra\01.mkv")];
         let picked = pick_preferred_episode_folder(&paths).expect("folder");
         assert!(paths_equal(
             &picked,
-            Path::new(r"C:\anime\ongoing\frieren-extra"),
+            &p(r"C:\anime\ongoing\frieren-extra"),
         ));
         assert_eq!(count_episodes_under_folder(&picked, &paths), 1);
     }

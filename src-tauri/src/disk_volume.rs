@@ -345,7 +345,9 @@ mod linux {
         if !mount.source.starts_with("/dev/") {
             return None;
         }
-        let device = fs::canonicalize(&mount.source).ok()?;
+        // Symlinked sources (/dev/mapper/…, /dev/disk/by-*) resolve to the kernel name. When
+        // /dev can't be read (sandboxes), a plain /dev/sdb1 still names its sysfs entry.
+        let device = fs::canonicalize(&mount.source).unwrap_or_else(|_| PathBuf::from(&mount.source));
         physical_disk(device.file_name()?.to_str()?, 0)
     }
 
