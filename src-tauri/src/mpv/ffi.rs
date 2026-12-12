@@ -139,3 +139,60 @@ unsafe extern "C" {
     pub fn mpv_free_node_contents(node: *mut MpvNode);
     pub fn mpv_free(data: *mut c_void);
 }
+
+/// libmpv's render API (render.h / render_gl.h), used on Linux where the app draws the
+/// video itself into its own OpenGL context instead of handing mpv a window.
+#[cfg(target_os = "linux")]
+pub mod render {
+    use std::ffi::c_void;
+    use std::os::raw::{c_char, c_int};
+
+    #[repr(C)]
+    pub struct RenderParam {
+        pub kind: c_int,
+        pub data: *mut c_void,
+    }
+
+    #[repr(C)]
+    pub struct OpenGlInitParams {
+        pub get_proc_address:
+            unsafe extern "C" fn(ctx: *mut c_void, name: *const c_char) -> *mut c_void,
+        pub get_proc_address_ctx: *mut c_void,
+    }
+
+    #[repr(C)]
+    pub struct OpenGlFbo {
+        pub fbo: c_int,
+        pub w: c_int,
+        pub h: c_int,
+        pub internal_format: c_int,
+    }
+
+    pub const PARAM_INVALID: c_int = 0;
+    pub const PARAM_API_TYPE: c_int = 1;
+    pub const PARAM_OPENGL_INIT_PARAMS: c_int = 2;
+    pub const PARAM_OPENGL_FBO: c_int = 3;
+    pub const PARAM_FLIP_Y: c_int = 4;
+    pub const PARAM_X11_DISPLAY: c_int = 8;
+    pub const PARAM_ADVANCED_CONTROL: c_int = 10;
+    pub const PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
+    pub const UPDATE_FRAME: u64 = 1;
+
+    #[link(name = "mpv")]
+    unsafe extern "C" {
+        pub fn mpv_render_context_create(
+            res: *mut *mut c_void,
+            mpv: *mut c_void,
+            params: *mut RenderParam,
+        ) -> c_int;
+        pub fn mpv_render_context_set_update_callback(
+            ctx: *mut c_void,
+            callback: Option<unsafe extern "C" fn(*mut c_void)>,
+            callback_ctx: *mut c_void,
+        );
+        pub fn mpv_render_context_update(ctx: *mut c_void) -> u64;
+        pub fn mpv_render_context_render(ctx: *mut c_void, params: *mut RenderParam) -> c_int;
+        pub fn mpv_render_context_report_swap(ctx: *mut c_void);
+        pub fn mpv_render_context_free(ctx: *mut c_void);
+    }
+}

@@ -45,8 +45,17 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gd
 wmi = "0.14"
 
 # Linux runs Chromium through CEF instead of WebKitGTK. cef and glib-sys back the idle-spin workaround.
+# The player composites CEF's offscreen paint over libmpv's OpenGL output (see src/video_linux):
+# glutin/glow for the GL context, x11-dl for the child window, and tauri-winit/winit-common for
+# the native window events and X11 keycodes CEF's input API needs.
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri-runtime-cef = "3.0.0-alpha.7"
 cef = "=154.5.0"
 glib-sys = "0.22"
 libc = "0.2"
+winit = { package = "tauri-winit", version = "=0.31.0-beta.3", default-features = false, features = ["gtk4"] }
+winit-common = { version = "=0.31.0-beta.3", features = ["xkb"] }
+glutin = { version = "0.32", default-features = false, features = ["egl", "x11"] }
+glow = "0.16"
+raw-window-handle = "0.6"
+x11-dl = "2.21"

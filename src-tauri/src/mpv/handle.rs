@@ -10,7 +10,7 @@ use tauri::AppHandle;
 use super::event_loop::run_event_loop;
 use super::ffi::{
     mpv_command, mpv_create, mpv_format, mpv_free_node_contents, mpv_get_property, mpv_initialize,
-    mpv_set_option_string, mpv_terminate_destroy, mpv_wakeup, MpvNode,
+    mpv_free, mpv_set_option_string, mpv_terminate_destroy, mpv_wakeup, MpvNode,
 };
 
 /// In-process libmpv handle. Owns the mpv context plus the event-loop
@@ -63,23 +63,54 @@ impl MpvHandle {
     ///
     /// `hwnd` must outlive the handle; in practice it's the Tauri main
     /// window and the handle is dropped on `WindowEvent::CloseRequested`.
+    #[cfg(windows)]
     pub fn new(hwnd: usize, app_handle: AppHandle) -> Result<Self, String> {
-        let ctx = unsafe { mpv_create() };
-        if ctx.is_null() {
-            return Err("mpv_create() returned null".to_string());
-        }
-
         // The `wid` option must be set before mpv_initialize so libmpv's
         // d3d11 backend creates its DComp swap-chain under our HWND
         // during init.
-        unsafe {
+        Self::create(app_handle, |ctx| unsafe {
             set_option(ctx, "wid", &hwnd.to_string())?;
             // gpu-next is the modern default and uses gpu-context=d3d11
             // on Windows, which paints via DirectComposition. That's
             // what makes it composite cleanly with the (transparent)
             // Tauri WebView2 surface in the same DWM tree.
             set_option(ctx, "vo", "gpu-next")?;
-            set_option(ctx, "gpu-context", "d3d11")?;
+            set_option(ctx, "gpu-context", "d3d11")
+        })
+    }
+
+    /// Create a libmpv context that draws through the render API. On Linux the
+    /// app composites the video itself: `video_linux` owns the OpenGL render
+    /// context and blends the CEF UI on top, so mpv gets no window.
+    #[cfg(target_os = "linux")]
+    pub fn new_for_render_api(app_handle: AppHandle) -> Result<Self, String> {
+        let handle = Self::create(app_handle, |ctx| unsafe {
+            set_option(ctx, "vo", "libmpv")?;
+            // The compositor renders every vsync while playing and mpv picks
+            // the frame; the display fps comes from measured swaps (event loop).
+            set_option(ctx, "video-sync", "display-resample")?;
+            set_option(ctx, "ao", "pipewire,pulse,alsa")?;
+            set_option(ctx, "audio-client-name", "Anime Player")?;
+            // Dev switch: keep test runs silent.
+            if std::env::var("ANIME_PLAYER_MUTE").as_deref() == Ok("1") {
+                set_option(ctx, "mute", "yes")?;
+            }
+            Ok(())
+        })?;
+        crate::video_linux::attach_mpv(handle.ctx()?);
+        Ok(handle)
+    }
+
+    fn create(
+        app_handle: AppHandle,
+        configure: impl FnOnce(*mut c_void) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        let ctx = unsafe { mpv_create() };
+        if ctx.is_null() {
+            return Err("mpv_create() returned null".to_string());
+        }
+
+        let configured = configure(ctx).and_then(|()| unsafe {
             set_option(ctx, "hwdec", "auto-safe")?;
             // Keep the last frame visible after EOF; let us decide what
             // to do (instead of mpv tearing down the window).
@@ -89,13 +120,16 @@ impl MpvHandle {
             // top of them.
             set_option(ctx, "osc", "no")?;
             set_option(ctx, "input-default-bindings", "yes")?;
-            set_option(ctx, "input-vo-keyboard", "yes")?;
-
-            let init = mpv_initialize(ctx);
-            if init < 0 {
-                mpv_terminate_destroy(ctx);
-                return Err(format!("mpv_initialize() failed: {init}"));
-            }
+            set_option(ctx, "input-vo-keyboard", "yes")
+        });
+        if let Err(error) = configured {
+            unsafe { mpv_terminate_destroy(ctx) };
+            return Err(error);
+        }
+        let init = unsafe { mpv_initialize(ctx) };
+        if init < 0 {
+            unsafe { mpv_terminate_destroy(ctx) };
+            return Err(format!("mpv_initialize() failed: {init}"));
         }
 
         let stop = std::sync::Arc::new(AtomicBool::new(false));
@@ -348,10 +382,13 @@ impl MpvHandle {
         if ptr.is_null() {
             return Ok(String::new());
         }
-        unsafe { CStr::from_ptr(ptr) }
+        let value = unsafe { CStr::from_ptr(ptr) }
             .to_str()
             .map(str::to_owned)
-            .map_err(|_| format!("mpv property {name} was not valid UTF-8"))
+            .map_err(|_| format!("mpv property {name} was not valid UTF-8"));
+        // MPV_FORMAT_STRING hands over an allocated copy.
+        unsafe { mpv_free(ptr as *mut c_void) };
+        value
     }
 }
 
@@ -491,6 +528,9 @@ impl Drop for MpvHandle {
                 let _ = handle.join();
             }
         }
+        // The compositor's render context must be freed before mpv is destroyed.
+        #[cfg(target_os = "linux")]
+        crate::video_linux::detach_mpv();
         if !ctx.is_null() {
             unsafe { mpv_terminate_destroy(ctx) };
         }

@@ -1,13 +1,9 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-#[cfg(windows)]
 use crate::db::AppDatabase;
-#[cfg(windows)]
 use crate::mpv::MpvTrack;
-#[cfg(windows)]
 use crate::AppState;
-#[cfg(windows)]
 use tauri::State;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -174,7 +170,6 @@ pub fn pick_closest_track(
     best.map(|(id, _)| id)
 }
 
-#[cfg(windows)]
 fn empty_to_none(value: Option<String>) -> Option<String> {
     value.and_then(|raw| {
         let trimmed = raw.trim();
@@ -295,7 +290,6 @@ pub fn save_track_pref(
     Ok(())
 }
 
-#[cfg(windows)]
 fn candidates_of_kind<'a>(tracks: &'a [MpvTrack], kind: &'a str) -> Vec<TrackCandidate> {
     tracks
         .iter()
@@ -330,7 +324,6 @@ pub fn subtitle_apply(pref: &TrackPref) -> SubtitleApply {
     SubtitleApply::Auto
 }
 
-#[cfg(windows)]
 pub fn identity_from_tracks(tracks: &[MpvTrack], no_sub_is_off: bool) -> TrackPref {
     let audio = tracks
         .iter()
@@ -350,7 +343,6 @@ pub fn identity_from_tracks(tracks: &[MpvTrack], no_sub_is_off: bool) -> TrackPr
     }
 }
 
-#[cfg(windows)]
 fn apply_pref_to_mpv(
     mpv: &crate::mpv::MpvHandle,
     pref: &TrackPref,
@@ -407,7 +399,6 @@ fn apply_pref_to_mpv(
     Ok(())
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub fn apply_saved_track_prefs(
     db: State<'_, AppDatabase>,
@@ -437,7 +428,6 @@ pub fn apply_saved_track_prefs(
     Ok(identity_from_tracks(&mpv.tracks()?, false))
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub fn save_track_prefs(
     db: State<'_, AppDatabase>,
