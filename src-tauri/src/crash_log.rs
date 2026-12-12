@@ -1,7 +1,8 @@
-//! Append-only diagnostic log beside the portable `data/` folder.
+//! Append-only diagnostic log in the app's data directory (see [`crate::paths`]).
 //!
-//! Used for app lifecycle events, Rust panics, Windows native faults, and frontend
-//! errors reported over IPC. Friends can zip `data/diagnostic.log` when reporting bugs.
+//! Used for app lifecycle events, Rust panics, native faults (Windows exceptions,
+//! Linux fatal signals), and frontend errors reported over IPC. Friends can zip
+//! `diagnostic.log` when reporting bugs.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -20,7 +21,6 @@ pub fn init() {
     let _ = LOG_PATH.set(path.clone());
     rotate_if_oversized(&path);
     install_panic_hook();
-    #[cfg(windows)]
     install_native_crash_handler();
     log("INFO", &format!("diagnostic log: {}", path.display()));
     if let Ok(exe) = std::env::current_exe() {
@@ -35,7 +35,10 @@ pub fn log(level: &str, message: &str) {
     let Ok(_guard) = LOG_MUTEX.lock() else {
         return;
     };
-    rotate_if_oversized(path);
+    if rotate_if_oversized(path) {
+        #[cfg(target_os = "linux")]
+        signal_log::reopen(path);
+    }
     let timestamp = chrono_like_timestamp();
     let line = format!("[{timestamp}] [{level}] {message}\n");
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
@@ -77,7 +80,7 @@ fn unix_days_to_ymd(mut days: u64) -> (u64, u64, u64) {
 }
 
 fn resolve_log_path() -> PathBuf {
-    if let Some(data_dir) = portable_data_dir() {
+    if let Ok(data_dir) = crate::paths::app_data_dir() {
         if fs::create_dir_all(&data_dir).is_ok() {
             return data_dir.join(LOG_FILE_NAME);
         }
@@ -88,22 +91,17 @@ fn resolve_log_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(LOG_FILE_NAME))
 }
 
-fn portable_data_dir() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let parent = exe.parent()?;
-    Some(parent.join("data"))
-}
-
-fn rotate_if_oversized(path: &Path) {
+/// Moves an oversized log aside; returns whether it did.
+fn rotate_if_oversized(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path) else {
-        return;
+        return false;
     };
     if meta.len() <= MAX_LOG_BYTES {
-        return;
+        return false;
     }
     let backup = old_log_path(path);
     let _ = fs::remove_file(&backup);
-    let _ = fs::rename(path, backup);
+    fs::rename(path, backup).is_ok()
 }
 
 fn old_log_path(path: &Path) -> PathBuf {
@@ -168,5 +166,95 @@ unsafe extern "system" fn native_exception_filter(
     EXCEPTION_CONTINUE_SEARCH
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn install_native_crash_handler() {}
+
+/// Logs fatal signals (segfaults in libmpv, ffmpeg, CEF glue, ...) before the process dies.
+#[cfg(target_os = "linux")]
+fn install_native_crash_handler() {
+    if let Some(path) = LOG_PATH.get() {
+        signal_log::install(path);
+    }
+}
+
+/// Fatal-signal logging. The handler may only use async-signal-safe calls, so the log file
+/// is opened up front and the handler writes a fixed line with `write(2)`, then restores
+/// the previous handler (Rust's stack-overflow guard, or the default) and re-raises.
+/// The CEF runtime restores handlers installed before Chromium starts, so these survive.
+#[cfg(target_os = "linux")]
+mod signal_log {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    const SIGNALS: [libc::c_int; 5] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE, libc::SIGABRT];
+
+    static LOG_FD: AtomicI32 = AtomicI32::new(-1);
+    static mut PREVIOUS: [libc::sigaction; 5] = unsafe { std::mem::zeroed() };
+
+    fn open(path: &Path) -> Option<libc::c_int> {
+        let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+        let fd = unsafe {
+            libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT | libc::O_CLOEXEC, 0o644)
+        };
+        (fd >= 0).then_some(fd)
+    }
+
+    pub fn install(path: &Path) {
+        let Some(fd) = open(path) else {
+            return;
+        };
+        if LOG_FD.compare_exchange(-1, fd, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+            unsafe { libc::close(fd) };
+            return;
+        }
+        for (index, &signal) in SIGNALS.iter().enumerate() {
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction =
+                    handler as extern "C" fn(libc::c_int, *mut libc::siginfo_t, *mut libc::c_void) as libc::sighandler_t;
+                action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+                libc::sigemptyset(&mut action.sa_mask);
+                libc::sigaction(signal, &action, std::ptr::addr_of_mut!(PREVIOUS[index]));
+            }
+        }
+    }
+
+    /// After a rotation, points the handler's descriptor at the new file (atomically, via dup2).
+    pub fn reopen(path: &Path) {
+        let current = LOG_FD.load(Ordering::SeqCst);
+        if current < 0 {
+            return;
+        }
+        if let Some(fd) = open(path) {
+            unsafe {
+                libc::dup2(fd, current);
+                libc::close(fd);
+            }
+        }
+    }
+
+    extern "C" fn handler(signal: libc::c_int, _info: *mut libc::siginfo_t, _context: *mut libc::c_void) {
+        let name: &[u8] = match signal {
+            libc::SIGSEGV => b"SIGSEGV",
+            libc::SIGBUS => b"SIGBUS",
+            libc::SIGILL => b"SIGILL",
+            libc::SIGFPE => b"SIGFPE",
+            libc::SIGABRT => b"SIGABRT",
+            _ => b"signal",
+        };
+        let fd = LOG_FD.load(Ordering::SeqCst);
+        if fd >= 0 {
+            for part in [&b"[no timestamp: signal handler] [FATAL] fatal signal "[..], name, b"\n"] {
+                unsafe { libc::write(fd, part.as_ptr().cast(), part.len()) };
+            }
+        }
+        if let Some(index) = SIGNALS.iter().position(|&s| s == signal) {
+            unsafe {
+                libc::sigaction(signal, std::ptr::addr_of!(PREVIOUS[index]), std::ptr::null_mut());
+                libc::raise(signal);
+            }
+        }
+    }
+}

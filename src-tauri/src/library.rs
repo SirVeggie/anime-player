@@ -1711,6 +1711,8 @@ pub fn save_episode_progress(
     })
 }
 
+// The job queue (Windows-only until phase 4) reads these fields.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone)]
 struct RescanImportedEpisode {
     anime_id: i64,
@@ -2491,20 +2493,25 @@ fn is_shorter_path(a: &Path, b: &Path) -> bool {
 mod episode_folder_tests {
     use super::*;
 
+    /// Test paths written Windows-style; on Linux `C:\a\b` becomes `/C/a/b`.
+    fn p(path: &str) -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(path)
+        } else {
+            PathBuf::from(format!("/{}", path.replacen(':', "", 1).replace('\\', "/")))
+        }
+    }
+
     fn frieren_example_paths() -> Vec<PathBuf> {
         let mut paths = Vec::new();
         for i in 1..=8 {
-            paths.push(PathBuf::from(format!(
-                r"C:\anime\ongoing\frieren\watched\{i:02}.mkv"
-            )));
+            paths.push(p(&format!(r"C:\anime\ongoing\frieren\watched\{i:02}.mkv")));
         }
         for i in 9..=10 {
-            paths.push(PathBuf::from(format!(
-                r"C:\anime\ongoing\frieren\{i:02}.mkv"
-            )));
+            paths.push(p(&format!(r"C:\anime\ongoing\frieren\{i:02}.mkv")));
         }
         for i in 1..=3 {
-            paths.push(PathBuf::from(format!(r"V:\frieren-special\{i}.mkv")));
+            paths.push(p(&format!(r"V:\frieren-special\{i}.mkv")));
         }
         paths
     }
@@ -2514,32 +2521,30 @@ mod episode_folder_tests {
         let picked = pick_preferred_episode_folder(&frieren_example_paths()).expect("folder");
         assert!(paths_equal(
             &picked,
-            Path::new(r"C:\anime\ongoing\frieren"),
+            &p(r"C:\anime\ongoing\frieren"),
         ));
     }
 
     #[test]
     fn pick_preferred_episode_folder_breaks_ties_by_shortest_path() {
         let paths = vec![
-            PathBuf::from(r"D:\show\season 1\01.mkv"),
-            PathBuf::from(r"D:\show\season 1\02.mkv"),
-            PathBuf::from(r"D:\show\season 2\01.mkv"),
-            PathBuf::from(r"D:\show\season 2\02.mkv"),
+            p(r"D:\show\season 1\01.mkv"),
+            p(r"D:\show\season 1\02.mkv"),
+            p(r"D:\show\season 2\01.mkv"),
+            p(r"D:\show\season 2\02.mkv"),
         ];
         let picked = pick_preferred_episode_folder(&paths).expect("folder");
-        assert!(paths_equal(&picked, Path::new(r"D:\show\season 1")));
+        assert!(paths_equal(&picked, &p(r"D:\show\season 1")));
         assert_eq!(count_episodes_under_folder(&picked, &paths), 2);
     }
 
     #[test]
     fn pick_preferred_episode_folder_does_not_match_similar_prefix() {
-        let paths = vec![PathBuf::from(
-            r"C:\anime\ongoing\frieren-extra\01.mkv",
-        )];
+        let paths = vec![p(r"C:\anime\ongoing\frieren-extra\01.mkv")];
         let picked = pick_preferred_episode_folder(&paths).expect("folder");
         assert!(paths_equal(
             &picked,
-            Path::new(r"C:\anime\ongoing\frieren-extra"),
+            &p(r"C:\anime\ongoing\frieren-extra"),
         ));
         assert_eq!(count_episodes_under_folder(&picked, &paths), 1);
     }
@@ -2689,7 +2694,7 @@ fn matching_root_folder<'a>(path: &Path, roots: &'a [PathBuf]) -> Option<&'a Pat
 }
 
 fn paths_equal(a: &Path, b: &Path) -> bool {
-    windows_path_key(&a.to_string_lossy()) == windows_path_key(&b.to_string_lossy())
+    crate::paths::same_path(a, b)
 }
 
 fn is_directory_empty(path: &Path) -> bool {
@@ -3247,8 +3252,8 @@ fn build_rename_episode_plan(
             ));
         };
 
-        let old_key = windows_path_key(&request.old_path);
-        let new_key = windows_path_key(&request.new_path);
+        let old_key = crate::paths::path_key(&request.old_path);
+        let new_key = crate::paths::path_key(&request.new_path);
         if old_key == new_key && request.old_path != request.new_path {
             return Err(format!(
                 "Case-only renames are not supported in bulk mode: {}",
@@ -3295,7 +3300,7 @@ fn build_rename_episode_plan(
 
     for plan in &plans {
         ensure_rename_destination_not_in_database(conn, plan, &source_keys)?;
-        if plan.new_path.exists() && !source_keys.contains(&windows_path_key(&plan.new_path_string)) {
+        if plan.new_path.exists() && !source_keys.contains(&crate::paths::path_key(&plan.new_path_string)) {
             return Err(format!(
                 "Destination already exists outside the rename set: {}",
                 plan.new_path_string
@@ -3320,7 +3325,7 @@ fn ensure_rename_destination_not_in_database(
         .optional()
         .map_err(|e| e.to_string())?;
     if let Some(path) = episode_path {
-        if !source_keys.contains(&windows_path_key(&path)) {
+        if !source_keys.contains(&crate::paths::path_key(&path)) {
             return Err(format!("Destination already belongs to another episode: {path}"));
         }
     }
@@ -3334,7 +3339,7 @@ fn ensure_rename_destination_not_in_database(
         .optional()
         .map_err(|e| e.to_string())?;
     if let Some(path) = unmatched_path {
-        if !source_keys.contains(&windows_path_key(&path)) {
+        if !source_keys.contains(&crate::paths::path_key(&path)) {
             return Err(format!("Destination already belongs to another unmatched file: {path}"));
         }
     }
@@ -3459,7 +3464,7 @@ fn build_anime_rename_plan(
         if episode.path == new_path_string {
             continue;
         }
-        if !destination_keys.insert(windows_path_key(&new_path_string)) {
+        if !destination_keys.insert(crate::paths::path_key(&new_path_string)) {
             return Err(format!(
                 "Multiple episodes would be renamed to the same destination: {new_path_string}"
             ));
@@ -3476,11 +3481,11 @@ fn build_anime_rename_plan(
 
     let source_keys = plans
         .iter()
-        .map(|plan| windows_path_key(&plan.old_path_string))
+        .map(|plan| crate::paths::path_key(&plan.old_path_string))
         .collect::<HashSet<_>>();
     for plan in &plans {
         ensure_rename_destination_not_in_database(conn, plan, &source_keys)?;
-        if plan.new_path.exists() && !source_keys.contains(&windows_path_key(&plan.new_path_string))
+        if plan.new_path.exists() && !source_keys.contains(&crate::paths::path_key(&plan.new_path_string))
         {
             return Err(format!(
                 "Destination already exists outside the rename set: {}",
@@ -3761,10 +3766,6 @@ fn renamed_relative_path(path: &Path, root_folder: &Path, fallback: &str) -> Str
     }
 
     fallback.replace('\\', "/")
-}
-
-fn windows_path_key(path: &str) -> String {
-    path.replace('/', "\\").to_ascii_lowercase()
 }
 
 fn collect_rows<T>(rows: impl Iterator<Item = rusqlite::Result<T>>) -> Result<Vec<T>, String> {
