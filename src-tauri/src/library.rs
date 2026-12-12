@@ -645,12 +645,11 @@ pub fn set_close_into_tray(
     db: State<'_, AppDatabase>,
     enabled: bool,
 ) -> Result<LibraryState, String> {
-    let state = db.with_conn(|conn| {
+    crate::app_lifecycle::set_close_into_tray(&app, enabled)?;
+    db.with_conn(|conn| {
         write_close_into_tray(conn, enabled)?;
         build_library_state(conn, &db)
-    })?;
-    crate::app_lifecycle::set_close_into_tray(&app, enabled)?;
-    Ok(state)
+    })
 }
 
 #[tauri::command]

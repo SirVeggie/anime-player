@@ -3,15 +3,23 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
+#[cfg(windows)]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(windows)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 
+#[cfg(target_os = "linux")]
+type TrayIcon = ksni::Handle<LinuxTray>;
+
 pub const QUIT_REQUESTED_EVENT: &str = "app://quit-requested";
 
+#[cfg(windows)]
 const TRAY_ID: &str = "main-tray";
+#[cfg(windows)]
 const MENU_SHOW: &str = "tray-show";
+#[cfg(windows)]
 const MENU_QUIT: &str = "tray-quit";
 
 pub struct AppLifecycleState {
@@ -30,6 +38,28 @@ impl AppLifecycleState {
     }
 }
 
+/// CEF takes the profile lock before Tauri initializes its single-instance plugin.
+/// Use the plugin's Linux D-Bus endpoint first so a second launch also restores a hidden window.
+#[cfg(target_os = "linux")]
+pub fn forward_linux_launch() -> bool {
+    const SERVICE: &str = "com.animeplayer.app.SingleInstance";
+    let Ok(bus) = zbus::blocking::Connection::session() else {
+        return false;
+    };
+    let args: Vec<_> = std::env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let cwd = std::env::current_dir().unwrap_or_default();
+    bus.call_method(
+        Some(SERVICE),
+        "/com/animeplayer/app/SingleInstance",
+        Some("org.SingleInstance.DBus"),
+        "ExecuteCallback",
+        &(args, cwd.to_string_lossy().as_ref()),
+    )
+    .is_ok()
+}
+
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -40,12 +70,12 @@ pub fn show_main_window(app: &AppHandle) {
 
 pub fn set_close_into_tray(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let state = app.state::<AppLifecycleState>();
-    state.close_into_tray.store(enabled, Ordering::SeqCst);
     if enabled {
         ensure_tray(app)?;
     } else {
         remove_tray(app);
     }
+    state.close_into_tray.store(enabled, Ordering::SeqCst);
     Ok(())
 }
 
@@ -84,10 +114,23 @@ fn ensure_tray(app: &AppHandle) -> Result<(), String> {
         }
     }
 
-    let show_item = MenuItem::with_id(app, MENU_SHOW, "Show", true, None::<&str>)
-        .map_err(|e| e.to_string())?;
-    let quit_item = MenuItem::with_id(app, MENU_QUIT, "Quit", true, None::<&str>)
-        .map_err(|e| e.to_string())?;
+    let tray = build_tray(app)?;
+
+    let mut guard = state
+        .tray
+        .lock()
+        .map_err(|_| "tray lock poisoned".to_string())?;
+    *guard = Some(tray);
+    crate::crash_log::log("INFO", "system tray icon created");
+    Ok(())
+}
+
+#[cfg(windows)]
+fn build_tray(app: &AppHandle) -> Result<TrayIcon, String> {
+    let show_item =
+        MenuItem::with_id(app, MENU_SHOW, "Show", true, None::<&str>).map_err(|e| e.to_string())?;
+    let quit_item =
+        MenuItem::with_id(app, MENU_QUIT, "Quit", true, None::<&str>).map_err(|e| e.to_string())?;
     let menu = Menu::with_items(app, &[&show_item, &quit_item]).map_err(|e| e.to_string())?;
 
     let icon = app
@@ -95,7 +138,7 @@ fn ensure_tray(app: &AppHandle) -> Result<(), String> {
         .cloned()
         .ok_or_else(|| "default window icon unavailable for tray".to_string())?;
 
-    let tray = TrayIconBuilder::with_id(TRAY_ID)
+    TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
         .tooltip("Anime Player")
         .menu(&menu)
@@ -116,26 +159,74 @@ fn ensure_tray(app: &AppHandle) -> Result<(), String> {
             }
         })
         .build(app)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
 
-    let mut guard = state
-        .tray
-        .lock()
-        .map_err(|_| "tray lock poisoned".to_string())?;
-    *guard = Some(tray);
-    crate::crash_log::log("INFO", "system tray icon created");
-    Ok(())
+#[cfg(target_os = "linux")]
+struct LinuxTray(AppHandle);
+
+#[cfg(target_os = "linux")]
+impl ksni::Tray for LinuxTray {
+    fn id(&self) -> String {
+        "anime-player".into()
+    }
+
+    fn title(&self) -> String {
+        "Anime Player".into()
+    }
+
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        let Some(icon) = self.0.default_window_icon() else {
+            return Vec::new();
+        };
+        let mut data = icon.rgba().to_vec();
+        for pixel in data.chunks_exact_mut(4) {
+            pixel.rotate_right(1); // StatusNotifierItem uses ARGB
+        }
+        vec![ksni::Icon {
+            width: icon.width() as i32,
+            height: icon.height() as i32,
+            data,
+        }]
+    }
+
+    fn activate(&mut self, _: i32, _: i32) {
+        show_main_window(&self.0);
+    }
+
+    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+        use ksni::menu::StandardItem;
+        vec![
+            StandardItem {
+                label: "Show".into(),
+                activate: Box::new(|tray: &mut Self| show_main_window(&tray.0)),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: "Quit".into(),
+                activate: Box::new(|tray: &mut Self| request_quit(&tray.0)),
+                ..Default::default()
+            }
+            .into(),
+        ]
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn build_tray(app: &AppHandle) -> Result<TrayIcon, String> {
+    use ksni::TrayMethods;
+    // Tauri's synchronous tray adapter uses async-io, but zbus here needs Tokio.
+    tauri::async_runtime::block_on(LinuxTray(app.clone()).spawn()).map_err(|e| e.to_string())
 }
 
 fn remove_tray(app: &AppHandle) {
     let state = app.state::<AppLifecycleState>();
-    let removed = state
-        .tray
-        .lock()
-        .ok()
-        .and_then(|mut guard| guard.take())
-        .is_some();
-    if removed {
+    let removed = state.tray.lock().ok().and_then(|mut guard| guard.take());
+    if let Some(tray) = removed {
+        #[cfg(target_os = "linux")]
+        drop(tray.shutdown());
+        drop(tray);
         crate::crash_log::log("INFO", "system tray icon removed");
     }
 }

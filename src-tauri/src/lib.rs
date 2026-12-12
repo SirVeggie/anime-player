@@ -525,14 +525,19 @@ fn set_program_name() {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
-    set_program_name();
+    {
+        set_program_name();
+        if app_lifecycle::forward_linux_launch() {
+            return;
+        }
+    }
     crash_log::init();
     updater::try_apply_pending_on_startup();
     let builder = tauri::Builder::default()
         .runtime(runtime())
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             app_lifecycle::show_main_window(app);
-            app.deep_link().handle_cli_arguments(argv.into_iter());
+            // The single-instance plugin forwards URLs via its deep-link feature.
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
@@ -567,7 +572,7 @@ pub fn run() {
             jobs::schedule_op_ed_reconcile(app.handle().clone());
             library_ops::start_queued_operations(app.handle().clone());
 
-            app.manage(app_lifecycle::AppLifecycleState::new(close_into_tray));
+            app.manage(app_lifecycle::AppLifecycleState::new(false));
             app.manage(updater::UpdaterState::new());
             app.manage(watcher::LibraryWatcherState::new());
             if let Err(error) = watcher::start(app.handle()) {
@@ -580,8 +585,15 @@ pub fn run() {
             }
             app_lifecycle::reconcile_launch_at_startup_from_db(app.handle());
 
-            #[cfg(any(windows, target_os = "linux"))]
+            // Scratch runs must not redirect desktop links away from the installed player.
+            #[cfg(windows)]
             let _ = app.deep_link().register_all();
+            #[cfg(target_os = "linux")]
+            if std::env::var_os(paths::DATA_DIR_ENV).is_none() {
+                if let Err(error) = app.deep_link().register_all() {
+                    crash_log::log("WARN", &format!("deep link registration failed: {error}"));
+                }
+            }
 
             app.manage(AppState::default());
             // Close-into-tray + mpv teardown / native resize.
@@ -741,7 +753,14 @@ pub fn run() {
         jobs::prepare_manual_op_ed_rematch_cmd,
     ]);
 
-    builder
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    let result = builder.run(tauri::generate_context!());
+    // Simultaneous launches can reach CEF before the primary owns its D-Bus name.
+    #[cfg(target_os = "linux")]
+    if result.is_err()
+        && cef::get_exit_code()
+            == cef::sys::cef_resultcode_t::CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED as i32
+    {
+        return;
+    }
+    result.expect("error while running tauri application");
 }
