@@ -6,6 +6,7 @@
 //! and the DOM key for non-printable keys.
 
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -41,6 +42,13 @@ const DOUBLE_CLICK_PX: i32 = 4;
 /// Chromium's wheel delta per notch.
 const WHEEL_DELTA: f64 = 120.0;
 
+// A drag request travels through CEF and may arrive on a worker after button-up.
+static LEFT_DOWN: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn left_down() -> bool {
+    LEFT_DOWN.load(Ordering::Relaxed)
+}
+
 thread_local! {
     static WINDOW: RefCell<Option<Arc<dyn Window>>> = const { RefCell::new(None) };
     static MODIFIERS: Cell<u32> = const { Cell::new(0) };
@@ -74,7 +82,13 @@ pub fn on_window_event(
     }
     match event {
         WindowEvent::SurfaceResized(size) => compositor::shared().resize(size.width, size.height),
-        WindowEvent::Focused(focused) => with_host(|host| host.set_focus(*focused as i32)),
+        WindowEvent::Focused(focused) => {
+            if !focused {
+                LEFT_DOWN.store(false, Ordering::Relaxed);
+                BUTTONS.set(0);
+            }
+            with_host(|host| host.set_focus(*focused as i32));
+        }
         WindowEvent::ModifiersChanged(modifiers) => {
             let state = modifiers.state();
             let mut flags = MODIFIERS.get() & CAPS_LOCK_ON;
@@ -158,6 +172,9 @@ fn pointer_button(button: MouseButton, state: ElementState, mut event: cef::Mous
         MouseButton::Forward => return browser_nav_key(pressed, 0xA7, "BrowserForward"),
         _ => return,
     };
+    if button == MouseButton::Left {
+        LEFT_DOWN.store(pressed, Ordering::Relaxed);
+    }
     let clicks = if pressed {
         let now = Instant::now();
         let position = (event.x, event.y);

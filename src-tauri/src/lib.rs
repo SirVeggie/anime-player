@@ -309,6 +309,8 @@ fn handle_native_resize(app_handle: &tauri::AppHandle, physical_width: u32, scal
     let Some(m) = guard.as_ref() else {
         return;
     };
+    #[cfg(target_os = "linux")]
+    let scale_factor = scale_factor * video_linux::desktop::zoom();
     let logical_width = (physical_width as f64 / scale_factor.max(0.01)).max(1.0);
     if let Ok(mut preview_guard) = state.preview_rect.lock() {
         if let Some(rect) = preview_guard.as_mut() {
@@ -632,6 +634,15 @@ pub fn run() {
 
     let builder = builder.invoke_handler(tauri::generate_handler![
         diagnostic_log,
+        #[cfg(target_os = "linux")]
+        video_linux::desktop::desktop_fullscreen,
+        #[cfg(target_os = "linux")]
+        video_linux::desktop::desktop_drag,
+        #[cfg(target_os = "linux")]
+        video_linux::desktop::refresh_monitor_scale,
+        #[cfg(target_os = "linux")]
+        video_linux::desktop::set_player_cursor_hidden,
+
         library::scan_videos,
         library::get_library_state,
         library::get_anime_search_index,

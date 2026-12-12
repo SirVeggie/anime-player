@@ -12,6 +12,7 @@
 //! Proven first in `spikes/osr-mpv`; see the Linux port plan for the measurements.
 
 mod compositor;
+pub mod desktop;
 mod input;
 mod paint;
 

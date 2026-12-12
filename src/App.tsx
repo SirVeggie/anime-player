@@ -1,3 +1,4 @@
+import * as desktop from "./desktop";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { diagnosticLog } from "./diagnosticLog";
 import { scheduleAfterAppReady } from "./scheduleAfterAppReady";
@@ -632,14 +633,14 @@ function App() {
     let cancelled = false;
     void (async () => {
       try {
-        setWindowFullscreen(await appWindow.isFullscreen());
+        setWindowFullscreen(await desktop.isFullscreen());
       } catch {
         /* ignore */
       }
       if (cancelled) return;
       unlisten = await appWindow.onResized(async () => {
         try {
-          setWindowFullscreen(await appWindow.isFullscreen());
+          setWindowFullscreen(await desktop.isFullscreen());
         } catch {
           /* ignore */
         }
@@ -659,8 +660,8 @@ function App() {
       e.preventDefault();
       void (async () => {
         try {
-          const next = !(await appWindow.isFullscreen());
-          await appWindow.setFullscreen(next);
+          const next = !(await desktop.isFullscreen());
+          await desktop.setFullscreen(next);
           setWindowFullscreen(next);
         } catch {
           /* ignore */
@@ -1691,7 +1692,7 @@ function App() {
   // hand-off is seamless without us coordinating with mpv directly.
   const captureFullscreenAtPlayerEntry = useCallback(async () => {
     try {
-      fullscreenAtPlayerEntryRef.current = await appWindow.isFullscreen();
+      fullscreenAtPlayerEntryRef.current = await desktop.isFullscreen();
     } catch {
       fullscreenAtPlayerEntryRef.current = false;
     }
@@ -1700,9 +1701,9 @@ function App() {
   const restoreFullscreenAfterPlayerIfNeeded = useCallback(async () => {
     try {
       const enteredFullscreen = fullscreenAtPlayerEntryRef.current;
-      const currentFullscreen = await appWindow.isFullscreen();
+      const currentFullscreen = await desktop.isFullscreen();
       if (!enteredFullscreen && currentFullscreen) {
-        await appWindow.setFullscreen(false);
+        await desktop.setFullscreen(false);
         setWindowFullscreen(false);
       }
     } catch {

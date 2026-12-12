@@ -1,3 +1,4 @@
+import * as desktop from "../desktop";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize } from "@tauri-apps/api/dpi";
@@ -675,6 +676,12 @@ export function PlayerView(props: {
   }, [controlsVisible, onControlsVisibilityChange]);
 
   useEffect(() => {
+    if (!desktop.linux || !visible || controlsVisible) return;
+    void invoke("set_player_cursor_hidden", { hidden: true });
+    return () => { void invoke("set_player_cursor_hidden", { hidden: false }); };
+  }, [visible, controlsVisible]);
+
+  useEffect(() => {
     const compositing = visible && videoCompositorRevealed;
     document.documentElement.classList.toggle("compositor-active", compositing);
     return () => {
@@ -1246,14 +1253,14 @@ export function PlayerView(props: {
     let cancelled = false;
     (async () => {
       try {
-        setFullscreen(await appWindow.isFullscreen());
+        setFullscreen(await desktop.isFullscreen());
       } catch {
         /* ignore */
       }
       if (cancelled) return;
       unlisten = await appWindow.onResized(async () => {
         try {
-          setFullscreen(await appWindow.isFullscreen());
+          setFullscreen(await desktop.isFullscreen());
         } catch {
           /* ignore */
         }
@@ -1427,8 +1434,8 @@ export function PlayerView(props: {
 
   const toggleFullscreen = useCallback(async () => {
     try {
-      const next = !(await appWindow.isFullscreen());
-      await appWindow.setFullscreen(next);
+      const next = !(await desktop.isFullscreen());
+      await desktop.setFullscreen(next);
       setFullscreen(next);
     } catch (e) {
       onError(errorMessage(e));
@@ -1443,8 +1450,9 @@ export function PlayerView(props: {
 
     try {
       const aspect = videoGeometry.width / videoGeometry.height;
-      const currentWidth = window.innerWidth;
-      const currentHeight = window.innerHeight;
+      const zoom = desktop.linux ? window.devicePixelRatio / await appWindow.scaleFactor() : 1;
+      const currentWidth = Math.round(window.innerWidth * zoom);
+      const currentHeight = Math.round(window.innerHeight * zoom);
       const currentAspect = currentWidth / currentHeight;
       const nextWidth = currentAspect > aspect ? Math.round(currentHeight * aspect) : currentWidth;
       const nextHeight = currentAspect > aspect ? currentHeight : Math.round(currentWidth / aspect);
@@ -1579,13 +1587,14 @@ export function PlayerView(props: {
   const onCanvasMouseDown = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
-      if (e.detail === 2) {
+      if (e.detail > 0 && e.detail % 2 === 0) {
         void toggleFullscreen();
         return;
       }
+      if (desktop.linux) return desktop.beginWindowDrag(e);
       void (async () => {
         try {
-          const [fs, max] = await Promise.all([appWindow.isFullscreen(), appWindow.isMaximized()]);
+          const [fs, max] = await Promise.all([desktop.isFullscreen(), appWindow.isMaximized()]);
           if (fs || max) return;
           await appWindow.startDragging();
         } catch {

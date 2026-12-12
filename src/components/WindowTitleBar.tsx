@@ -1,3 +1,4 @@
+import { beginWindowDrag, linux } from "../desktop";
 import { useCallback, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import appIconUrl from "../../src-tauri/icons/icon.png?url";
@@ -31,6 +32,11 @@ export function WindowTitleBar(props: { playerOpen: boolean; playerControlsChrom
 
   return (
     <header
+      onMouseDown={linux ? (event) => {
+        if ((event.target as Element).closest(".window-controls")) return;
+        event.preventDefault();
+        beginWindowDrag(event);
+      } : undefined}
       className={`window-titlebar${playerOpen ? " window-titlebar--player" : ""}${
         playerOpen && playerControlsChromeVisible ? " window-titlebar--player-visible" : ""
       }`}
