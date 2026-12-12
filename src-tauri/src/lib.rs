@@ -28,7 +28,6 @@ mod track_prefs;
 mod watcher;
 
 mod disk_volume;
-#[cfg(windows)]
 mod jobs;
 mod mpv;
 mod op_ed;
@@ -563,6 +562,9 @@ pub fn run() {
             app.manage(db);
             let db_ref = app.state::<db::AppDatabase>();
             app.manage(library_ops::LibraryOpsState::new(db_ref.inner()));
+            // A queued rescan can enqueue media jobs as soon as it finishes.
+            app.manage(jobs::JobsState::new(app.handle().clone(), db_ref.inner()));
+            jobs::schedule_op_ed_reconcile(app.handle().clone());
             library_ops::start_queued_operations(app.handle().clone());
 
             app.manage(app_lifecycle::AppLifecycleState::new(close_into_tray));
@@ -582,15 +584,6 @@ pub fn run() {
             let _ = app.deep_link().register_all();
 
             app.manage(AppState::default());
-            #[cfg(windows)]
-            {
-                let db_ref = app.state::<db::AppDatabase>();
-                crash_log::log("INFO", "initializing job manager");
-                app.manage(jobs::JobsState::new(app.handle().clone(), db_ref.inner()));
-                crash_log::log("INFO", "job manager ok");
-                jobs::schedule_op_ed_reconcile(app.handle().clone());
-            }
-
             // Close-into-tray + mpv teardown / native resize.
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(windows)]
@@ -702,37 +695,21 @@ pub fn run() {
         thumbnails::get_file_thumbnail,
         scrub_preview::get_scrub_sprite_if_ready_cmd,
         scrub_preview::scrub_sprite_is_cached_cmd,
-        #[cfg(windows)]
         jobs::jobs_get_snapshot,
-        #[cfg(windows)]
         jobs::jobs_set_max_parallel,
-        #[cfg(windows)]
         jobs::jobs_set_type_max_parallel,
-        #[cfg(windows)]
         jobs::jobs_cancel,
-        #[cfg(windows)]
         jobs::jobs_cancel_all,
-        #[cfg(windows)]
         jobs::jobs_enqueue_scrub_sprite,
-        #[cfg(windows)]
         jobs::jobs_enqueue_episode_page_scrub_sprites,
-        #[cfg(windows)]
         jobs::jobs_enqueue_episode_page_op_ed,
-        #[cfg(windows)]
         jobs::jobs_enqueue_op_ed_detect,
-        #[cfg(windows)]
         jobs::jobs_enqueue_op_ed_chroma_for_anime,
-        #[cfg(windows)]
         jobs::jobs_enqueue_op_ed_chroma_for_episode,
-        #[cfg(windows)]
         jobs::jobs_set_job_priority,
-        #[cfg(windows)]
         jobs::jobs_set_scrub_sprite_priority_for_paths,
-        #[cfg(windows)]
         jobs::jobs_set_op_ed_detect_priority_for_anime,
-        #[cfg(windows)]
         jobs::jobs_set_op_ed_chroma_priority_for_anime,
-        #[cfg(windows)]
         jobs::jobs_set_op_ed_chroma_priority_for_episodes,
         mpv_init,
         mpv_load,
@@ -761,7 +738,6 @@ pub fn run() {
         op_ed::delete_manual_op_ed_template_cmd,
         op_ed::probe_video_fps_cmd,
         op_ed::probe_video_duration_cmd,
-        #[cfg(windows)]
         jobs::prepare_manual_op_ed_rematch_cmd,
     ]);
 

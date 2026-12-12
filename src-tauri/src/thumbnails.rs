@@ -3,9 +3,6 @@
 //! Windows asks the shell's thumbnail cache. Linux grabs one frame with ffmpeg and keeps it
 //! in the app's data directory, so the grid doesn't run ffmpeg again on every visit.
 
-// On Linux nothing calls this yet: jobs/ is still Windows-only (phase 4) and the Linux
-// command list is filled in with the player (phase 3).
-#![cfg_attr(not(windows), allow(dead_code))]
 #[tauri::command]
 pub async fn get_file_thumbnail(path: String, size: u32) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || get_file_thumbnail_blocking(path, size))

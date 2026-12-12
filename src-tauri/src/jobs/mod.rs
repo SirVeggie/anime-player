@@ -16,12 +16,10 @@ const EPISODE_PAGE_SCRUB_ENQUEUE_CHUNK: usize = 50;
 const RESCAN_JOB_ENQUEUE_DELAY_MS: u64 = 3_000;
 const OP_ED_STARTUP_RECONCILE_DELAY_MS: u64 = 10_000;
 
-#[cfg(windows)]
 pub struct JobsState {
     pub manager: Mutex<JobManager>,
 }
 
-#[cfg(windows)]
 impl JobsState {
     pub fn new(app: AppHandle, db: &AppDatabase) -> Self {
         Self {
@@ -30,7 +28,6 @@ impl JobsState {
     }
 }
 
-#[cfg(windows)]
 fn wake_job_pump(app: AppHandle) {
     let now_ms = manager::now_ms();
     tauri::async_runtime::spawn(async move {
@@ -50,7 +47,6 @@ fn wake_job_pump(app: AppHandle) {
     });
 }
 
-#[cfg(windows)]
 fn wake_snapshot_emit(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let Some(jobs_state) = app.try_state::<JobsState>() else {
@@ -63,7 +59,6 @@ fn wake_snapshot_emit(app: AppHandle) {
     });
 }
 
-#[cfg(windows)]
 fn wake_op_ed_analysis_emit(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let Some(jobs_state) = app.try_state::<JobsState>() else {
@@ -76,7 +71,6 @@ fn wake_op_ed_analysis_emit(app: AppHandle) {
     });
 }
 
-#[cfg(windows)]
 pub fn schedule_snapshot_emit_after_ms(app: &AppHandle, delay_ms: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -91,7 +85,6 @@ pub fn schedule_snapshot_emit_after_ms(app: &AppHandle, delay_ms: u64) {
     });
 }
 
-#[cfg(windows)]
 pub fn schedule_op_ed_analysis_emit_after_ms(app: &AppHandle, delay_ms: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -106,7 +99,6 @@ pub fn schedule_op_ed_analysis_emit_after_ms(app: &AppHandle, delay_ms: u64) {
     });
 }
 
-#[cfg(windows)]
 pub fn schedule_job_pump_after_ms(app: &AppHandle, delay_ms: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -121,7 +113,6 @@ pub fn schedule_job_pump_after_ms(app: &AppHandle, delay_ms: u64) {
     });
 }
 
-#[cfg(windows)]
 pub fn notify_job_step(app: &AppHandle, job_id: &str, current: u32, total: u32, label: &str) {
     let Some(state) = app.try_state::<JobsState>() else {
         return;
@@ -131,11 +122,9 @@ pub fn notify_job_step(app: &AppHandle, job_id: &str, current: u32, total: u32, 
     };
 }
 
-#[cfg(windows)]
 pub use manager::{RescanOpEdImport, RescanScrubImport, RESCAN_AUTO_SCRUB_MAX};
 
 /// Queue scrub/OP/ED jobs after `rescan_library` on a background thread so the scan IPC returns immediately.
-#[cfg(windows)]
 pub fn schedule_rescan_job_enqueue(
     app: tauri::AppHandle,
     scrub_imports: Vec<RescanScrubImport>,
@@ -184,7 +173,6 @@ pub fn schedule_rescan_job_enqueue(
 
 /// Queue OP/ED work that an earlier session left unfinished (see
 /// `JobManager::enqueue_op_ed_reconcile`). Runs once shortly after startup.
-#[cfg(windows)]
 pub fn schedule_op_ed_reconcile(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let outcome = tauri::async_runtime::spawn_blocking(move || {
@@ -206,7 +194,6 @@ pub fn schedule_op_ed_reconcile(app: tauri::AppHandle) {
     });
 }
 
-#[cfg(windows)]
 fn with_manager<T>(
     jobs: State<'_, JobsState>,
     db: State<'_, AppDatabase>,
@@ -216,7 +203,6 @@ fn with_manager<T>(
     f(&mut guard, &db)
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_get_snapshot(app: AppHandle) -> Result<JobsSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -228,7 +214,6 @@ pub async fn jobs_get_snapshot(app: AppHandle) -> Result<JobsSnapshot, String> {
     .map_err(|e| format!("snapshot thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub fn jobs_set_max_parallel(
     jobs: State<'_, JobsState>,
@@ -238,7 +223,6 @@ pub fn jobs_set_max_parallel(
     with_manager(jobs, db, |manager, db| manager.set_max_parallel(db, max_parallel))
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub fn jobs_set_type_max_parallel(
     jobs: State<'_, JobsState>,
@@ -251,7 +235,6 @@ pub fn jobs_set_type_max_parallel(
     })
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub fn jobs_cancel(
     jobs: State<'_, JobsState>,
@@ -265,7 +248,6 @@ pub fn jobs_cancel(
     })
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub fn jobs_cancel_all(jobs: State<'_, JobsState>, db: State<'_, AppDatabase>) -> Result<(), String> {
     with_manager(jobs, db, |manager, _| {
@@ -275,7 +257,6 @@ pub fn jobs_cancel_all(jobs: State<'_, JobsState>, db: State<'_, AppDatabase>) -
     })
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub fn jobs_enqueue_scrub_sprite(
     jobs: State<'_, JobsState>,
@@ -285,7 +266,6 @@ pub fn jobs_enqueue_scrub_sprite(
     with_manager(jobs, db, |manager, _| manager.enqueue_scrub_sprite(request))
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_enqueue_episode_page_scrub_sprites(
     app: AppHandle,
@@ -313,7 +293,6 @@ pub async fn jobs_enqueue_episode_page_scrub_sprites(
     .map_err(|e| format!("enqueue thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_enqueue_episode_page_op_ed(
     app: AppHandle,
@@ -329,7 +308,6 @@ pub async fn jobs_enqueue_episode_page_op_ed(
     .map_err(|e| format!("op-ed enqueue thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_set_op_ed_detect_priority_for_anime(
     app: AppHandle,
@@ -345,7 +323,6 @@ pub async fn jobs_set_op_ed_detect_priority_for_anime(
     .map_err(|e| format!("op-ed priority thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_set_op_ed_chroma_priority_for_anime(
     app: AppHandle,
@@ -362,7 +339,6 @@ pub async fn jobs_set_op_ed_chroma_priority_for_anime(
     .map_err(|e| format!("op-ed chroma priority thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_set_op_ed_chroma_priority_for_episodes(
     app: AppHandle,
@@ -378,7 +354,6 @@ pub async fn jobs_set_op_ed_chroma_priority_for_episodes(
     .map_err(|e| format!("op-ed chroma priority thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub fn jobs_set_job_priority(
     jobs: State<'_, JobsState>,
@@ -389,7 +364,6 @@ pub fn jobs_set_job_priority(
     with_manager(jobs, db, |manager, _| manager.set_job_priority(&job_id, priority))
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_set_scrub_sprite_priority_for_paths(
     app: AppHandle,
@@ -405,7 +379,6 @@ pub async fn jobs_set_scrub_sprite_priority_for_paths(
     .map_err(|e| format!("scrub priority thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 fn complete_worker_task(app: AppHandle, job_id: String, outcome: WorkerOutcome) {
     tauri::async_runtime::spawn(async move {
         let Some(jobs_state) = app.try_state::<JobsState>() else {
@@ -418,7 +391,6 @@ fn complete_worker_task(app: AppHandle, job_id: String, outcome: WorkerOutcome) 
     });
 }
 
-#[cfg(windows)]
 pub fn spawn_scrub_worker(app: AppHandle, job_id: String, path: String, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>) {
     tauri::async_runtime::spawn(async move {
         let job_id_for_step = job_id.clone();
@@ -438,7 +410,6 @@ pub fn spawn_scrub_worker(app: AppHandle, job_id: String, path: String, cancel: 
     });
 }
 
-#[cfg(windows)]
 pub fn spawn_op_ed_worker(
     app: AppHandle,
     job_id: String,
@@ -473,7 +444,6 @@ pub fn spawn_op_ed_worker(
     });
 }
 
-#[cfg(windows)]
 pub fn spawn_manual_op_ed_rematch_worker(
     app: AppHandle,
     job_id: String,
@@ -506,7 +476,6 @@ pub fn spawn_manual_op_ed_rematch_worker(
     });
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn prepare_manual_op_ed_rematch_cmd(
     app: AppHandle,
@@ -523,7 +492,6 @@ pub async fn prepare_manual_op_ed_rematch_cmd(
     .map_err(|e| format!("prepare rematch thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_enqueue_op_ed_detect(
     app: AppHandle,
@@ -539,7 +507,6 @@ pub async fn jobs_enqueue_op_ed_detect(
     .map_err(|e| format!("enqueue thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 pub fn spawn_op_ed_chroma_worker(
     app: AppHandle,
     job_id: String,
@@ -564,7 +531,6 @@ pub fn spawn_op_ed_chroma_worker(
     });
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_enqueue_op_ed_chroma_for_anime(
     app: AppHandle,
@@ -580,7 +546,6 @@ pub async fn jobs_enqueue_op_ed_chroma_for_anime(
     .map_err(|e| format!("enqueue thread failed: {e}"))?
 }
 
-#[cfg(windows)]
 #[tauri::command]
 pub async fn jobs_enqueue_op_ed_chroma_for_episode(
     app: AppHandle,

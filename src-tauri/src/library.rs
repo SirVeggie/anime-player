@@ -1707,8 +1707,6 @@ pub fn save_episode_progress(
     })
 }
 
-// The job queue (Windows-only until phase 4) reads these fields.
-#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone)]
 struct RescanImportedEpisode {
     anime_id: i64,
@@ -1810,7 +1808,6 @@ fn rescan_library_in_conn(conn: &mut Connection) -> Result<(ScanSummary, Vec<Res
 }
 
 #[tauri::command]
-#[cfg(windows)]
 pub fn rescan_library(
     app: AppHandle,
     db: State<'_, AppDatabase>,
@@ -1818,7 +1815,6 @@ pub fn rescan_library(
     rescan_library_for_operation(app, &db)
 }
 
-#[cfg(windows)]
 pub(crate) fn rescan_library_for_operation(
     app: AppHandle,
     db: &AppDatabase,
@@ -1848,17 +1844,6 @@ pub(crate) fn rescan_library_for_operation(
     // Always schedule: besides new imports it also re-queues titles with unfinished OP/ED.
     crate::jobs::schedule_rescan_job_enqueue(app, scrub_imports, op_ed_imports);
     Ok(summary)
-}
-
-#[tauri::command]
-#[cfg(not(windows))]
-pub fn rescan_library(db: State<'_, AppDatabase>) -> Result<ScanSummary, String> {
-    rescan_library_for_operation(&db)
-}
-
-#[cfg(not(windows))]
-pub(crate) fn rescan_library_for_operation(db: &AppDatabase) -> Result<ScanSummary, String> {
-    db.with_conn(|conn| rescan_library_in_conn(conn).map(|(summary, _)| summary))
 }
 
 #[tauri::command]
@@ -2575,6 +2560,10 @@ fn move_path_to_trash_or_delete(path: &Path) -> Result<bool, String> {
 fn move_path_to_trash_or_delete_once(path: &Path) -> Result<bool, String> {
     match trash::delete(path) {
         Ok(()) => Ok(false),
+        // A missing or unwritable freedesktop trash directory must leave the video intact.
+        #[cfg(not(windows))]
+        Err(error) => Err(format!("failed to move {} to trash: {error}", path.display())),
+        #[cfg(windows)]
         Err(trash_error) => {
             fs::remove_file(path).map_err(|remove_error| {
                 format!(

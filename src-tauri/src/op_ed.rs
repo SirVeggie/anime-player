@@ -1,8 +1,5 @@
 //! OP/ED detection via repeated audio fingerprints across episodes.
 
-// On Linux nothing calls this yet: jobs/ is still Windows-only (phase 4) and the Linux
-// command list is filled in with the player (phase 3).
-#![cfg_attr(not(windows), allow(dead_code))]
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
@@ -144,17 +141,6 @@ impl OpEdSegmentStatus {
             Self::NotFound => "not_found",
             Self::Failed => "failed",
             Self::Skipped => "skipped",
-        }
-    }
-
-    fn from_db(s: &str) -> Self {
-        match s {
-            "analyzing" => Self::Analyzing,
-            "matched" => Self::Matched,
-            "not_found" => Self::NotFound,
-            "failed" => Self::Failed,
-            "skipped" => Self::Skipped,
-            _ => Self::Pending,
         }
     }
 }
@@ -378,7 +364,9 @@ pub fn plan_op_ed_detect_jobs(
             episode_ids: all_episode_ids.to_vec(),
             options: OpEdDetectJobOptions {
                 init_anime_state: !full_pass_only,
-                continue_templates: false,
+                // Previously matched episodes are excluded from discovery. A single
+                // new episode must be tested against the saved opening and ending.
+                continue_templates: full_pass_only,
                 mark_analyzed: true,
                 rematch_matched: false,
                 demote_matched_for_blocks: false,
@@ -2961,11 +2949,6 @@ pub fn load_episode_op_ed_segments(
     Ok(out)
 }
 
-pub fn remove_op_ed_cache_for_anime(anime_id: i64, conn: &Connection) -> Result<u64, String> {
-    reset_anime_op_ed_analysis(conn, anime_id)?;
-    Ok(0)
-}
-
 const OP_ED_TEMP_PCM_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Removes leftover fpcalc PCM staging files (`*.s16le`) under `data/op-ed/`.
@@ -3073,11 +3056,6 @@ pub fn manual_op_ed_rematch_job_identity_prefix(anime_id: i64) -> String {
 /// Episode-page progress shell; per-episode work uses [`manual_op_ed_rematch_episode_job_identity`].
 pub fn manual_op_ed_rematch_summary_job_identity(anime_id: i64) -> String {
     format!("{MANUAL_REMATCH_JOB_NAME}:{anime_id}")
-}
-
-/// Same as [`manual_op_ed_rematch_job_identity_prefix`]; kept for call-site clarity.
-pub fn manual_op_ed_rematch_job_identity(anime_id: i64) -> String {
-    manual_op_ed_rematch_job_identity_prefix(anime_id)
 }
 
 fn clamp_manual_template_duration(duration_sec: f64) -> f64 {
@@ -4064,6 +4042,7 @@ mod tests {
         let short = plan_op_ed_detect_jobs(&(1..=8).collect::<Vec<_>>(), false);
         assert_eq!(short.len(), 1);
         assert!(short[0].options.mark_analyzed);
+        assert!(!short[0].options.continue_templates);
 
         let rerun = plan_op_ed_detect_jobs(&ids, true);
         assert_eq!(rerun.len(), 1);
@@ -4071,6 +4050,7 @@ mod tests {
         assert!(!rerun[0].options.rematch_matched);
         assert!(!rerun[0].options.demote_matched_for_blocks);
         assert!(!rerun[0].options.init_anime_state);
+        assert!(rerun[0].options.continue_templates);
     }
 
     #[test]

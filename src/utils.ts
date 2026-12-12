@@ -39,12 +39,13 @@ export function formatSize(bytes: number): string {
   return `${value.toFixed(value >= 100 || unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
-/** Case-insensitive path compare for matching episode paths to backend canonical paths. */
+/** Match backend path keys. Linux paths preserve case and literal backslashes. */
 export function mediaPathsEqual(a: string, b: string): boolean {
   return normalizeMediaPath(a) === normalizeMediaPath(b);
 }
 
 function normalizeMediaPath(path: string): string {
+  if (path.startsWith("/") && !path.startsWith("//")) return path;
   return path.trim().replace(/\//g, "\\").toLowerCase();
 }
 

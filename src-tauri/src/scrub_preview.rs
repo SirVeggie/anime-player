@@ -1,6 +1,3 @@
-// Cached previews are available on Linux. Background generation belongs to the job queue.
-#![cfg_attr(not(windows), allow(dead_code))]
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -348,7 +345,7 @@ fn generate_sprite(
         thumb_height: THUMB_HEIGHT,
         thumb_count,
         interval_sec,
-        source_path: path.to_string_lossy().replace('\\', "/"),
+        source_path: normalized_video_path_key(&path.to_string_lossy()),
     };
     fs::write(
         &json_path,

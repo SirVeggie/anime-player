@@ -545,10 +545,7 @@ fn run_clean_local_data(app: &AppHandle, record: &OperationRecord) -> Result<(),
 fn run_rescan(app: &AppHandle, record: &OperationRecord) -> Result<(), String> {
     update_phase(app, record.id, "scanning library", 0, 1)?;
     let db = app.state::<AppDatabase>();
-    #[cfg(windows)]
     let summary: ScanSummary = library::rescan_library_for_operation(app.clone(), &db)?;
-    #[cfg(not(windows))]
-    let summary: ScanSummary = library::rescan_library_for_operation(&db)?;
     let _ = library::refresh_local_data_stats_cache(&db);
     let summary_json = serde_json::to_string(&summary).map_err(|e| e.to_string())?;
     finish_operation(app, record.id, "done", Some(summary_json), None, false)?;

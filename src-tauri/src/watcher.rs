@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use notify::event::{CreateKind, ModifyKind, RemoveKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::{AppHandle, Manager};
 
@@ -150,9 +151,8 @@ fn worker_loop(app: AppHandle, control_rx: Receiver<ControlMsg>) {
 
         let mut received = false;
         while let Ok(result) = event_rx.try_recv() {
-            received = true;
             match result {
-                Ok(event) => apply_event(&pending, event),
+                Ok(event) => received |= apply_event(&pending, event),
                 Err(error) => {
                     crate::crash_log::log(
                         "WARN",
@@ -282,14 +282,15 @@ fn build_watcher(
     Ok(watcher)
 }
 
-fn apply_event(pending: &Arc<Mutex<PendingPaths>>, event: Event) {
-    let Ok(mut guard) = pending.lock() else {
-        return;
-    };
+// Unrelated activity (including ffmpeg opening a video) must not restart the debounce.
+fn apply_event(pending: &Mutex<PendingPaths>, event: Event) -> bool {
     let paths = relevant_paths(&event);
     if paths.is_empty() {
-        return;
+        return false;
     }
+    let Ok(mut guard) = pending.lock() else {
+        return false;
+    };
     match &event.kind {
         EventKind::Remove(_) => {
             for path in paths {
@@ -303,9 +304,7 @@ fn apply_event(pending: &Arc<Mutex<PendingPaths>>, event: Event) {
                 guard.settle.insert(path);
             }
         }
-        EventKind::Access(_) => {
-            // Ignore read/access noise (browsing a folder must not rescan).
-        }
+        EventKind::Access(_) => return false,
         EventKind::Any | EventKind::Other => {
             for path in paths {
                 if path.exists() {
@@ -318,13 +317,20 @@ fn apply_event(pending: &Arc<Mutex<PendingPaths>>, event: Event) {
             }
         }
     }
+    true
 }
 
 fn relevant_paths(event: &Event) -> Vec<PathBuf> {
     event
         .paths
         .iter()
-        .filter(|path| should_track_path(path))
+        // Moving a populated directory into an inotify tree can produce just one
+        // directory event, without a create event for any of the episodes inside.
+        .filter(|path| {
+            should_track_path(path)
+                || matches!(event.kind, EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder))
+                || (matches!(event.kind, EventKind::Modify(ModifyKind::Name(_))) && path.is_dir())
+        })
         .cloned()
         .collect()
 }
@@ -383,5 +389,33 @@ fn wait_for_size_settle(paths: &HashSet<PathBuf>, generation: &AtomicU64, gen_at
         } else if stable_since.elapsed() >= SETTLE_STABLE {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::{AccessKind, RenameMode};
+
+    #[test]
+    fn moved_directory_and_new_video_trigger_discovery() {
+        let pending = Mutex::new(PendingPaths::new());
+        let dir = std::env::temp_dir();
+        let moved = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::To))).add_path(dir.clone());
+        assert!(apply_event(&pending, moved));
+        let episode = dir.join("Show - 01.mkv");
+        let created = Event::new(EventKind::Create(CreateKind::File)).add_path(episode.clone());
+        assert!(apply_event(&pending, created));
+        assert_eq!(pending.lock().unwrap().take(), HashSet::from([dir, episode]));
+    }
+
+    #[test]
+    fn unrelated_activity_does_not_postpone_discovery() {
+        let pending = Mutex::new(PendingPaths::new());
+        let read = Event::new(EventKind::Access(AccessKind::Read)).add_path("episode.mkv".into());
+        let log = Event::new(EventKind::Create(CreateKind::File)).add_path("debug.log".into());
+        assert!(!apply_event(&pending, read));
+        assert!(!apply_event(&pending, log));
+        assert!(pending.lock().unwrap().is_empty());
     }
 }

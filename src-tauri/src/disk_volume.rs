@@ -3,9 +3,6 @@
 //! Windows asks WMI per drive letter. Linux resolves a path to its physical disk through
 //! `/proc/self/mountinfo` and sysfs, and reads busy time from `/proc/diskstats`.
 
-// The job scheduler (jobs/, still Windows-only until phase 4) is the only user.
-#![cfg_attr(not(windows), allow(dead_code))]
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
@@ -32,11 +29,13 @@ const DISK_BUSY_CACHE_TTL_MS: u64 = CHROMA_HDD_POLL_MS;
 static ROTATIONAL_CACHE: LazyLock<Mutex<HashMap<String, bool>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+#[cfg(windows)]
 struct DiskBusyCache {
     sampled_at_ms: u64,
     by_letter: HashMap<char, f64>,
 }
 
+#[cfg(windows)]
 static DISK_BUSY_CACHE: LazyLock<Mutex<DiskBusyCache>> = LazyLock::new(|| {
     Mutex::new(DiskBusyCache {
         sampled_at_ms: 0,
@@ -65,7 +64,7 @@ fn rotational_cache_key(volume: &str) -> String {
     format!("{ROTATIONAL_CACHE_PREFIX}{volume}")
 }
 
-/// Canonical volume key (`G:/`) for a file path, if a drive letter is present.
+/// Windows drive key (`G:/`) or Linux physical disk name (`sdb`).
 pub fn volume_key_for_path(path: &str) -> Option<String> {
     volume_path_for_file(path)
 }
@@ -222,15 +221,18 @@ fn path_requires_chroma_stagger_impl(path: &str) -> Option<bool> {
     Some(rotational)
 }
 
+#[cfg(any(windows, test))]
 fn normalize_volume_key(volume: &str) -> String {
     volume.replace('\\', "/").to_ascii_uppercase()
 }
 
 /// Drive letter from `S:\foo`, `\\?\S:\foo`, or normalized `//?/S:/`.
+#[cfg(any(windows, test))]
 fn drive_letter_from_path(path: &Path) -> Option<char> {
     drive_letter_from_volume_key(&path.to_string_lossy())
 }
 
+#[cfg(any(windows, test))]
 fn drive_letter_from_volume_key(key: &str) -> Option<char> {
     let upper = normalize_volume_key(key);
     let colon = upper.find(":/")?;
@@ -500,6 +502,7 @@ mod wmi_perf {
     }
 }
 
+#[cfg(any(windows, test))]
 fn drive_letter_from_perf_token(token: &str) -> Option<char> {
     let mut chars = token.chars();
     match (chars.next(), chars.next()) {
@@ -601,6 +604,26 @@ mod tests {
         }
         let disk = volume_path_for_file("/etc/hostname").expect("root disk");
         assert!(volume_is_rotational(&disk).is_some(), "no rotational flag for {disk}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_chroma_gap_follows_mounted_disk_type() {
+        let mounts = std::fs::read_to_string("/proc/self/mountinfo").unwrap();
+        for mount in linux::parse_mountinfo(&mounts) {
+            if !mount.source.starts_with("/dev/") {
+                continue;
+            }
+            let Some(disk) = linux::disk_for_path(&mount.mount_point) else { continue };
+            let Some(rotational) = volume_is_rotational(&disk) else { continue };
+            let file = mount.mount_point.join("episode.mkv");
+            let path = file.to_string_lossy();
+            assert_eq!(volume_key_for_path(&path).as_ref(), Some(&disk));
+            assert_eq!(chroma_start_deferred(&path, Some(1000), 1100), rotational);
+            if rotational {
+                assert_eq!(chroma_defer_retry_ms(&path, Some(1000), 1100), CHROMA_HDD_MIN_GAP_MS - 100);
+            }
+        }
     }
 
     #[test]

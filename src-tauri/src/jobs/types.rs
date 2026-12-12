@@ -144,14 +144,6 @@ impl EnqueueJobResult {
         }
     }
 
-    pub fn chroma_only() -> Self {
-        Self {
-            job_id: None,
-            skipped: false,
-            chroma_only: true,
-        }
-    }
-
     pub fn with_skip(job_id: Option<String>, skipped: bool) -> Self {
         Self {
             job_id,

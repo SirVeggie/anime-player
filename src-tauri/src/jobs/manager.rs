@@ -110,9 +110,7 @@ enum JobKind {
         episode_id: i64,
     },
     /// Episode-page progress shell; waits on per-episode rematch jobs then finishes immediately.
-    OpEdManualRematchSummary {
-        anime_id: i64,
-    },
+    OpEdManualRematchSummary,
 }
 
 struct JobRecord {
@@ -320,7 +318,7 @@ impl JobManager {
         match kind {
             JobKind::OpEdDetect { anime_id, .. } => Some(*anime_id),
             JobKind::OpEdManualRematch { anime_id, .. } => Some(*anime_id),
-            JobKind::OpEdManualRematchSummary { .. } => None,
+            JobKind::OpEdManualRematchSummary => None,
             _ => None,
         }
     }
@@ -443,7 +441,7 @@ impl JobManager {
         let child_ids: Vec<String> = self
             .records
             .get(job_id)
-            .filter(|r| matches!(r.kind, JobKind::OpEdManualRematchSummary { .. }))
+            .filter(|r| matches!(r.kind, JobKind::OpEdManualRematchSummary))
             .map(|r| r.prerequisite_job_ids.clone())
             .unwrap_or_default();
 
@@ -1454,7 +1452,7 @@ impl JobManager {
         let record = JobRecord {
             view,
             cancel,
-            kind: JobKind::OpEdManualRematchSummary { anime_id },
+            kind: JobKind::OpEdManualRematchSummary,
             follow_ups: Vec::new(),
             prerequisite_job_ids: episode_job_ids,
         };
@@ -1929,7 +1927,7 @@ impl JobManager {
                     cancel,
                 );
             }
-            JobKind::OpEdManualRematchSummary { .. } => {
+            JobKind::OpEdManualRematchSummary => {
                 self.complete_worker(
                     job_id,
                     WorkerOutcome::Done("Manual skip rematch complete".to_string(), None),
@@ -1955,7 +1953,7 @@ impl JobManager {
             JobKind::OpEdChroma { .. }
             | JobKind::OpEdDetect { .. }
             | JobKind::OpEdManualRematch { .. }
-            | JobKind::OpEdManualRematchSummary { .. } => None,
+            | JobKind::OpEdManualRematchSummary => None,
         });
 
         let op_ed_updated_anime_id = self
