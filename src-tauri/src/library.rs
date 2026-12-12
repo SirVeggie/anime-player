@@ -14,9 +14,7 @@ use crate::db::{refresh_anime_latest_episode_at, AppDatabase};
 use crate::op_ed::{self, OpEdSegmentInfo};
 use crate::scanner::{self, DetectionRule};
 
-#[cfg(windows)]
 use crate::AppState;
-#[cfg(windows)]
 use tauri::Manager;
 
 /// Saved positions below this are stored as 0 (avoid sticky resume after brief opens).
@@ -1442,8 +1440,7 @@ pub fn rename_files(
     })
 }
 
-// The mpv state is looked up inside: a #[cfg]-gated command parameter breaks generate_handler.
-#[cfg_attr(not(windows), allow(unused_variables))]
+// The mpv state is looked up inside rather than taken as a command parameter.
 #[tauri::command]
 pub fn rename_anime(
     app: AppHandle,
@@ -1453,7 +1450,6 @@ pub fn rename_anime(
 ) -> Result<RenameAnimeSummary, String> {
     let new_title = normalize_anime_rename_title(&new_title)?;
     let plans = db.with_conn(|conn| build_anime_rename_plan(conn, anime_id, &new_title))?;
-    #[cfg(windows)]
     {
         let paths = plans
             .iter()
