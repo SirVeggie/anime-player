@@ -16,6 +16,8 @@ use crate::scanner::{self, DetectionRule};
 
 #[cfg(windows)]
 use crate::AppState;
+#[cfg(windows)]
+use tauri::Manager;
 
 /// Saved positions below this are stored as 0 (avoid sticky resume after brief opens).
 const MIN_POSITION_SECONDS_TO_PERSIST: f64 = 60.0;
@@ -1440,9 +1442,11 @@ pub fn rename_files(
     })
 }
 
+// The mpv state is looked up inside: a #[cfg]-gated command parameter breaks generate_handler.
+#[cfg_attr(not(windows), allow(unused_variables))]
 #[tauri::command]
 pub fn rename_anime(
-    #[cfg(windows)] mpv_state: State<'_, AppState>,
+    app: AppHandle,
     db: State<'_, AppDatabase>,
     anime_id: i64,
     new_title: String,
@@ -1455,6 +1459,7 @@ pub fn rename_anime(
             .iter()
             .map(|plan| plan.old_path_string.clone())
             .collect::<Vec<_>>();
+        let mpv_state = app.state::<AppState>();
         let guard = mpv_state.mpv.lock().map_err(|e| e.to_string())?;
         crate::mpv::unload_if_loading_any_of(guard.as_ref(), &paths)?;
     }

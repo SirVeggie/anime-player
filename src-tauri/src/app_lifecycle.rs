@@ -50,7 +50,7 @@ pub fn set_close_into_tray(app: &AppHandle, enabled: bool) -> Result<(), String>
 }
 
 pub fn sync_launch_at_startup(app: &AppHandle, enabled: bool) {
-    let autolaunch = app.autolaunch();
+    let autolaunch = app.autostart();
     let result = if enabled {
         autolaunch.enable()
     } else {

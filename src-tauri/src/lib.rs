@@ -1,6 +1,9 @@
+#[cfg(windows)]
 use std::sync::Mutex;
 
-use tauri::{Manager, State};
+use tauri::Manager;
+#[cfg(windows)]
+use tauri::State;
 use tauri_plugin_deep_link::DeepLinkExt;
 
 #[cfg(windows)]
@@ -18,6 +21,8 @@ mod anilist;
 mod app_lifecycle;
 mod crash_log;
 mod db;
+#[cfg(target_os = "linux")]
+mod idle_fix;
 mod library;
 mod library_ops;
 mod media_tools;
@@ -32,7 +37,6 @@ mod jobs;
 #[cfg(windows)]
 mod mpv;
 mod op_ed;
-#[cfg(windows)]
 mod scrub_preview;
 #[cfg(windows)]
 mod thumbnails;
@@ -478,11 +482,32 @@ fn install_webview2_process_diagnostics(window: &tauri::WebviewWindow) {
 
 pub use updater::apply_pending_update;
 
+/// Chromium (CEF) on Linux, WebView2 through wry on Windows.
+#[cfg(target_os = "linux")]
+fn runtime() -> tauri_runtime_cef::Cef {
+    tauri_runtime_cef::Cef::default()
+}
+
+#[cfg(windows)]
+fn runtime() -> tauri_runtime_wry::Wry {
+    tauri_runtime_wry::Wry::default()
+}
+
+/// GTK names the X11 window class after GLib's program name, which is unset under the CEF
+/// runtime, leaving the class empty. Hyprland rules and the .desktop entry match on it.
+#[cfg(target_os = "linux")]
+fn set_program_name() {
+    unsafe { glib_sys::g_set_prgname(c"anime-player".as_ptr()) };
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    set_program_name();
     crash_log::init();
     updater::try_apply_pending_on_startup();
     let builder = tauri::Builder::default()
+        .runtime(runtime())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             app_lifecycle::show_main_window(app);
             app.deep_link().handle_cli_arguments(argv.into_iter());
@@ -496,6 +521,13 @@ pub fn run() {
                 "INFO",
                 &format!("tauri setup (version {})", app.package_info().version),
             );
+            #[cfg(target_os = "linux")]
+            if idle_fix::destroy_chromium_work_source() == 0 {
+                crash_log::log(
+                    "WARN",
+                    "Chromium's GLib work source was not found; the idle main thread may spin",
+                );
+            }
             crash_log::log("INFO", "opening portable database");
             let db = db::AppDatabase::open_portable()
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;

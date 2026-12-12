@@ -15,28 +15,38 @@ name = "anime_player_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "3.0.0-alpha.4", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-autostart = "2"
+tauri = { version = "3.0.0-alpha.6", features = ["tray-icon"] }
+tauri-plugin-opener = "3.0.0-alpha.3"
+# The XDG portal on Linux: the CEF runtime runs GTK 4, and the default GTK 3 dialog would load both.
+tauri-plugin-dialog = { version = "3.0.0-alpha.4", default-features = false, features = ["xdg-portal"] }
+tauri-plugin-autostart = "3.0.0-alpha.3"
 serde = { version = "1", features = ["derive"] }
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 walkdir = "2"
 notify = "7"
-windows = { version = "0.61.3", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Threading", "Win32_UI_Shell"] }
 sha2 = "0.10"
-wmi = "0.14"
 base64 = "0.22"
-tauri-plugin-deep-link = "2.4.7"
-tauri-plugin-single-instance = { version = "2.4.0", features = ["deep-link"] }
+tauri-plugin-deep-link = "3.0.0-alpha.3"
+tauri-plugin-single-instance = { version = "3.0.0-alpha.3", features = ["deep-link"] }
 reqwest = { version = "0.13.3", features = ["json"] }
 serde_json = "1.0.149"
 url = "2.5.8"
 trash = "5.2.5"
 
+# Windows keeps WebView2 through wry; webview2-com and windows match tauri-runtime-wry's versions.
 [target."cfg(windows)".dependencies]
-webview2-com = "0.38"
+tauri-runtime-wry = "3.0.0-alpha.6"
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Threading", "Win32_UI_Shell"] }
+wmi = "0.14"
+
+# Linux runs Chromium through CEF instead of WebKitGTK. cef and glib-sys back the idle-spin workaround.
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-runtime-cef = "3.0.0-alpha.7"
+cef = "=154.5.0"
+glib-sys = "0.22"
+libc = "0.2"
