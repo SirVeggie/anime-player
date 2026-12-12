@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>OSR mpv spike</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; color: #e8e8ea; font: 13px/1.45 Inter, system-ui, sans-serif; overflow: hidden; user-select: none; }
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: 240px; background: #131315; padding: 14px; box-sizing: border-box; }
+  .sidebar h1 { font-size: 14px; margin: 0 0 12px; color: #fff; }
+  .item { padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+  .item:hover { background: rgba(255,255,255,.1); }
+  .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #d0a578; border-top-color: transparent; animation: spin 1s linear infinite; display: inline-block; vertical-align: middle; margin-left: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .stage { position: fixed; inset: 0 0 0 240px; }
+  .controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 18px 14px; background: linear-gradient(transparent, rgba(0,0,0,.75)); transition: opacity .25s; }
+  .stage.idle .controls { opacity: 0; }
+  .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.18); position: relative; cursor: pointer; }
+  .bar:hover { height: 9px; }
+  .fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: linear-gradient(90deg, #9db8a4, #d0a578); }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  button { border: 0; border-radius: 7px; height: 28px; padding: 0 12px; color: #e8e8ea; background: rgba(255,255,255,.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -1px 0 rgba(0,0,0,.35); cursor: pointer; font: inherit; }
+  button:hover { background: rgba(255,255,255,.18); }
+  .hud { position: absolute; top: 12px; right: 12px; background: rgba(19,19,21,.82); border-radius: 10px; padding: 8px 10px; font: 11.5px/1.5 "JetBrains Mono", monospace; white-space: pre; backdrop-filter: blur(8px); }
+  .pulse { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  input { background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.08); border-radius: 8px; color: inherit; padding: 5px 8px; font: inherit; width: 100%; box-sizing: border-box; margin-top: 12px; }
+</style>
+</head>
+<body>
+  <div class="sidebar">
+    <h1>Library <span class="spinner" id="spinner"></span></h1>
+    <div class="item">Continue watching</div>
+    <div class="item">Anime</div>
+    <div class="item">Movies</div>
+    <div class="item">Series</div>
+    <input placeholder="Type here to test keys">
+  </div>
+  <div class="stage" id="stage">
+    <div class="hud" id="hud">waiting for stats…</div>
+    <div class="controls">
+      <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
+      <div class="row">
+        <button id="pause">Play / pause</button>
+        <button id="anim">Spinner: on</button>
+        <span class="pulse" id="clock">0:00</span>
+      </div>
+    </div>
+  </div>
+<script>
+  const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+  const stage = document.getElementById('stage');
+  let idleTimer;
+  function wake() { stage.classList.remove('idle'); clearTimeout(idleTimer); idleTimer = setTimeout(() => stage.classList.add('idle'), 2500); }
+  document.addEventListener('mousemove', wake); wake();
+  document.getElementById('pause').onclick = () => invoke('toggle_pause');
+  document.getElementById('anim').onclick = (e) => {
+    const s = document.getElementById('spinner'); const on = s.style.display === 'none';
+    s.style.display = on ? '' : 'none'; document.getElementById('clock').classList.toggle('pulse', on);
+    e.target.textContent = 'Spinner: ' + (on ? 'on' : 'off');
+  };
+  document.getElementById('bar').onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    invoke('seek_percent', { percent: (e.clientX - r.left) / r.width * 100 });
+  };
+  document.addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); invoke('toggle_pause'); } });
+  let frames = 0, last = performance.now(), jsFps = 0;
+  // ?static: no rAF loop and no CSS animations, to measure the idle cost.
+  const isStatic = location.search.includes('static');
+  if (isStatic) { document.getElementById('anim').click(); }
+  else (function tick(now) { frames++; if (now - last >= 1000) { jsFps = frames * 1000 / (now - last); frames = 0; last = now; } requestAnimationFrame(tick); })(last);
+  setInterval(async () => {
+    try {
+      const s = await invoke('stats');
+      document.getElementById('fill').style.width = (s.percent || 0) + '%';
+      const t = Math.floor(s.time || 0); document.getElementById('clock').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+      document.getElementById('hud').textContent = s.text + '\nJS rAF fps   ' + jsFps.toFixed(1);
+    } catch (err) { document.getElementById('hud').textContent = 'stats failed: ' + err; }
+  }, 500);
+</script>
+</body>
+</html>
