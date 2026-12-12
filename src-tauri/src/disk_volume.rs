@@ -1,4 +1,10 @@
-//! Windows volume helpers for chroma job scheduling (HDD vs SSD detection).
+//! Volume helpers for chroma job scheduling (HDD vs SSD detection, disk busy time).
+//!
+//! Windows asks WMI per drive letter. Linux resolves a path to its physical disk through
+//! `/proc/self/mountinfo` and sysfs, and reads busy time from `/proc/diskstats`.
+
+// The job scheduler (jobs/, still Windows-only until phase 4) is the only user.
+#![cfg_attr(not(windows), allow(dead_code))]
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -38,6 +44,23 @@ static DISK_BUSY_CACHE: LazyLock<Mutex<DiskBusyCache>> = LazyLock::new(|| {
     })
 });
 
+/// Linux: the last `/proc/diskstats` sample and the busy % derived from the one before it.
+#[cfg(not(windows))]
+#[derive(Default)]
+struct LinuxDiskBusy {
+    sampled_at_ms: u64,
+    io_ticks: HashMap<String, u64>,
+    percent: HashMap<String, f64>,
+}
+
+#[cfg(not(windows))]
+static LINUX_DISK_BUSY: LazyLock<Mutex<LinuxDiskBusy>> = LazyLock::new(Default::default);
+
+/// Linux: physical disk per directory, so the scheduler doesn't re-read mountinfo per check.
+#[cfg(not(windows))]
+static LINUX_DISK_BY_DIR: LazyLock<Mutex<HashMap<String, Option<String>>>> =
+    LazyLock::new(Default::default);
+
 fn rotational_cache_key(volume: &str) -> String {
     format!("{ROTATIONAL_CACHE_PREFIX}{volume}")
 }
@@ -56,7 +79,31 @@ pub fn path_requires_chroma_stagger(path: &str) -> bool {
 /// Refresh cached `PercentDiskTime` for all drives (at most once per [`DISK_BUSY_CACHE_TTL_MS`]).
 pub fn refresh_disk_busy_cache(now_ms: u64) {
     #[cfg(not(windows))]
-    let _ = now_ms;
+    {
+        let Ok(mut cache) = LINUX_DISK_BUSY.lock() else {
+            return;
+        };
+        if cache.sampled_at_ms != 0 && now_ms.saturating_sub(cache.sampled_at_ms) < DISK_BUSY_CACHE_TTL_MS {
+            return;
+        }
+        let Ok(text) = std::fs::read_to_string("/proc/diskstats") else {
+            return;
+        };
+        let ticks = linux::parse_diskstats(&text);
+        if cache.sampled_at_ms != 0 {
+            let elapsed_ms = now_ms.saturating_sub(cache.sampled_at_ms);
+            let percent = ticks
+                .iter()
+                .filter_map(|(disk, &now_ticks)| {
+                    let prev = *cache.io_ticks.get(disk)?;
+                    Some((disk.clone(), linux::busy_percent(prev, now_ticks, elapsed_ms)?))
+                })
+                .collect();
+            cache.percent = percent;
+        }
+        cache.io_ticks = ticks;
+        cache.sampled_at_ms = now_ms;
+    }
 
     #[cfg(windows)]
     {
@@ -78,6 +125,14 @@ pub fn refresh_disk_busy_cache(now_ms: u64) {
     }
 }
 
+#[cfg(not(windows))]
+fn cached_disk_busy_percent_for_path(path: &str, now_ms: u64) -> Option<f64> {
+    let disk = volume_path_for_file(path)?;
+    refresh_disk_busy_cache(now_ms);
+    LINUX_DISK_BUSY.lock().ok()?.percent.get(&disk).copied()
+}
+
+#[cfg(windows)]
 fn cached_disk_busy_percent_for_path(path: &str, now_ms: u64) -> Option<f64> {
     let letter = drive_letter_from_path(Path::new(path))?;
     refresh_disk_busy_cache(now_ms);
@@ -196,9 +251,22 @@ fn volume_path_for_file(path: &str) -> Option<String> {
     Some(format!("{}:/", letter.to_ascii_uppercase()))
 }
 
+/// Linux: the physical disk (`sda`, `nvme0n1`) under the file's directory.
 #[cfg(not(windows))]
-fn volume_path_for_file(_path: &str) -> Option<String> {
-    None
+fn volume_path_for_file(path: &str) -> Option<String> {
+    let path = Path::new(path);
+    let dir = path.parent().unwrap_or(path).to_string_lossy().to_string();
+    if dir.is_empty() {
+        return None;
+    }
+    if let Some(cached) = LINUX_DISK_BY_DIR.lock().ok()?.get(&dir) {
+        return cached.clone();
+    }
+    let disk = linux::disk_for_path(Path::new(&dir));
+    if let Ok(mut cache) = LINUX_DISK_BY_DIR.lock() {
+        cache.insert(dir, disk.clone());
+    }
+    disk
 }
 
 #[cfg(windows)]
@@ -208,8 +276,115 @@ fn volume_is_rotational(volume_key: &str) -> Option<bool> {
 }
 
 #[cfg(not(windows))]
-fn volume_is_rotational(_volume_key: &str) -> Option<bool> {
-    None
+fn volume_is_rotational(disk: &str) -> Option<bool> {
+    let flag = std::fs::read_to_string(format!("/sys/block/{disk}/queue/rotational")).ok()?;
+    match flag.trim() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+mod linux {
+    use std::collections::HashMap;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    /// One line of `/proc/self/mountinfo`: where it is mounted and what from.
+    pub(super) struct Mount {
+        pub mount_point: PathBuf,
+        pub source: String,
+    }
+
+    pub(super) fn parse_mountinfo(text: &str) -> Vec<Mount> {
+        text.lines()
+            .filter_map(|line| {
+                let (left, right) = line.split_once(" - ")?;
+                let mount_point = left.split(' ').nth(4)?;
+                let source = right.split(' ').nth(1)?;
+                Some(Mount {
+                    mount_point: PathBuf::from(unescape(mount_point)),
+                    source: unescape(source),
+                })
+            })
+            .collect()
+    }
+
+    /// mountinfo writes space, tab, newline and backslash as `\ooo` octal escapes.
+    fn unescape(field: &str) -> String {
+        let bytes = field.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            let is_escape = bytes[i] == b'\\'
+                && i + 3 < bytes.len()
+                && bytes[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b));
+            if is_escape {
+                let octal = std::str::from_utf8(&bytes[i + 1..i + 4]).unwrap_or("0");
+                out.push(u8::from_str_radix(octal, 8).unwrap_or(b'?'));
+                i += 4;
+            } else {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    /// The physical disk holding `path`: the longest mount point above it (the last such
+    /// mount when one shadows another), then its source device through partitions and
+    /// device-mapper / md layers. btrfs reports anonymous `st_dev` numbers, hence mountinfo.
+    pub(super) fn disk_for_path(path: &Path) -> Option<String> {
+        let path = existing_ancestor(path)?.canonicalize().ok()?;
+        let mounts = parse_mountinfo(&fs::read_to_string("/proc/self/mountinfo").ok()?);
+        let mount = mounts
+            .iter()
+            .filter(|mount| path.starts_with(&mount.mount_point))
+            .max_by_key(|mount| mount.mount_point.as_os_str().len())?;
+        if !mount.source.starts_with("/dev/") {
+            return None;
+        }
+        let device = fs::canonicalize(&mount.source).ok()?;
+        physical_disk(device.file_name()?.to_str()?, 0)
+    }
+
+    fn existing_ancestor(path: &Path) -> Option<&Path> {
+        path.ancestors().find(|candidate| candidate.exists())
+    }
+
+    /// Walks from a block device name to the disk that has the queue settings.
+    fn physical_disk(name: &str, depth: u8) -> Option<String> {
+        if depth > 8 {
+            return None;
+        }
+        let device = fs::canonicalize(Path::new("/sys/class/block").join(name)).ok()?;
+        if device.join("partition").exists() {
+            return physical_disk(device.parent()?.file_name()?.to_str()?, depth + 1);
+        }
+        if let Some(Ok(slave)) = fs::read_dir(device.join("slaves")).ok().and_then(|mut dir| dir.next()) {
+            return physical_disk(slave.file_name().to_str()?, depth + 1);
+        }
+        Some(name.to_string())
+    }
+
+    /// `io_ticks` (milliseconds spent doing I/O) per device from `/proc/diskstats`.
+    pub(super) fn parse_diskstats(text: &str) -> HashMap<String, u64> {
+        text.lines()
+            .filter_map(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                Some((fields.get(2)?.to_string(), fields.get(12)?.parse().ok()?))
+            })
+            .collect()
+    }
+
+    /// Share of the elapsed wall time the disk was busy, 0–100.
+    pub(super) fn busy_percent(prev_ticks: u64, now_ticks: u64, elapsed_ms: u64) -> Option<f64> {
+        if elapsed_ms == 0 {
+            return None;
+        }
+        Some((now_ticks.saturating_sub(prev_ticks) as f64 / elapsed_ms as f64 * 100.0).min(100.0))
+    }
 }
 
 /// `MSFT_PhysicalDisk.MediaType`: 3 = HDD, 4 = SSD, 5 = SCM (treat as non-rotational).
@@ -383,6 +558,48 @@ fn media_type_is_hdd_via_powershell(letter: char) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_mountinfo_parses_mount_point_and_source() {
+        let text = "36 25 0:32 /@ / rw,relatime shared:1 - btrfs /dev/nvme0n1p2 rw,ssd\n\
+                    90 36 8:17 / /mnt/My\\040Disk rw - ext4 /dev/sdb1 rw\n";
+        let mounts = linux::parse_mountinfo(text);
+        assert_eq!(mounts.len(), 2);
+        assert_eq!(mounts[0].mount_point, std::path::PathBuf::from("/"));
+        assert_eq!(mounts[0].source, "/dev/nvme0n1p2");
+        assert_eq!(mounts[1].mount_point, std::path::PathBuf::from("/mnt/My Disk"));
+        assert_eq!(mounts[1].source, "/dev/sdb1");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_diskstats_reads_io_ticks() {
+        let text = "   8       0 sda 100 0 200 30 40 0 80 50 0 1234 80 0 0 0 0\n\
+                    259       0 nvme0n1 1 2 3 4 5 6 7 8 0 99 9\n";
+        let ticks = linux::parse_diskstats(text);
+        assert_eq!(ticks.get("sda"), Some(&1234));
+        assert_eq!(ticks.get("nvme0n1"), Some(&99));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_busy_percent_from_tick_delta() {
+        assert_eq!(linux::busy_percent(1000, 1250, 500), Some(50.0));
+        assert_eq!(linux::busy_percent(1000, 3000, 500), Some(100.0));
+        assert_eq!(linux::busy_percent(1000, 1000, 0), None);
+    }
+
+    /// Live: the root filesystem resolves to a disk that reports a rotational flag.
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_root_resolves_to_a_disk() {
+        if !std::path::Path::new("/proc/self/mountinfo").exists() {
+            return;
+        }
+        let disk = volume_path_for_file("/etc/hostname").expect("root disk");
+        assert!(volume_is_rotational(&disk).is_some(), "no rotational flag for {disk}");
+    }
 
     #[test]
     fn disk_usage_threshold() {

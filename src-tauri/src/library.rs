@@ -2689,7 +2689,7 @@ fn matching_root_folder<'a>(path: &Path, roots: &'a [PathBuf]) -> Option<&'a Pat
 }
 
 fn paths_equal(a: &Path, b: &Path) -> bool {
-    windows_path_key(&a.to_string_lossy()) == windows_path_key(&b.to_string_lossy())
+    crate::paths::same_path(a, b)
 }
 
 fn is_directory_empty(path: &Path) -> bool {
@@ -3247,8 +3247,8 @@ fn build_rename_episode_plan(
             ));
         };
 
-        let old_key = windows_path_key(&request.old_path);
-        let new_key = windows_path_key(&request.new_path);
+        let old_key = crate::paths::path_key(&request.old_path);
+        let new_key = crate::paths::path_key(&request.new_path);
         if old_key == new_key && request.old_path != request.new_path {
             return Err(format!(
                 "Case-only renames are not supported in bulk mode: {}",
@@ -3295,7 +3295,7 @@ fn build_rename_episode_plan(
 
     for plan in &plans {
         ensure_rename_destination_not_in_database(conn, plan, &source_keys)?;
-        if plan.new_path.exists() && !source_keys.contains(&windows_path_key(&plan.new_path_string)) {
+        if plan.new_path.exists() && !source_keys.contains(&crate::paths::path_key(&plan.new_path_string)) {
             return Err(format!(
                 "Destination already exists outside the rename set: {}",
                 plan.new_path_string
@@ -3320,7 +3320,7 @@ fn ensure_rename_destination_not_in_database(
         .optional()
         .map_err(|e| e.to_string())?;
     if let Some(path) = episode_path {
-        if !source_keys.contains(&windows_path_key(&path)) {
+        if !source_keys.contains(&crate::paths::path_key(&path)) {
             return Err(format!("Destination already belongs to another episode: {path}"));
         }
     }
@@ -3334,7 +3334,7 @@ fn ensure_rename_destination_not_in_database(
         .optional()
         .map_err(|e| e.to_string())?;
     if let Some(path) = unmatched_path {
-        if !source_keys.contains(&windows_path_key(&path)) {
+        if !source_keys.contains(&crate::paths::path_key(&path)) {
             return Err(format!("Destination already belongs to another unmatched file: {path}"));
         }
     }
@@ -3459,7 +3459,7 @@ fn build_anime_rename_plan(
         if episode.path == new_path_string {
             continue;
         }
-        if !destination_keys.insert(windows_path_key(&new_path_string)) {
+        if !destination_keys.insert(crate::paths::path_key(&new_path_string)) {
             return Err(format!(
                 "Multiple episodes would be renamed to the same destination: {new_path_string}"
             ));
@@ -3476,11 +3476,11 @@ fn build_anime_rename_plan(
 
     let source_keys = plans
         .iter()
-        .map(|plan| windows_path_key(&plan.old_path_string))
+        .map(|plan| crate::paths::path_key(&plan.old_path_string))
         .collect::<HashSet<_>>();
     for plan in &plans {
         ensure_rename_destination_not_in_database(conn, plan, &source_keys)?;
-        if plan.new_path.exists() && !source_keys.contains(&windows_path_key(&plan.new_path_string))
+        if plan.new_path.exists() && !source_keys.contains(&crate::paths::path_key(&plan.new_path_string))
         {
             return Err(format!(
                 "Destination already exists outside the rename set: {}",
@@ -3761,10 +3761,6 @@ fn renamed_relative_path(path: &Path, root_folder: &Path, fallback: &str) -> Str
     }
 
     fallback.replace('\\', "/")
-}
-
-fn windows_path_key(path: &str) -> String {
-    path.replace('/', "\\").to_ascii_lowercase()
 }
 
 fn collect_rows<T>(rows: impl Iterator<Item = rusqlite::Result<T>>) -> Result<Vec<T>, String> {

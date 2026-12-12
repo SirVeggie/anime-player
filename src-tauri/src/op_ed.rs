@@ -14,7 +14,7 @@ use tauri::State;
 use crate::db::AppDatabase;
 use crate::media_tools::{
     cache_key, extract_pcm_range, fpcalc_path, hidden_command, normalized_video_path,
-    portable_data_dir, probe_duration, probe_video_fps,
+    probe_duration, probe_video_fps,
 };
 
 /// Fingerprint cache key version. Bump when Chromaprint extract format/params change.
@@ -236,7 +236,7 @@ impl Fingerprint {
 }
 
 fn op_ed_data_dir() -> Result<PathBuf, String> {
-    let dir = portable_data_dir()?.join(OP_ED_DATA_DIR);
+    let dir = crate::paths::app_data_dir()?.join(OP_ED_DATA_DIR);
     fs::create_dir_all(&dir).map_err(|e| format!("failed to create {dir:?}: {e}"))?;
     Ok(dir)
 }
@@ -3055,7 +3055,7 @@ pub fn list_referenced_op_ed_fingerprint_keys(
 }
 
 pub fn op_ed_cache_directory_size() -> Result<u64, String> {
-    let dir = portable_data_dir()?.join(OP_ED_DATA_DIR);
+    let dir = crate::paths::app_data_dir()?.join(OP_ED_DATA_DIR);
     directory_size(&dir)
 }
 

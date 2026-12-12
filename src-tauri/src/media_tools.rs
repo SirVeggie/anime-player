@@ -3,17 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
-/// Portable `data/` directory beside the executable.
-pub fn portable_data_dir() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("failed to resolve exe path: {e}"))?;
-    let dir = exe
-        .parent()
-        .ok_or_else(|| format!("failed to resolve parent directory for {exe:?}"))?;
-    Ok(dir.join("data"))
-}
-
 /// GUI release builds have no console; without this, ffmpeg/ffprobe flash CMD windows.
 pub fn hidden_command(program: &Path) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut cmd = Command::new(program);
     #[cfg(windows)]
     {
@@ -35,65 +27,72 @@ fn find_on_path(file_name: &str) -> Option<PathBuf> {
     None
 }
 
-pub fn ffmpeg_path() -> Result<PathBuf, String> {
+/// A bundled helper tool: beside the executable, then in the dev tree under `libs/<dev_dir>`,
+/// then on PATH. Windows releases ship the tools beside the exe; Linux uses the system's.
+fn find_tool(name: &str, dev_dir: &str, setup_hint: &str) -> Result<PathBuf, String> {
+    let file_name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe
         .parent()
         .ok_or_else(|| "failed to resolve exe directory".to_string())?;
-    let beside = dir.join("ffmpeg.exe");
+    let beside = dir.join(&file_name);
     if beside.is_file() {
         return Ok(beside);
     }
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dev = manifest.join("libs").join("ffmpeg").join("ffmpeg.exe");
+    let dev = manifest.join("libs").join(dev_dir).join(&file_name);
     if dev.is_file() {
         return Ok(dev);
     }
-    if let Some(path_ffmpeg) = find_on_path("ffmpeg.exe") {
-        return Ok(path_ffmpeg);
+    if let Some(on_path) = find_on_path(&file_name) {
+        return Ok(on_path);
     }
-    Err(
-        "ffmpeg.exe not found beside the app, in the dev tree, or on PATH — \
-         run: npm run setup:ffmpeg, or install ffmpeg and add it to PATH"
-            .to_string(),
+    Err(format!(
+        "{file_name} not found beside the app, in the dev tree, or on PATH — {setup_hint}"
+    ))
+}
+
+pub fn ffmpeg_path() -> Result<PathBuf, String> {
+    find_tool(
+        "ffmpeg",
+        "ffmpeg",
+        if cfg!(windows) {
+            "run: npm run setup:ffmpeg, or install ffmpeg and add it to PATH"
+        } else {
+            "install ffmpeg (e.g. pacman -S ffmpeg)"
+        },
     )
 }
 
 pub fn ffprobe_path() -> Result<PathBuf, String> {
+    let file_name = format!("ffprobe{}", std::env::consts::EXE_SUFFIX);
     let ffmpeg = ffmpeg_path()?;
-    let beside_ffmpeg = ffmpeg.with_file_name("ffprobe.exe");
+    let beside_ffmpeg = ffmpeg.with_file_name(&file_name);
     if beside_ffmpeg.is_file() {
         return Ok(beside_ffmpeg);
     }
-    if let Some(path_probe) = find_on_path("ffprobe.exe") {
+    if let Some(path_probe) = find_on_path(&file_name) {
         return Ok(path_probe);
     }
-    Err("ffprobe.exe not found beside ffmpeg or on PATH — \
-         run: npm run setup:ffmpeg, or install ffmpeg and add it to PATH"
-        .to_string())
+    Err(format!(
+        "{file_name} not found beside ffmpeg or on PATH — {}",
+        if cfg!(windows) {
+            "run: npm run setup:ffmpeg, or install ffmpeg and add it to PATH"
+        } else {
+            "install ffmpeg (e.g. pacman -S ffmpeg)"
+        }
+    ))
 }
 
 pub fn fpcalc_path() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dir = exe
-        .parent()
-        .ok_or_else(|| "failed to resolve exe directory".to_string())?;
-    let beside = dir.join("fpcalc.exe");
-    if beside.is_file() {
-        return Ok(beside);
-    }
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dev = manifest.join("libs").join("chromaprint").join("fpcalc.exe");
-    if dev.is_file() {
-        return Ok(dev);
-    }
-    if let Some(path_fpcalc) = find_on_path("fpcalc.exe") {
-        return Ok(path_fpcalc);
-    }
-    Err(
-        "fpcalc.exe not found beside the app, in the dev tree, or on PATH — \
-         run: npm run setup:chromaprint, or install Chromaprint fpcalc and add it to PATH"
-            .to_string(),
+    find_tool(
+        "fpcalc",
+        "chromaprint",
+        if cfg!(windows) {
+            "run: npm run setup:chromaprint, or install Chromaprint fpcalc and add it to PATH"
+        } else {
+            "install Chromaprint (e.g. pacman -S chromaprint)"
+        },
     )
 }
 
@@ -115,7 +114,7 @@ pub fn cache_key(path: &Path) -> Result<String, String> {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let canonical = path.to_string_lossy().to_ascii_lowercase();
+    let canonical = crate::paths::cache_identity(&path.to_string_lossy());
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     let mut hasher = DefaultHasher::new();
@@ -126,7 +125,7 @@ pub fn cache_key(path: &Path) -> Result<String, String> {
 }
 
 pub fn normalized_video_path_key(path: &str) -> String {
-    path.replace('\\', "/").to_ascii_lowercase()
+    crate::paths::video_path_key(path)
 }
 
 /// Average frame rate from the first video stream (`r_frame_rate`), or 24 when unknown.

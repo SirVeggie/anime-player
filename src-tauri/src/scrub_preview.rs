@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
 use crate::media_tools::{
-    cache_key, ffmpeg_path, hidden_command, normalized_video_path, portable_data_dir, probe_duration,
+    cache_key, ffmpeg_path, hidden_command, normalized_video_path, probe_duration,
 };
 
 pub use crate::media_tools::normalized_video_path_key;
@@ -56,14 +56,14 @@ struct ScrubSpriteMeta {
 }
 
 fn sprite_cache_dir() -> Result<PathBuf, String> {
-    let dir = portable_data_dir()?.join(SPRITE_DIR);
+    let dir = crate::paths::app_data_dir()?.join(SPRITE_DIR);
     fs::create_dir_all(&dir).map_err(|e| format!("failed to create {dir:?}: {e}"))?;
     Ok(dir)
 }
 
 pub fn scrub_sprite_identity(path: &str) -> Result<String, String> {
     let path_buf = normalized_video_path(path)?;
-    let canonical = path_buf.to_string_lossy().to_ascii_lowercase();
+    let canonical = crate::paths::cache_identity(&path_buf.to_string_lossy());
     Ok(format!("{SCRUB_JOB_NAME}:{canonical}"))
 }
 

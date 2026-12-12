@@ -11,7 +11,7 @@ pub struct AppDatabase {
 
 impl AppDatabase {
     pub fn open_portable() -> Result<Self, String> {
-        let data_dir = portable_data_dir()?;
+        let data_dir = crate::paths::app_data_dir()?;
         fs::create_dir_all(&data_dir)
             .map_err(|e| format!("failed to create data directory {data_dir:?}: {e}"))?;
 
@@ -212,14 +212,6 @@ fn table_has_column(conn: &Connection, table: &str, column: &str) -> Result<bool
         }
     }
     Ok(false)
-}
-
-fn portable_data_dir() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("failed to resolve exe path: {e}"))?;
-    let dir = exe
-        .parent()
-        .ok_or_else(|| format!("failed to resolve parent directory for {exe:?}"))?;
-    Ok(dir.join("data"))
 }
 
 /// Default detection rules when `regex_rules` is empty. Use parameterized inserts
