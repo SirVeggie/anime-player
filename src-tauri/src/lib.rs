@@ -467,9 +467,17 @@ pub use updater::apply_pending_update;
 fn runtime() -> tauri_runtime_cef::Cef {
     // The main window's webview is windowless: video_linux paints it over the video and
     // forwards its native input.
-    tauri_runtime_cef::Cef::default()
+    let cef = tauri_runtime_cef::Cef::default()
         .with_settings(|settings| settings.windowless_rendering_enabled = 1)
-        .on_window_event(video_linux::on_window_event)
+        .on_window_event(video_linux::on_window_event);
+    // Dev switch: ANIME_PLAYER_CEF_DEBUG_PORT=9222 opens Chrome's DevTools protocol on localhost.
+    match std::env::var("ANIME_PLAYER_CEF_DEBUG_PORT").ok().and_then(|port| port.parse().ok()) {
+        Some(port) => cef.remote_debugging(tauri_runtime_cef::RemoteDebugging::Port {
+            port,
+            allowed_origins: Vec::new(),
+        }),
+        None => cef,
+    }
 }
 
 /// Linux: the main window is declared in tauri.conf.json but not created from it
@@ -684,7 +692,6 @@ pub fn run() {
         anilist::set_anilist_media_progress,
         anilist::apply_anilist_progress_to_local,
         anilist::set_anilist_media_score,
-        #[cfg(windows)]
         thumbnails::get_file_thumbnail,
         scrub_preview::get_scrub_sprite_if_ready_cmd,
         scrub_preview::scrub_sprite_is_cached_cmd,

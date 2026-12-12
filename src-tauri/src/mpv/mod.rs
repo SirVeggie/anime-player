@@ -27,16 +27,6 @@ pub use handle::{MpvHandle, MpvPlaybackEndState, MpvTrack, MpvVideoGeometry};
 #[cfg(target_os = "linux")]
 pub(crate) use ffi::render;
 
-/// Key for comparing file paths: Windows paths are case-insensitive and accept
-/// both separators; Linux paths are compared as they are.
-fn path_key(path: &str) -> String {
-    if cfg!(windows) {
-        path.replace('/', "\\").to_ascii_lowercase()
-    } else {
-        path.to_string()
-    }
-}
-
 /// Release mpv's handle when it has one of the given paths open (e.g. before a rename).
 pub fn unload_if_loading_any_of(mpv: Option<&MpvHandle>, paths: &[String]) -> Result<(), String> {
     let Some(handle) = mpv else {
@@ -45,10 +35,10 @@ pub fn unload_if_loading_any_of(mpv: Option<&MpvHandle>, paths: &[String]) -> Re
     let Some(loaded) = handle.loaded_path() else {
         return Ok(());
     };
-    let loaded_key = path_key(&loaded);
+    let loaded_key = crate::paths::path_key(&loaded);
     if paths
         .iter()
-        .any(|path| path_key(path) == loaded_key)
+        .any(|path| crate::paths::path_key(path) == loaded_key)
     {
         handle.unload()?;
     }

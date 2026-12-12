@@ -149,7 +149,6 @@ pub fn handle_close_requested(
     api: &tauri::CloseRequestApi,
     window: &tauri::WebviewWindow,
 ) {
-    #[cfg(windows)]
     drop_mpv(app);
 
     let state = app.state::<AppLifecycleState>();
@@ -162,7 +161,6 @@ pub fn handle_close_requested(
     }
 }
 
-#[cfg(windows)]
 fn drop_mpv(app: &AppHandle) {
     if let Some(state) = app.try_state::<crate::AppState>() {
         if let Ok(mut guard) = state.mpv.lock() {
@@ -176,7 +174,6 @@ pub fn confirm_quit(app: AppHandle) -> Result<(), String> {
     let state = app.state::<AppLifecycleState>();
     state.is_quitting.store(true, Ordering::SeqCst);
     remove_tray(&app);
-    #[cfg(windows)]
     drop_mpv(&app);
     if let Some(window) = app.get_webview_window("main") {
         window.destroy().map_err(|e| e.to_string())?;
@@ -193,7 +190,6 @@ pub fn hide_to_tray(app: AppHandle) -> Result<(), String> {
         return Err("Close into tray is disabled.".to_string());
     }
     ensure_tray(&app)?;
-    #[cfg(windows)]
     drop_mpv(&app);
     if let Some(window) = app.get_webview_window("main") {
         window.hide().map_err(|e| e.to_string())?;
