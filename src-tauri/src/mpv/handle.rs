@@ -97,7 +97,7 @@ impl MpvHandle {
             }
             Ok(())
         })?;
-        crate::video_linux::attach_mpv(handle.ctx()?);
+        crate::video_linux::attach_mpv(handle.ctx()?)?;
         Ok(handle)
     }
 

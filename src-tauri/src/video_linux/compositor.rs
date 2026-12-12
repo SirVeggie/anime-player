@@ -46,10 +46,8 @@ struct Frame {
     ui: Vec<u8>,
     ui_size: (i32, i32),
     ui_dirty: Option<DirtyRect>,
-    video_dirty: bool,
     /// Window surface size in physical pixels.
     size: (u32, u32),
-    quit: bool,
     /// An mpv context waiting for its render context.
     attach: Option<usize>,
     /// Free the render context (mpv is about to be destroyed).
@@ -59,10 +57,15 @@ struct Frame {
     thread_running: bool,
 }
 
+#[derive(Default)]
 pub struct Shared {
     frame: Mutex<Frame>,
     cv: Condvar,
     playing: AtomicBool,
+    /// mpv has a new frame or redraw for us. Atomic, not under `frame`: mpv calls the
+    /// update callback from its own threads, including while the render context is being
+    /// created or freed, so taking the lock there could deadlock.
+    video_dirty: AtomicBool,
     /// Measured refresh rate in millihertz; 0 until known.
     display_fps_mhz: AtomicU64,
 }
@@ -70,12 +73,7 @@ pub struct Shared {
 static SHARED: OnceLock<Shared> = OnceLock::new();
 
 pub fn shared() -> &'static Shared {
-    SHARED.get_or_init(|| Shared {
-        frame: Mutex::new(Frame::default()),
-        cv: Condvar::new(),
-        playing: AtomicBool::new(false),
-        display_fps_mhz: AtomicU64::new(0),
-    })
+    SHARED.get_or_init(Shared::default)
 }
 
 impl Shared {
@@ -121,15 +119,34 @@ impl Shared {
     }
 
     fn mark_video_dirty(&self) {
-        self.lock().video_dirty = true;
+        self.video_dirty.store(true, Ordering::Release);
+        // Never block here (see `video_dirty`). Taking the lock when it is free orders the
+        // flag before the render thread's next check; otherwise it is busy and re-checks
+        // before it waits. A missed wakeup costs at most one wait timeout.
+        drop(self.frame.try_lock());
         self.cv.notify_all();
     }
 
-    pub fn attach_mpv(&self, ctx: *mut c_void) {
+    /// Hands mpv to the render thread and waits until its render context exists: mpv sets
+    /// up its video output when a file loads, and without a render context by then it
+    /// plays the file without video.
+    pub fn attach_mpv(&self, ctx: *mut c_void) -> Result<(), String> {
         let mut frame = self.lock();
+        if !frame.thread_running {
+            return Err("Video compositor is unavailable".into());
+        }
         frame.attach = Some(ctx as usize);
-        frame.detach = false;
         self.cv.notify_all();
+        // Keep the handle alive until the render thread has finished borrowing ctx.
+        // Returning early here could race mpv_terminate_destroy against creation.
+        while frame.thread_running && frame.attach.is_some() {
+            frame = self.cv.wait(frame).unwrap_or_else(|e| e.into_inner());
+        }
+        if frame.mpv_live {
+            Ok(())
+        } else {
+            Err("Could not initialize mpv video output".into())
+        }
     }
 
     pub fn detach_mpv(&self) {
@@ -365,12 +382,9 @@ fn run(parent: u64) -> Result<(), String> {
     let mut stats = Stats::new();
     let mut guard = shared.lock();
     loop {
-        let playing = shared.playing.load(Ordering::Relaxed) && mpv.is_some();
-        while !(playing
-            || guard.video_dirty
+        while !(shared.video_dirty.load(Ordering::Acquire)
             || guard.ui_dirty.is_some()
             || guard.size != (w, h)
-            || guard.quit
             || guard.attach.is_some()
             || guard.detach
             || (shared.playing.load(Ordering::Relaxed) && mpv.is_some()))
@@ -384,26 +398,24 @@ fn run(parent: u64) -> Result<(), String> {
                 break;
             }
         }
-        if guard.quit {
-            break;
-        }
         let mut changed = false;
-        if guard.detach {
+        // Creating or freeing mpv's render context waits on mpv's threads, which call back
+        // into `mark_video_dirty`: do it without the lock.
+        let detach = std::mem::take(&mut guard.detach);
+        // The request stays set until the context exists, which `attach_mpv` waits for.
+        let attach = guard.attach;
+        if detach || attach.is_some() {
+            drop(guard);
             mpv = None;
-            guard.detach = false;
-            guard.mpv_live = false;
-            shared.cv.notify_all();
-            changed = true;
-        }
-        if let Some(ctx) = guard.attach.take() {
-            mpv = None;
-            match MpvRender::create(ctx as *mut c_void, &display, dpy.cast()) {
-                Ok(render) => {
-                    mpv = Some(render);
-                    guard.mpv_live = true;
+            if let Some(ctx) = attach {
+                match MpvRender::create(ctx as *mut c_void, &display, dpy.cast()) {
+                    Ok(render) => mpv = Some(render),
+                    Err(error) => crate::crash_log::log("ERROR", &format!("video compositor: {error}")),
                 }
-                Err(error) => crate::crash_log::log("ERROR", &format!("video compositor: {error}")),
             }
+            guard = shared.lock();
+            guard.attach = None;
+            guard.mpv_live = mpv.is_some();
             shared.cv.notify_all();
             changed = true;
         }
@@ -416,7 +428,7 @@ fn run(parent: u64) -> Result<(), String> {
             surface.resize(&context, NonZeroU32::new(w.max(1)).unwrap(), NonZeroU32::new(h.max(1)).unwrap());
             changed = true;
         }
-        let video_dirty = std::mem::take(&mut guard.video_dirty);
+        let video_dirty = shared.video_dirty.swap(false, Ordering::AcqRel);
         if let Some(rect) = guard.ui_dirty.take() {
             let (uw, uh) = guard.ui_size;
             unsafe {
@@ -502,8 +514,6 @@ fn run(parent: u64) -> Result<(), String> {
         stats.maybe_print(shared);
         guard = shared.lock();
     }
-    drop(mpv);
-    Ok(())
 }
 
 /// Measures the swap interval while playing (every frame swapped back to back, paced by
@@ -579,5 +589,44 @@ impl Stats {
             shared.display_fps().map_or("-".to_string(), |fps| format!("{fps:.3}")),
         );
         *self = Self::new();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn video_callback_does_not_wait_for_paint_lock() {
+        let shared = Shared::default();
+        let _painting = shared.lock();
+        shared.mark_video_dirty();
+        assert!(shared.video_dirty.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn attach_requires_a_live_render_context() {
+        let shared = Shared::default();
+        let ctx = std::ptr::dangling_mut::<c_void>();
+        assert!(shared.attach_mpv(ctx).is_err());
+        shared.lock().thread_running = true;
+        for success in [false, true] {
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let mut frame = shared.cv.wait_while(shared.lock(), |f| f.attach.is_none()).unwrap();
+                    frame.attach = None;
+                    frame.mpv_live = success;
+                    shared.cv.notify_all();
+                    if success {
+                        frame = shared.cv.wait_while(frame, |f| !f.detach).unwrap();
+                        frame.mpv_live = false;
+                        shared.cv.notify_all();
+                    }
+                });
+                assert_eq!(shared.attach_mpv(ctx).is_ok(), success);
+                shared.detach_mpv();
+                assert!(!shared.lock().mpv_live);
+            });
+        }
     }
 }

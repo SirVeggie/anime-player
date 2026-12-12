@@ -28,8 +28,8 @@ pub fn offscreen() -> tauri_runtime_cef::Offscreen {
 }
 
 /// Hands an initialized mpv context to the compositor, which creates its render context.
-pub fn attach_mpv(ctx: *mut c_void) {
-    compositor::shared().attach_mpv(ctx);
+pub fn attach_mpv(ctx: *mut c_void) -> Result<(), String> {
+    compositor::shared().attach_mpv(ctx)
 }
 
 /// Frees the compositor's render context; returns once it is gone, so mpv can be destroyed.

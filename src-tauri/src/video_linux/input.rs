@@ -112,7 +112,11 @@ pub fn on_window_event(
             };
             let (x, y) = POINTER.get();
             let event = cef::MouseEvent { x, y, modifiers: MODIFIERS.get() | BUTTONS.get() };
-            with_host(|host| host.send_mouse_wheel_event(Some(&event), dx.round() as i32, dy.round() as i32));
+            // GTK forwards positive right/down deltas. CEF expects positive left/up.
+            let (dx, dy) = (-dx.round() as i32, -dy.round() as i32);
+            if dx != 0 || dy != 0 {
+                with_host(|host| host.send_mouse_wheel_event(Some(&event), dx, dy));
+            }
         }
         WindowEvent::KeyboardInput { event, .. } => keyboard_input(event),
         _ => {}

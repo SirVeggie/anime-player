@@ -1,5 +1,4 @@
-// On Linux nothing calls this yet: jobs/ is still Windows-only (phase 4) and the Linux
-// command list is filled in with the player (phase 3).
+// Cached previews are available on Linux. Background generation belongs to the job queue.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::collections::HashSet;
@@ -309,7 +308,7 @@ fn generate_sprite(
         .args(["-skip_frame", "nokey"])
         .arg("-i")
         .arg(path)
-        .args(["-an", "-vf", &vf, "-vsync", "0", "-frames:v", "1", "-q:v", "5"])
+        .args(["-an", "-vf", &vf, "-fps_mode", "passthrough", "-frames:v", "1", "-q:v", "5"])
         .arg(&tmp_jpg)
         .output()
         .map_err(|e| format!("failed to run ffmpeg: {e}"))?;
@@ -408,4 +407,17 @@ pub async fn scrub_sprite_is_cached_cmd(path: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || scrub_sprite_is_cached(&path))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires ffmpeg, ANIME_PLAYER_TEST_VIDEO and a scratch ANIME_PLAYER_DATA_DIR"]
+fn linux_scrub_preview_round_trip() {
+    let path = std::env::var("ANIME_PLAYER_TEST_VIDEO").unwrap();
+    assert!(!std::env::var("ANIME_PLAYER_DATA_DIR").unwrap().is_empty());
+    let sprite = run_scrub_sprite_job(&path, &AtomicBool::new(false), |_, _, _| {}).unwrap();
+    let cached = get_scrub_sprite_if_ready(&path).unwrap().unwrap();
+    assert!(cached.thumb_count > 0);
+    assert!(cached.data_url.starts_with("data:image/jpeg;base64,/9j/"));
+    assert_eq!(cached.data_url, sprite.data_url);
 }

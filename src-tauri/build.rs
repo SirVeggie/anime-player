@@ -24,6 +24,12 @@ fn stage_runtime_file(src: &Path, file_name: &str) {
 }
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        pkg_config::Config::new()
+            .probe("mpv")
+            .expect("Install the system libmpv development package (mpv.pc)");
+    }
+
     // libmpv linkage on Windows. The generated libmpv-2.dll + mpv.lib live in
     // src-tauri/libs/mpv/ (install with `npm run setup:mpv`). MSVC link.exe
     // consumes the MinGW-built .dll.a archive when renamed to mpv.lib, which

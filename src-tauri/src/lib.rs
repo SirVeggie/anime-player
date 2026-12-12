@@ -472,10 +472,17 @@ fn runtime() -> tauri_runtime_cef::Cef {
         .on_window_event(video_linux::on_window_event);
     // Dev switch: ANIME_PLAYER_CEF_DEBUG_PORT=9222 opens Chrome's DevTools protocol on localhost.
     match std::env::var("ANIME_PLAYER_CEF_DEBUG_PORT").ok().and_then(|port| port.parse().ok()) {
-        Some(port) => cef.remote_debugging(tauri_runtime_cef::RemoteDebugging::Port {
-            port,
-            allowed_origins: Vec::new(),
-        }),
+        // The runtime persists `devtools.remote_debugging.allowed = false` in the profile's
+        // local state whenever the port is off, and never writes it back, so a later run
+        // with the port would be refused. Global preferences apply after startup: the run
+        // after the first one with the port listens.
+        Some(port) => cef
+            .global_preference("devtools.remote_debugging.allowed", true)
+            .devtools(tauri_runtime_cef::DevToolsPolicy::Allowed)
+            .remote_debugging(tauri_runtime_cef::RemoteDebugging::Port {
+                port,
+                allowed_origins: Vec::new(),
+            }),
         None => cef,
     }
 }

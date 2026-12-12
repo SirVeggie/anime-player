@@ -89,6 +89,7 @@ dependencies = [
  "glutin",
  "libc",
  "notify",
+ "pkg-config",
  "raw-window-handle",
  "regex",
  "reqwest",
@@ -114,6 +115,7 @@ dependencies = [
  "winit-common",
  "wmi",
  "x11-dl",
+ "zbus",
 ]
 
 [[package]]

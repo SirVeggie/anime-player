@@ -15,6 +15,7 @@ name = "anime_player_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+pkg-config = "0.3"
 tauri-build = { version = "3.0.0-alpha.4", features = [] }
 
 [dependencies]
@@ -50,6 +51,7 @@ wmi = "0.14"
 # the native window events and X11 keycodes CEF's input API needs.
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri-runtime-cef = "3.0.0-alpha.7"
+zbus = "5"
 cef = "=154.5.0"
 glib-sys = "0.22"
 libc = "0.2"
