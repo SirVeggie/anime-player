@@ -206,15 +206,15 @@
         <tbody>
           <tr><td><code>ANALYSIS_VERSION</code></td><td>2</td><td>Invalidates fingerprint cache keys when logic changes</td></tr>
           <tr><td><code>SAMPLE_RATE</code></td><td>11025 Hz</td><td>Mono PCM for ffmpeg decode and fpcalc</td></tr>
-          <tr><td><code>SEED_WINDOW_SEC</code></td><td>15 s</td><td>Short window slid during discovery</td></tr>
-          <tr><td><code>SEGMENT_DURATION_SEC</code></td><td>90 s</td><td>Template length and matched segment span</td></tr>
+          <tr><td><code>SEED_WINDOW_SEC</code></td><td>50 s</td><td>Shared window slid during discovery</td></tr>
+          <tr><td><code>SEGMENT_DURATION_SEC</code></td><td>90 s</td><td>Typical song length before skip margin</td></tr>
           <tr><td><code>OP_SEARCH_SEC</code></td><td>180 s</td><td>First ~3 minutes searched for OP</td></tr>
           <tr><td><code>ED_TAIL_SEC</code></td><td>180 s</td><td>Last ~3 minutes searched for ED</td></tr>
-          <tr><td><code>MAX_SEED_EPISODES</code></td><td>10</td><td>Cap on episodes used in discovery scan</td></tr>
-          <tr><td><code>SEED_MATCH_THRESHOLD</code></td><td>0.82</td><td>Pairwise similarity to cluster seed windows</td></tr>
-          <tr><td><code>MATCH_AVERAGE_THRESHOLD</code></td><td>0.84</td><td>Per-episode template match (average frame score)</td></tr>
-          <tr><td><code>MATCH_MIN_STRONG_FRAME_RATIO</code></td><td>0.60</td><td>Fraction of frames ≥ strong threshold</td></tr>
-          <tr><td><code>MATCH_MIN_LOWER_QUARTILE</code></td><td>0.78</td><td>Lower quartile of frame scores must clear floor</td></tr>
+          <tr><td><code>SEED_BATCH_SIZE</code></td><td>3</td><td>Episodes per discovery batch</td></tr>
+          <tr><td><code>SEED_CORE_MATCH_THRESHOLD</code></td><td>0.84</td><td>Minimum mean similarity for alignment</td></tr>
+          <tr><td><code>MATCH_AVERAGE_THRESHOLD</code></td><td>0.83</td><td>Per-episode template match (average frame score)</td></tr>
+          <tr><td><code>MATCH_MIN_STRONG_FRAME_RATIO</code></td><td>0.56</td><td>Fraction of frames ≥ strong threshold</td></tr>
+          <tr><td><code>MATCH_MIN_LOWER_QUARTILE</code></td><td>0.75</td><td>Lower quartile of frame scores must clear floor</td></tr>
           <tr><td><code>MIN_EPISODES_FOR_NO_OP_ED</code></td><td>3</td><td>Title may be marked “no OP/ED” after failed discovery</td></tr>
           <tr><td><code>FULL_PASS_FAIL_STREAK_FOR_NO_OP_ED</code></td><td>3</td><td>Stop matching remaining episodes after 3 consecutive misses</td></tr>
         </tbody>
@@ -337,48 +337,34 @@
     </section>
 
     <section id="discovery">
-      <h2>Phase A — Discovery (<code>discover_repeated_seed</code>)</h2>
-      <p>Goal: find a 15-second audio window that appears on multiple episodes before building the 90s template.</p>
+      <h2>Phase A — Discovery (<code>discover_expanded_seed</code>)</h2>
       <ol class="steps">
         <li>
-          <strong>Seed pool</strong>
-          Take up to the first <code>MAX_SEED_EPISODES</code> (10) episodes. Need at least 2 episodes
-          or discovery is skipped.
+          <strong>Align a shared passage</strong>
+          Load full fingerprints in batches of three episodes. Sample 50-second windows
+          every 30 seconds in the first three minutes for openings or the last three
+          minutes for endings. Find the best matching offsets in the other episodes.
+          At least two episodes must agree. Keep the candidate with the highest mean score.
+        </li>
+        <li>
+          <strong>Locate both edges</strong>
+          From the middle of the aligned passage, walk in each direction and accumulate
+          mean pairwise frame similarity minus 0.76. Keep the point with the highest
+          running total on each side. This lets a short mismatch inside the song recover
+          when the music resumes.
           <span class="badge badge--memory">In-memory only</span>
         </li>
         <li>
-          <strong>Per seed episode — choose search region</strong>
-          <ul>
-            <li><strong>OP:</strong> from t=0, length = min(duration, 180s).</li>
-            <li><strong>ED:</strong> last min(duration, 180s) of file.</li>
-          </ul>
-          Duration from DB or <span class="badge badge--ffprobe">ffprobe</span>.
-          Skip episode if region &lt; 20s (15s window + 5s margin).
-        </li>
-        <li>
-          <strong>Slide 15s windows</strong>
-          Within the region, extract fingerprints every 7.5s (half of <code>SEED_WINDOW_SEC</code>):
-          offsets 0, 7.5, 15, … while <code>offset + 15 ≤ extract_len</code>.
-          Load the full-episode fingerprint once per episode (disk cache / ffmpeg / fpcalc),
-          then slice each window in memory. Collect <code>SeedCandidate</code> entries.
-        </li>
-        <li>
-          <strong>Cluster by cross-episode similarity</strong>
-          For each candidate window A, compare to every other window B on a <em>different</em>
-          episode. Use <code>segment_fingerprint_similarity</code> (average per-frame Hamming
-          similarity on Chromaprint subfingerprints).
-          <span class="badge badge--memory">In-memory only</span>
-        </li>
-        <li>
-          <strong>Pick best cluster</strong>
-          Keep the seed whose cluster has the most distinct episode IDs with similarity ≥
-          <code>SEED_MATCH_THRESHOLD</code> (0.82). Need cluster size ≥ 2 or discovery fails.
-          <span class="badge badge--memory">In-memory only</span>
+          <strong>Convert fingerprint positions to audio time</strong>
+          Account for overlapping analysis windows and the missing fingerprint tail at
+          the end of a file. For spans within 1.5 seconds of 90.2 seconds, split the
+          correction across both edges, anchoring the end if the song reaches EOF.
+          Leave spans starting at a file boundary unchanged. Accept durations of 50–120 seconds.
         </li>
       </ol>
       <p class="note">
-        Discovery does <em>not</em> write templates yet; it only returns the winning seed’s
-        episode id, start time, and the list of supporting episode ids.
+        Detection version 5 refreshes old automatic results when the title next goes through
+        detection. Manual templates and cached episode fingerprints remain available.
       </p>
     </section>
 
@@ -392,16 +378,16 @@
           <span class="badge badge--sqlite">SQLite write</span>
         </li>
         <li>
-          <strong>Extract 90s template fingerprint</strong>
+          <strong>Extract the measured template fingerprint</strong>
           From the seed episode at <code>seed.start_sec</code>, duration
-          <code>SEGMENT_DURATION_SEC</code> via <code>ensure_episode_fingerprint</code>.
+          <code>seed.duration_sec</code> via <code>ensure_episode_fingerprint</code>.
           <span class="badge badge--disk">Disk</span>
           <span class="badge badge--ffmpeg">ffmpeg</span>
           <span class="badge badge--fpcalc">fpcalc</span> on cache miss.
         </li>
         <li>
           <strong>Insert template row</strong>
-          <code>op_ed_templates</code> stores kind (op/ed), start, duration 90s, confidence 1.0,
+          <code>op_ed_templates</code> stores kind (op/ed), start, measured duration, confidence 1.0,
           fingerprint cache key, JSON list of source episode ids.
           <span class="badge badge--sqlite">SQLite write</span>
         </li>
@@ -427,7 +413,7 @@
         </li>
         <li>
           <strong>Optimistic search pass</strong>
-          Slide the 90s template across candidate frames only inside:
+          Slide the template across candidate frames only inside:
           <ul>
             <li><strong>OP:</strong> first 180s (in frames).</li>
             <li><strong>ED:</strong> last 180s.</li>
@@ -446,7 +432,7 @@
         <li>
           <strong>Record result</strong>
           <ul>
-            <li><strong>Matched:</strong> store start/end seconds, confidence, template id, candidate fp key.</li>
+            <li><strong>Matched:</strong> store start/end seconds, confidence, template id, candidate fp key. Untrimmed hits use the saved audio duration because Chromaprint omits the analysis delay from its frame count.</li>
             <li><strong>Not found:</strong> increment fail streak; after 3 consecutive failures on titles with ≥3 episodes, start a new block (re-discovery on remaining non-matched episodes) unless fewer than 2 remain or <code>MAX_OP_ED_BLOCKS</code> is reached.</li>
             <li><strong>Bridge episode (optional):</strong> if the episode before the fail streak has exactly one of OP/ED matched, the next block tries a retro match for the missing kind without overriding an existing match and without using that episode in discovery seeds.</li>
           </ul>
@@ -478,12 +464,12 @@
   → Job queue (optional chroma prerequisites per episode)
   → run_op_ed_detect_job
        → load episodes [SQLite]
-       → discover_repeated_seed
-            → for ≤10 episodes × sliding 15s windows in OP/ED region
+       → discover_expanded_seed
+            → for batches of three episodes × sliding 50s windows in OP/ED region
                  → ensure_fingerprint [disk cache | ffmpeg + fpcalc]
-            → cluster windows across episodes [memory]
-       → if cluster found:
-            → build 90s template fingerprint [disk | ffmpeg | fpcalc]
+            → align episodes and locate shared boundaries [memory]
+       → if a shared segment is found
+            → build variable-length template fingerprint [disk | ffmpeg | fpcalc]
             → insert op_ed_templates [SQLite]
             → for each episode:
                  → full-episode candidate fp [disk | ffmpeg | fpcalc]

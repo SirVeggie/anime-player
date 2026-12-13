@@ -21,7 +21,7 @@ use crate::media_tools::{
 pub const ANALYSIS_VERSION: i32 = 2;
 /// Discovery/expand algorithm version stored on `anime.op_ed_analysis_version`.
 /// Bump when template-start logic changes so titles re-detect without re-fingerprinting.
-const DETECT_LOGIC_VERSION: i32 = 4;
+const DETECT_LOGIC_VERSION: i32 = 5;
 pub const SKIP_OP_ED_SETTING_KEY: &str = "skip_op_ed";
 pub const AUTO_OP_ED_DETECT_SETTING_KEY: &str = "auto_op_ed_detect";
 pub const DONT_SKIP_FIRST_EPISODE_OP_ED_SETTING_KEY: &str = "dont_skip_first_episode_op_ed";
@@ -58,16 +58,8 @@ const MATCH_MIN_STRONG_FRAME_RATIO: f32 = 0.56;
 const MATCH_MIN_LOWER_QUARTILE: f32 = 0.75;
 /// Minimum average score when accepting a 50s cross-seed core match.
 const SEED_CORE_MATCH_THRESHOLD: f32 = 0.84;
-/// Short probe length for consensus edge expansion (not the walk step).
-const EXPAND_PROBE_SEC: f64 = 2.5;
-/// Average pairwise probe score required when expanding the leading edge.
-const EXPAND_PROBE_THRESHOLD: f32 = 0.82;
-/// Looser trailing-edge threshold (OP/ED fades / credit beds degrade gradually).
-const EXPAND_PROBE_THRESHOLD_END: f32 = 0.76;
-/// Consecutive weak probes before declaring a boundary (hysteresis).
-const EXPAND_HYSTERESIS_STEPS: usize = 3;
-/// Extra seconds kept past the last strong trailing probe (fade compensation).
-const EXPAND_END_PAD_SEC: f64 = 1.75;
+/// Per-frame agreement at which extending the shared region breaks even.
+const EDGE_AGREEMENT: f32 = 0.76;
 /// Reject expanded templates shorter/longer than these priors.
 const EXPAND_MIN_DURATION_SEC: f64 = 50.0;
 const EXPAND_MAX_DURATION_SEC: f64 = 120.0;
@@ -802,18 +794,6 @@ fn fingerprint_similarity(a: &Fingerprint, a_frame: usize, b: &Fingerprint, b_fr
     fingerprint_item_similarity(a.values[a_frame], b.values[b_frame])
 }
 
-fn segment_fingerprint_similarity(template: &Fingerprint, candidate: &Fingerprint) -> f32 {
-    let frames = template.frame_count().min(candidate.frame_count());
-    if frames == 0 {
-        return 0.0;
-    }
-    let mut sum = 0.0f32;
-    for f in 0..frames {
-        sum += fingerprint_similarity(template, f, candidate, f);
-    }
-    sum / frames as f32
-}
-
 fn sliding_match_score(
     template: &Fingerprint,
     candidate: &Fingerprint,
@@ -1133,6 +1113,7 @@ fn match_template_with_fallbacks(
 }
 
 fn match_episode_against_template(
+    duration_sec: f64,
     template_fp: &Fingerprint,
     candidate_fp: &Fingerprint,
     kind: SegmentKind,
@@ -1145,7 +1126,9 @@ fn match_episode_against_template(
         kind,
         optimistic_range,
         full_range,
-        None,
+        // A fingerprint omits the Chromaprint analysis delay. Use the actual
+        // extracted span for untrimmed hits, just like a manual template.
+        Some(duration_sec),
     )
 }
 
@@ -1404,6 +1387,7 @@ fn op_ed_detect_total_steps(episode_count: usize) -> u32 {
 }
 
 fn count_episode_template_matches(
+    duration_sec: f64,
     template_fp: &Fingerprint,
     episode_ids: &[i64],
     episodes: &[EpisodeRow],
@@ -1425,6 +1409,7 @@ fn count_episode_template_matches(
         let optimistic = kind_optimistic_search_range(kind, duration);
         let full = (0, frames_for_seconds(duration));
         if match_episode_against_template(
+            duration_sec,
             template_fp,
             &candidate_fp,
             kind,
@@ -1489,7 +1474,11 @@ fn find_core_window_offset(
     Some((offset, quality.average))
 }
 
-fn aligned_probe_start(ep: &AlignedSeedEpisode, ref_core_start: usize, probe_start_ref: usize) -> Option<usize> {
+fn aligned_probe_start(
+    ep: &AlignedSeedEpisode,
+    ref_core_start: usize,
+    probe_start_ref: usize,
+) -> Option<usize> {
     let start = ep.core_start_frame as i64 + (probe_start_ref as i64 - ref_core_start as i64);
     if start < 0 {
         return None;
@@ -1497,159 +1486,88 @@ fn aligned_probe_start(ep: &AlignedSeedEpisode, ref_core_start: usize, probe_sta
     Some(start as usize)
 }
 
-/// Average pairwise similarity of a short probe at the same aligned time on all seed episodes.
-fn consensus_probe_score(
-    aligned: &[AlignedSeedEpisode],
-    ref_core_start: usize,
-    probe_start_ref: usize,
-    probe_frames: usize,
-) -> Option<f32> {
-    if aligned.len() < 2 || probe_frames == 0 {
-        return None;
-    }
-    let mut probes = Vec::with_capacity(aligned.len());
-    for ep in aligned {
-        let start = aligned_probe_start(ep, ref_core_start, probe_start_ref)?;
-        probes.push(slice_fingerprint(&ep.full, start, probe_frames)?);
-    }
-    let mut sum = 0.0f32;
-    let mut pairs = 0usize;
-    for i in 0..probes.len() {
-        for j in (i + 1)..probes.len() {
-            sum += segment_fingerprint_similarity(&probes[i], &probes[j]);
+/// Mean pairwise agreement at one instant on the reference timeline.
+fn aligned_frame_score(aligned: &[AlignedSeedEpisode], core: usize, frame: usize) -> Option<f32> {
+    let mut total = 0.0;
+    let mut pairs = 0;
+    for (i, ep) in aligned.iter().enumerate() {
+        let item = *ep.full.values.get(aligned_probe_start(ep, core, frame)?)?;
+        for other in &aligned[..i] {
+            let at = aligned_probe_start(other, core, frame)?;
+            total += fingerprint_item_similarity(item, *other.full.values.get(at)?);
             pairs += 1;
         }
     }
-    if pairs == 0 {
-        return None;
-    }
-    Some(sum / pairs as f32)
+    (pairs > 0).then(|| total / pairs as f32)
 }
 
-fn consensus_probe_strong(
-    aligned: &[AlignedSeedEpisode],
-    ref_core_start: usize,
-    probe_start_ref: usize,
-    probe_frames: usize,
-    threshold: f32,
-) -> bool {
-    consensus_probe_score(aligned, ref_core_start, probe_start_ref, probe_frames)
-        .is_some_and(|score| score >= threshold)
-}
-
-/// Grow a matched mid-segment core left/right until cross-episode probe consensus fails.
+/// Find the highest-scoring shared interval containing the middle of the seed.
+/// Each agreeing frame earns evidence and each mismatch costs evidence. A short
+/// voice-over can be crossed, but unrelated audio cannot extend a boundary just
+/// because it shares a multi-second probe with the song.
 fn expand_aligned_core(
-    ref_core_start: usize,
+    core: usize,
     core_frames: usize,
     aligned: &[AlignedSeedEpisode],
     cancel: &AtomicBool,
-) -> Option<(usize, usize)> {
+) -> Option<(f64, f64)> {
     if aligned.len() < 2 || core_frames == 0 {
         return None;
     }
-    let probe_frames = frames_for_seconds(EXPAND_PROBE_SEC).max(1);
-    let end_pad_frames = frames_for_seconds(EXPAND_END_PAD_SEC);
-    let min_frames = frames_for_seconds(EXPAND_MIN_DURATION_SEC);
-    let max_frames = frames_for_seconds(EXPAND_MAX_DURATION_SEC);
-    let core_end = ref_core_start + core_frames;
-
-    let mut start = ref_core_start;
-    let mut weak_run = 0usize;
-    let mut cursor = ref_core_start;
-    while cursor > 0 {
-        if cancel.load(Ordering::Relaxed) {
-            return None;
-        }
-        let candidate = cursor - 1;
-        if core_end.saturating_sub(candidate) > max_frames {
-            break;
-        }
-        if !aligned.iter().all(|ep| {
-            aligned_probe_start(ep, ref_core_start, candidate)
-                .and_then(|s| slice_fingerprint(&ep.full, s, probe_frames))
-                .is_some()
-        }) {
-            break;
-        }
-        if consensus_probe_strong(
-            aligned,
-            ref_core_start,
-            candidate,
-            probe_frames,
-            EXPAND_PROBE_THRESHOLD,
-        ) {
-            start = candidate;
-            cursor = candidate;
-            weak_run = 0;
-        } else {
-            weak_run += 1;
-            if weak_run >= EXPAND_HYSTERESIS_STEPS {
-                break;
+    let center = core + core_frames / 2;
+    let limit = frames_for_seconds(EXPAND_MAX_DURATION_SEC).checked_sub(core_frames / 2)?;
+    let edge = |direction: isize| {
+        let mut best = center;
+        let mut peak = 0.0;
+        let mut sum = 0.0;
+        for step in 0..=limit {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
             }
-            cursor = candidate;
-        }
-    }
-
-    let mut last_strong_probe_start: Option<usize> = None;
-    weak_run = 0;
-    let mut cursor = core_end;
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return None;
-        }
-        if cursor < start {
-            break;
-        }
-        let duration_if_end = cursor
-            .saturating_add(probe_frames)
-            .saturating_add(end_pad_frames)
-            .saturating_sub(start);
-        if duration_if_end > max_frames && last_strong_probe_start.is_some() {
-            break;
-        }
-        if !aligned.iter().all(|ep| {
-            aligned_probe_start(ep, ref_core_start, cursor)
-                .and_then(|s| slice_fingerprint(&ep.full, s, probe_frames))
-                .is_some()
-        }) {
-            break;
-        }
-        if consensus_probe_strong(
-            aligned,
-            ref_core_start,
-            cursor,
-            probe_frames,
-            EXPAND_PROBE_THRESHOLD_END,
-        ) {
-            last_strong_probe_start = Some(cursor);
-            cursor += 1;
-            weak_run = 0;
-        } else {
-            weak_run += 1;
-            if weak_run >= EXPAND_HYSTERESIS_STEPS {
+            let Some(frame) = center.checked_add_signed(direction * step as isize) else {
                 break;
+            };
+            let Some(score) = aligned_frame_score(aligned, core, frame) else {
+                break;
+            };
+            sum += score - EDGE_AGREEMENT;
+            if sum > peak {
+                peak = sum;
+                best = frame;
             }
-            cursor += 1;
         }
-    }
-
-    let mut end = match last_strong_probe_start {
-        Some(t) => t + probe_frames + end_pad_frames,
-        None => core_end + end_pad_frames,
+        Some(best)
     };
-    // Keep the known-good core; clamp to max length from start.
-    end = end.max(core_end);
-    if end.saturating_sub(start) > max_frames {
-        end = start + max_frames;
-    }
+    let first = edge(-1)?;
+    let last = edge(1)?;
+    let at_start = first == 0
+        || aligned
+            .iter()
+            .any(|ep| aligned_probe_start(ep, core, first) == Some(0));
+    let at_end = aligned_frame_score(aligned, core, last + 1).is_none();
 
-    if end <= start || end.saturating_sub(start) < min_frames {
-        return None;
+    // Chromaprint items span overlapping audio. A shared item starts before
+    // the audible change, and the final one precedes the end of the audio.
+    // At EOF the entire fingerprint analysis delay is missing.
+    let mut start = seconds_for_frames(first) + if at_start { 0.0 } else { 0.25 };
+    let mut end = seconds_for_frames(last + 1) + if at_end { 2.8 } else { 1.2 };
+    // Resolve ambiguous fades only near the common TV length. Keep the more
+    // reliable file boundary fixed, otherwise split the correction equally.
+    // Include about three frames of skip margin on each side.
+    let target = SEGMENT_DURATION_SEC + 0.2;
+    let correction = target - (end - start);
+    if correction.abs() <= 1.5 && !at_start {
+        if at_end {
+            start = (end - target).max(0.0);
+        } else {
+            start = (start - correction / 2.0).max(0.0);
+        }
+        end = start + target;
     }
-    if start > ref_core_start || end < core_end {
-        return None;
-    }
-    Some((start, end))
+    let duration = end - start;
+    (EXPAND_MIN_DURATION_SEC..=EXPAND_MAX_DURATION_SEC)
+        .contains(&duration)
+        .then_some((start, end))
 }
 
 fn discover_core_in_batch(
@@ -1786,7 +1704,7 @@ fn discover_expanded_seed(
             "{} discovery: expanding matched core to boundaries",
             kind.display_name()
         ));
-        let Some((start_frame, end_frame)) =
+        let Some((start_sec, end_sec)) =
             expand_aligned_core(ref_core_start, core_frames, &aligned, cancel)
         else {
             report(&format!(
@@ -1798,8 +1716,7 @@ fn discover_expanded_seed(
         };
 
         let source_ids: Vec<i64> = aligned.iter().map(|a| a.episode_id).collect();
-        let start_sec = seconds_for_frames(start_frame);
-        let duration_sec = seconds_for_frames(end_frame.saturating_sub(start_frame));
+        let duration_sec = end_sec - start_sec;
         return Ok(Some(ExpandedSeed {
             episode_id: ref_ep_id,
             start_sec,
@@ -1881,6 +1798,7 @@ struct DetectContext<'a> {
 }
 
 struct ExistingKindTemplate {
+    duration_sec: f64,
     template_id: i64,
     template_fp: Fingerprint,
     block_index: i32,
@@ -2021,24 +1939,25 @@ fn load_latest_kind_template(
     kind: SegmentKind,
 ) -> Result<Option<ExistingKindTemplate>, String> {
     ctx.db.with_conn(|conn| {
-        let row: Option<(i64, i32, String)> = conn
+        let row: Option<(i64, i32, String, f64)> = conn
             .query_row(
-                "SELECT id, block_index, fingerprint_cache_key FROM op_ed_templates
+                "SELECT id, block_index, fingerprint_cache_key, duration_sec FROM op_ed_templates
                  WHERE anime_id = ?1 AND kind = ?2 AND source = 'auto'
                  ORDER BY block_index DESC, id DESC
                  LIMIT 1",
                 params![ctx.anime_id, kind.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()
             .map_err(|e| e.to_string())?;
-        let Some((template_id, block_index, fp_key)) = row else {
+        let Some((template_id, block_index, fp_key, duration_sec)) = row else {
             return Ok(None);
         };
         let Some(template_fp) = load_fingerprint(&fp_key)? else {
             return Ok(None);
         };
         Ok(Some(ExistingKindTemplate {
+            duration_sec,
             template_id,
             template_fp,
             block_index,
@@ -2350,7 +2269,7 @@ fn run_kind_detection(
             break;
         }
 
-        let template_bundle: Option<(Fingerprint, i64)> = 'template: {
+        let template_bundle: Option<(Fingerprint, i64, f64)> = 'template: {
             if try_reuse_templates && block_index == 0 {
                 try_reuse_templates = false;
                 if let Some(existing) = load_latest_kind_template(ctx, kind)? {
@@ -2360,7 +2279,11 @@ fn run_kind_detection(
                         existing.block_index + 1
                     ));
                     block_index = existing.block_index;
-                    break 'template Some((existing.template_fp, existing.template_id));
+                    break 'template Some((
+                        existing.template_fp,
+                        existing.template_id,
+                        existing.duration_sec,
+                    ));
                 }
             }
 
@@ -2422,6 +2345,7 @@ fn run_kind_detection(
             )?;
             let validate_ids: Vec<i64> = episodes.iter().map(|e| e.id).collect();
             let hits = count_episode_template_matches(
+                seed.duration_sec,
                 &template_fp,
                 &validate_ids,
                 episodes,
@@ -2466,9 +2390,9 @@ fn run_kind_detection(
                 &template_key,
                 &seed.source_ids,
             )?;
-            break 'template Some((template_fp, template_id));
+            break 'template Some((template_fp, template_id, seed.duration_sec));
         };
-        let Some((template_fp, template_id)) = template_bundle else {
+        let Some((template_fp, template_id, duration_sec)) = template_bundle else {
             break;
         };
 
@@ -2501,6 +2425,7 @@ fn run_kind_detection(
                     let (candidate_key, candidate_fp) =
                         ensure_episode_fingerprint(&bridge_ep.path, 0.0, extract_len)?;
                     let bridge_match = match_episode_against_template(
+                        duration_sec,
                         &template_fp,
                         &candidate_fp,
                         kind,
@@ -2561,6 +2486,7 @@ fn run_kind_detection(
             let optimistic = ctx.optimistic_search_range(kind, duration);
             let full = ctx.full_search_range(duration);
             let (search_pass, matched) = match_episode_against_template(
+                duration_sec,
                 &template_fp,
                 &candidate_fp,
                 kind,
@@ -2676,6 +2602,33 @@ fn finalize_unfinished_segments(conn: &Connection, episodes: &[EpisodeRow]) -> R
     Ok(())
 }
 
+fn initialize_detection(conn: &Connection, anime_id: i64) -> rusqlite::Result<()> {
+    let previous: i32 = conn.query_row(
+        "SELECT op_ed_analysis_version FROM anime WHERE id = ?1",
+        [anime_id],
+        |row| row.get(0),
+    )?;
+    if previous != DETECT_LOGIC_VERSION {
+        // Discovery skips matched episodes. Invalidate only the old automatic
+        // results so they can seed discovery again, retaining full fingerprints.
+        conn.execute(
+            "DELETE FROM episode_op_ed_segments WHERE template_id IN (
+               SELECT id FROM op_ed_templates WHERE anime_id = ?1 AND source = 'auto'
+             )",
+            [anime_id],
+        )?;
+        conn.execute(
+            "DELETE FROM op_ed_templates WHERE anime_id = ?1 AND source = 'auto'",
+            [anime_id],
+        )?;
+    }
+    conn.execute(
+        "UPDATE anime SET no_op_ed = 0, op_ed_analysis_version = ?2 WHERE id = ?1",
+        params![anime_id, DETECT_LOGIC_VERSION],
+    )?;
+    Ok(())
+}
+
 pub fn run_op_ed_detect_job(
     db: &AppDatabase,
     anime_id: i64,
@@ -2694,12 +2647,10 @@ pub fn run_op_ed_detect_job(
 
     if options.init_anime_state {
         db.with_conn(|conn| {
-            conn.execute(
-                "UPDATE anime SET no_op_ed = 0, op_ed_analysis_version = ?2 WHERE id = ?1",
-                params![anime_id, DETECT_LOGIC_VERSION],
-            )
-            .map_err(|e| e.to_string())?;
-            ensure_pending_segments_for_anime(conn, anime_id)
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            initialize_detection(&tx, anime_id).map_err(|e| e.to_string())?;
+            ensure_pending_segments_for_anime(&tx, anime_id)?;
+            tx.commit().map_err(|e| e.to_string())
         })?;
     }
 
@@ -3771,58 +3722,13 @@ mod tests {
     }
 
     #[test]
-    fn consensus_probe_score_is_high_inside_shared_region() {
-        let near = value_with_bit_diffs(2);
-        // Distinct prefixes with many differing bits (not value_with_bit_diffs neighbors).
-        let far_a = 0_i32;
-        let far_b = !0_i32;
-        let shared_start = 40usize;
-        let shared_len = 200usize;
-        let make = |prefix: i32| {
-            let mut vals = vec![prefix; shared_start];
-            vals.extend(vec![near; shared_len]);
-            vals.extend(vec![prefix; 40]);
-            fingerprint_from_values(&vals)
-        };
-        let aligned = vec![
-            AlignedSeedEpisode {
-                episode_id: 1,
-                core_start_frame: shared_start + 20,
-                full: make(far_a),
-            },
-            AlignedSeedEpisode {
-                episode_id: 2,
-                core_start_frame: shared_start + 20,
-                full: make(far_b),
-            },
-        ];
-        let probe_frames = frames_for_seconds(EXPAND_PROBE_SEC).max(1);
-        let inside = consensus_probe_score(
-            &aligned,
-            shared_start + 20,
-            shared_start + 20,
-            probe_frames,
-        )
-        .expect("inside");
-        let outside = consensus_probe_score(
-            &aligned,
-            shared_start + 20,
-            shared_start.saturating_sub(probe_frames),
-            probe_frames,
-        )
-        .expect("outside");
-        assert!(inside >= EXPAND_PROBE_THRESHOLD, "inside={inside}");
-        assert!(outside < EXPAND_PROBE_THRESHOLD, "outside={outside}");
-    }
-
-    #[test]
     fn expand_aligned_core_finds_shared_boundaries() {
         let near = value_with_bit_diffs(2);
         let far_a = 0_i32;
         let far_b = !0_i32;
         let far_c = 0x5555_5555_i32;
         let true_start = 30usize;
-        let true_len = frames_for_seconds(90.0);
+        let true_len = frames_for_seconds(75.0);
         let core_start = true_start + frames_for_seconds(20.0);
         let core_frames = frames_for_seconds(SEED_WINDOW_SEC);
         let make = |prefix: i32| {
@@ -3851,18 +3757,74 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let (start, end) =
             expand_aligned_core(core_start, core_frames, &aligned, &cancel).expect("expand");
-        let probe_frames = frames_for_seconds(EXPAND_PROBE_SEC).max(1);
-        assert!(
-            start <= true_start + probe_frames,
-            "start={start} true_start={true_start}"
-        );
-        assert!(
-            end + probe_frames >= true_start + true_len,
-            "end={end} true_end={}",
-            true_start + true_len
-        );
-        assert!(end > start);
-        assert!(end - start >= frames_for_seconds(EXPAND_MIN_DURATION_SEC));
+        assert!((start - seconds_for_frames(true_start) - 0.25).abs() < 0.01);
+        assert!((end - seconds_for_frames(true_start + true_len) - 1.2).abs() < 0.01);
+    }
+
+    #[test]
+    fn edges_cross_short_mismatches_and_recover_audio_at_eof() {
+        let frames = frames_for_seconds(87.4);
+        let mut other = vec![0; frames];
+        other[70..100].fill(0x5555_5555);
+        let core = frames_for_seconds(20.0);
+        let aligned = [vec![0; frames], other].map(|values| AlignedSeedEpisode {
+            episode_id: 1,
+            core_start_frame: core,
+            full: Fingerprint { values },
+        });
+        let (start, end) = expand_aligned_core(
+            core,
+            frames_for_seconds(SEED_WINDOW_SEC),
+            &aligned,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(start, 0.0);
+        assert!((end - 90.2).abs() < CHROMAPRINT_FRAME_SEC);
+    }
+
+    #[test]
+    fn detection_upgrade_only_invalidates_old_auto_templates_for_this_title() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE anime (id, no_op_ed, op_ed_analysis_version);
+             CREATE TABLE op_ed_templates (id INTEGER PRIMARY KEY, anime_id, source);
+             CREATE TABLE episode_op_ed_segments (template_id REFERENCES op_ed_templates);
+             INSERT INTO anime VALUES (1, 0, 4), (2, 0, 4);
+             INSERT INTO op_ed_templates VALUES (1, 1, 'auto'), (2, 1, 'manual'), (3, 2, 'auto');
+             INSERT INTO episode_op_ed_segments VALUES (1), (2), (3);",
+        )
+        .unwrap();
+        initialize_detection(&conn, 1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO op_ed_templates VALUES (4, 1, 'auto');
+             INSERT INTO episode_op_ed_segments VALUES (4);",
+        )
+        .unwrap();
+        initialize_detection(&conn, 1).unwrap();
+        for (table, field) in [
+            ("op_ed_templates", "id"),
+            ("episode_op_ed_segments", "template_id"),
+        ] {
+            let sql = format!("SELECT {field} FROM {table} ORDER BY {field}");
+            let ids = conn
+                .prepare(&sql)
+                .unwrap()
+                .query_map([], |row| row.get::<_, i64>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            assert_eq!(ids, [2, 3, 4]);
+        }
+    }
+
+    #[test]
+    fn auto_match_keeps_the_extracted_audio_duration() {
+        let fp = fingerprint_from_values(&vec![0; frames_for_seconds(87.4)]);
+        let (_, hit) =
+            match_episode_against_template(90.2, &fp, &fp, SegmentKind::Ed, (0, 0), (0, 0))
+                .unwrap();
+        assert_eq!(hit.end_sec, 90.2);
     }
 
     #[test]
