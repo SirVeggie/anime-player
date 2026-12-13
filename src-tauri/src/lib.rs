@@ -637,7 +637,7 @@ pub fn run() {
         #[cfg(target_os = "linux")]
         video_linux::desktop::desktop_fullscreen,
         #[cfg(target_os = "linux")]
-        video_linux::desktop::desktop_drag,
+        video_linux::desktop::set_drag_region,
         #[cfg(target_os = "linux")]
         video_linux::desktop::refresh_monitor_scale,
         #[cfg(target_os = "linux")]

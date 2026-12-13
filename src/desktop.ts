@@ -29,38 +29,35 @@ export function watchMonitorScale() {
   void appWindow.onMoved(schedule);
 }
 
-// Delay the compositor grab until a real drag so it cannot consume a double click.
+let compositorDrag = false;
+
+export function watchDragRegion() {
+  if (!linux) return;
+  let desired = false;
+  let pending = false;
+  // Serialize hover transitions so a late reply cannot arm dragging on a button.
+  const update = async (enabled: boolean) => {
+    if (desired === enabled) return;
+    desired = enabled;
+    if (pending) return;
+    pending = true;
+    do {
+      enabled = desired;
+      compositorDrag = await invoke<boolean>("set_drag_region", { enabled }).catch(() => false);
+    } while (desired !== enabled);
+    pending = false;
+  };
+  const hover = (event: PointerEvent) => {
+    const target = event.target;
+    void update(target instanceof Element && !!target.closest(".player-canvas, .window-titlebar") &&
+      !target.closest(".window-controls"));
+  };
+  document.addEventListener("pointerover", hover, true);
+  document.addEventListener("pointermove", hover, true);
+  document.documentElement.addEventListener("pointerleave", () => void update(false));
+  window.addEventListener("blur", () => void update(false));
+}
+
 export function beginWindowDrag(e: React.MouseEvent) {
-  if (e.button !== 0) return;
-  const { clientX, clientY } = e;
-  const grab = {
-    x: clientX / window.innerWidth,
-    y: clientY / window.innerHeight,
-  };
-  let frame = 0;
-  let dragging = false;
-  const stop = () => {
-    cancelAnimationFrame(frame);
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", stop);
-    window.removeEventListener("blur", stop);
-  };
-  const move = (event: MouseEvent) => {
-    if (!(event.buttons & 1)) return stop();
-    const distance = Math.hypot(event.clientX - clientX, event.clientY - clientY);
-    if (frame || distance < (dragging ? 1 : 4)) return;
-    dragging = true;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      void invoke<boolean>("desktop_drag", grab).then((active) => {
-        if (!active) stop();
-      }).catch((error) => {
-        stop();
-        console.warn(error);
-      });
-    });
-  };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", stop);
-  window.addEventListener("blur", stop);
+  if (e.button === 0 && !compositorDrag) void appWindow.startDragging().catch(console.warn);
 }

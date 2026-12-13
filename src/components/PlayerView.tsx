@@ -1588,7 +1588,7 @@ export function PlayerView(props: {
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
       if (e.detail > 0 && e.detail % 2 === 0) {
-        void toggleFullscreen();
+        if (!desktop.linux) void toggleFullscreen();
         return;
       }
       if (desktop.linux) return desktop.beginWindowDrag(e);
@@ -1758,6 +1758,11 @@ export function PlayerView(props: {
       <div
         className="player-canvas"
         onMouseDown={onCanvasMouseDown}
+        onMouseUp={desktop.linux ? (event) => {
+          // Hyprland saves the floating geometry when the drag ends. Toggling
+          // earlier would save the fullscreen origin as the restore position.
+          if (event.button === 0 && event.detail > 0 && event.detail % 2 === 0) void toggleFullscreen();
+        } : undefined}
         onContextMenu={onCanvasContextMenu}
       />
       <div

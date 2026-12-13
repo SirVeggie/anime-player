@@ -107,23 +107,11 @@ pub async fn desktop_fullscreen(
 }
 
 #[tauri::command]
-pub async fn desktop_drag(window: tauri::WebviewWindow, x: f64, y: f64) -> Result<bool, String> {
-    if !super::input::left_down() {
-        return Ok(false);
-    }
-    // A dispatcher invoked over IPC has no held Hyprland mouse binding.
-    // Move the floating window with the original grab point under the pointer.
-    let cmd = format!(
-        "/eval local w=hl.get_active_window(); local p=hl.get_cursor_pos(); \
-         if w and w.pid=={} and w.fullscreen==0 and w.floating and p then \
-         hl.dispatch(hl.dsp.window.move({{window=w,x=math.floor(p.x-w.size.x*({x})+0.5),y=math.floor(p.y-w.size.y*({y})+0.5)}})) end",
-        std::process::id()
-    );
-    if request(&cmd).as_deref() == Some("ok") {
-        return Ok(true);
-    }
-    window.start_dragging().map_err(|e| e.to_string())?;
-    Ok(false)
+pub async fn set_drag_region(enabled: bool) -> bool {
+    let script = include_str!("drag.lua")
+        .replace("@PID@", &std::process::id().to_string())
+        .replace("@ENABLED@", if enabled { "true" } else { "false" });
+    request(&format!("/eval {script}")).as_deref() == Some("ok")
 }
 
 #[tauri::command]
