@@ -639,6 +639,8 @@ pub fn run() {
         #[cfg(target_os = "linux")]
         video_linux::desktop::set_drag_region,
         #[cfg(target_os = "linux")]
+        video_linux::desktop::desktop_window_layout,
+        #[cfg(target_os = "linux")]
         video_linux::desktop::refresh_monitor_scale,
         #[cfg(target_os = "linux")]
         video_linux::desktop::set_player_cursor_hidden,

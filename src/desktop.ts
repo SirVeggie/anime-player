@@ -13,6 +13,13 @@ export async function setFullscreen(enabled: boolean) {
   else await appWindow.setFullscreen(enabled);
 }
 
+export type WindowLayout = { maximized: boolean; floating: boolean };
+
+/** Hyprland's maximize and float state for the title bar; null when not on Hyprland. */
+export function windowLayout(action?: "maximize" | "float") {
+  return invoke<WindowLayout | null>("desktop_window_layout", { action });
+}
+
 export function watchMonitorScale() {
   if (!linux) return;
   let timer = 0;

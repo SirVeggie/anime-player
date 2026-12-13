@@ -106,6 +106,42 @@ pub async fn desktop_fullscreen(
     }
 }
 
+#[derive(serde::Serialize)]
+pub struct WindowLayout {
+    maximized: bool,
+    floating: bool,
+}
+
+fn layout(client: &Value) -> WindowLayout {
+    WindowLayout {
+        maximized: client["fullscreen"].as_u64().unwrap_or_default() & 1 != 0,
+        floating: client["floating"] == true,
+    }
+}
+
+/// Title bar buttons on Hyprland: `maximize` toggles Hyprland's maximized state,
+/// `float` toggles between floating and tiling. No action just reads the state.
+#[tauri::command]
+pub async fn desktop_window_layout(action: Option<String>) -> Result<Option<WindowLayout>, String> {
+    let Some(window) = client() else {
+        return Ok(None);
+    };
+    let dispatch = match action.as_deref() {
+        None => return Ok(Some(layout(&window))),
+        Some("maximize") => "fullscreen({window='pid:@PID@', mode=1})",
+        Some("float") => "float({window='pid:@PID@', action='toggle'})",
+        Some(other) => return Err(format!("unknown layout action {other}")),
+    };
+    let cmd = format!(
+        "/eval hl.dispatch(hl.dsp.window.{})",
+        dispatch.replace("@PID@", &std::process::id().to_string())
+    );
+    match request(&cmd).as_deref() {
+        Some("ok") => Ok(client().map(|c| layout(&c))),
+        reply => Err(format!("hyprland refused: {reply:?}")),
+    }
+}
+
 #[tauri::command]
 pub async fn set_drag_region(enabled: bool) -> bool {
     let script = include_str!("drag.lua")
