@@ -100,6 +100,7 @@ import { PlayerView } from "./components/PlayerView";
 import { SearchScreen } from "./components/SearchScreen";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { type Toast, ToastStack } from "./components/ToastStack";
+import { ConfirmDialogHost, confirmDialog, isConfirmDialogOpen } from "./components/ConfirmDialogHost";
 import { UpdatePopup } from "./components/UpdatePopup";
 import { WindowTitleBar } from "./components/WindowTitleBar";
 import {
@@ -873,9 +874,11 @@ function App() {
     const staleSpriteNote = library?.clean_unused_scrub_sprites
       ? " It also clears scrub sprites for titles not watched (or added) in the last three months."
       : "";
-    const confirmed = window.confirm(
-      `Clean local data now? This removes database entries for episodes that are missing or no longer match your current detection rules, plus unused saved thumbnails and scrub sprites.${staleSpriteNote}`,
-    );
+    const confirmed = await confirmDialog({
+      title: "Clean local data?",
+      description: `This removes database entries for episodes that are missing or no longer match your current detection rules, plus unused saved thumbnails and scrub sprites.${staleSpriteNote}`,
+      confirmLabel: "Clean",
+    });
     if (!confirmed) return;
 
     try {
@@ -1014,9 +1017,11 @@ function App() {
   );
 
   const handleResetRegexRules = useCallback(async () => {
-    const confirmed = window.confirm(
-      "Replace all detection rules with the built-in defaults? Custom rules will be removed.",
-    );
+    const confirmed = await confirmDialog({
+      title: "Reset detection rules?",
+      description: "Replace all detection rules with the built-in defaults? Custom rules will be removed.",
+      confirmLabel: "Reset",
+    });
     if (!confirmed) return;
 
     await runAction(async () => {
@@ -2011,6 +2016,7 @@ function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.code !== "Escape") return;
+      if (isConfirmDialogOpen()) return;
       if (view === "search" && searchQuery.trim()) {
         e.preventDefault();
         setSearchQuery("");
@@ -2434,6 +2440,7 @@ function App() {
           onSkipVersion={() => void handleSkipUpdateVersion()}
         />
       ) : null}
+      <ConfirmDialogHost />
       <ToastStack toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
     </main>
   );

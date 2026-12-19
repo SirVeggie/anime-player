@@ -4,6 +4,9 @@ export function ConfirmModal(props: {
   warning?: string;
   confirmLabel?: string;
   busy?: boolean;
+  busyLabel?: string;
+  /** Red confirm button (default true); false uses the primary style. */
+  danger?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -13,6 +16,8 @@ export function ConfirmModal(props: {
     warning,
     confirmLabel = "Delete",
     busy = false,
+    busyLabel = "Deleting…",
+    danger = true,
     onConfirm,
     onClose,
   } = props;
@@ -45,8 +50,13 @@ export function ConfirmModal(props: {
           <button type="button" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="button-danger" onClick={onConfirm} disabled={busy}>
-            {busy ? "Deleting…" : confirmLabel}
+          <button
+            type="button"
+            className={danger ? "button-danger" : "button-primary"}
+            onClick={onConfirm}
+            disabled={busy}
+          >
+            {busy ? busyLabel : confirmLabel}
           </button>
         </div>
       </section>

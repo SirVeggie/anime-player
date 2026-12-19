@@ -42,6 +42,7 @@ import {
   sanitizeAnilistDescriptionHtml,
 } from "../utils";
 import { ConfirmModal } from "./ConfirmModal";
+import { confirmDialog } from "./ConfirmDialogHost";
 import { ContextMenu, useContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { CustomDropdown } from "./CustomDropdown";
 import { FolderOpenIcon, ManualSkipIcon, SettingsIcon } from "./Icons";
@@ -471,11 +472,15 @@ export function EpisodeScreen(props: {
 
   const handleResetOpEdAnalysis = useCallback(async () => {
     const manualCount = await countManualOpEdTemplates(anime.id);
-    const confirmMessage =
-      manualCount > 0
-        ? "Clear OP/ED match results for this title? Your manual skip templates will be kept."
-        : "Clear all OP/ED analysis data for this title?";
-    if (!window.confirm(confirmMessage)) return;
+    const confirmed = await confirmDialog({
+      title: "Reset OP/ED analysis?",
+      description:
+        manualCount > 0
+          ? "Clear OP/ED match results for this title? Your manual skip templates will be kept."
+          : "Clear all OP/ED analysis data for this title?",
+      confirmLabel: "Reset",
+    });
+    if (!confirmed) return;
     setOpEdResetBusy(true);
     try {
       await resetAnimeOpEdAnalysis(anime.id);

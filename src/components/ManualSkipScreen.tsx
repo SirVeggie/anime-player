@@ -35,6 +35,7 @@ import {
   defaultEditorRange,
   TemplateRangeScrubber,
 } from "./TemplateRangeScrubber";
+import { confirmDialog } from "./ConfirmDialogHost";
 import { ViewHeader } from "./ViewHeader";
 import { VolumeControl, VolumeSpeakerIcon } from "./VolumeControl";
 
@@ -622,7 +623,11 @@ export function ManualSkipScreen(props: {
 
   const handleDelete = useCallback(
     async (template: ManualOpEdTemplate) => {
-      if (!window.confirm(`Delete ${templateListLabel(template)}?`)) return;
+      const confirmed = await confirmDialog({
+        title: `Delete ${templateListLabel(template)}?`,
+        description: "This manual skip template will be removed.",
+      });
+      if (!confirmed) return;
       try {
         await deleteManualOpEdTemplate(template.id);
         setDirty(true);

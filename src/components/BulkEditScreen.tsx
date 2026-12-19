@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AnimeSummary, Category, Episode, LibraryState, RenameFileRequest, VideoFile } from "../types";
 import { AnimeCardGrid, type AnimeContextMenuHandlers } from "./AnimeGrid";
 import { CustomDropdown } from "./CustomDropdown";
+import { confirmDialog } from "./ConfirmDialogHost";
 
 const ALL_CATEGORIES_ID = 0;
 const REGEX_DEBOUNCE_MS = 1200;
@@ -170,11 +171,14 @@ export function BulkEditScreen(props: {
     sourceCategoryId === ALL_CATEGORIES_ID ? "All categories" : categoryName(library.categories, sourceCategoryId);
   const targetDropdownLabel = categoryName(library.categories, targetCategoryId);
 
-  const handleApply = () => {
+  const handleApply = async () => {
     if (animeToMove.length === 0) return;
-    const confirmed = window.confirm(
-      `Move ${animeToMove.length} title${animeToMove.length === 1 ? "" : "s"} from ${sourceLabel} to "${targetLabel}"? This only changes title categories.`,
-    );
+    const confirmed = await confirmDialog({
+      title: `Move ${animeToMove.length} title${animeToMove.length === 1 ? "" : "s"}?`,
+      description: `Move from ${sourceLabel} to "${targetLabel}". This only changes title categories.`,
+      confirmLabel: "Move",
+      danger: false,
+    });
     if (!confirmed) return;
     onMoveAnime(
       animeToMove.map((anime) => anime.id),
@@ -301,9 +305,14 @@ export function BulkEditScreen(props: {
     };
   }, [activeTab, onValidateRenames, renameCollisionError, renamePreview.error, renameRequests]);
 
-  const handleRenameFiles = () => {
+  const handleRenameFiles = async () => {
     if (renameRequests.length === 0) return;
-    const confirmed = window.confirm(`Rename ${renameRequests.length} file${renameRequests.length === 1 ? "" : "s"}?`);
+    const confirmed = await confirmDialog({
+      title: `Rename ${renameRequests.length} file${renameRequests.length === 1 ? "" : "s"}?`,
+      description: "The files are renamed on disk.",
+      confirmLabel: "Rename",
+      danger: false,
+    });
     if (!confirmed) return;
     onRenameFiles(renameRequests);
   };
@@ -389,7 +398,7 @@ export function BulkEditScreen(props: {
                   {animeToMove.length} title{animeToMove.length === 1 ? "" : "s"} will move to "{targetLabel}"
                 </span>
               ) : null}
-              <button type="button" onClick={handleApply} disabled={busy || matchingPaths || animeToMove.length === 0}>
+              <button type="button" onClick={() => void handleApply()} disabled={busy || matchingPaths || animeToMove.length === 0}>
                 Apply category
               </button>
             </div>
@@ -462,7 +471,7 @@ export function BulkEditScreen(props: {
                   ? "Checking rename safety..."
                   : `${renamePreview.rows.length} affected file${renamePreview.rows.length === 1 ? "" : "s"}.`}
             </span>
-            <button type="button" onClick={handleRenameFiles} disabled={renameDisabled}>
+            <button type="button" onClick={() => void handleRenameFiles()} disabled={renameDisabled}>
               Rename files
             </button>
           </div>
