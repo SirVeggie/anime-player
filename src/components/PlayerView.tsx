@@ -1730,6 +1730,39 @@ export function PlayerView(props: {
     visible,
   ]);
 
+  // Linux: media keys and desktop media controls arrive over MPRIS (src-tauri/src/mpris.rs).
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    let unlisten: UnlistenFn | undefined;
+    void listen<string>("media://command", (e) => {
+      switch (e.payload) {
+        case "play-pause":
+          onTogglePause();
+          break;
+        case "play":
+        case "pause":
+          void invoke("mpv_set_pause", { paused: e.payload === "pause" }).catch((err) =>
+            onError(errorMessage(err)),
+          );
+          break;
+        case "next":
+          if (canNext) loadSibling(1);
+          break;
+        case "previous":
+          if (canPrev) loadSibling(-1);
+          break;
+      }
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [canNext, canPrev, loadSibling, onError, onTogglePause, visible]);
+
   useEffect(() => {
     if (!visible) return;
     const onWheel = (e: WheelEvent) => {

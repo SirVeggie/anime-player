@@ -30,6 +30,8 @@ mod watcher;
 mod disk_volume;
 mod jobs;
 mod mpv;
+#[cfg(target_os = "linux")]
+mod mpris;
 mod op_ed;
 mod paths;
 mod scrub_preview;
@@ -598,6 +600,8 @@ pub fn run() {
             }
 
             app.manage(AppState::default());
+            #[cfg(target_os = "linux")]
+            mpris::start(app.handle().clone());
             // Close-into-tray + mpv teardown / native resize.
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(windows)]

@@ -156,6 +156,7 @@ mod linux {
         loaded: bool,
         paused: bool,
         display_fps: f64,
+        title: Option<String>,
         inhibit: Option<std::sync::mpsc::Sender<()>>,
     }
 
@@ -199,6 +200,21 @@ mod linux {
                 }
                 _ => {}
             }
+            let media_changed = match event.event_id {
+                mpv_event_id::MPV_EVENT_FILE_LOADED => {
+                    self.title = media_title(ctx);
+                    true
+                }
+                mpv_event_id::MPV_EVENT_END_FILE | mpv_event_id::MPV_EVENT_IDLE => {
+                    self.title = None;
+                    true
+                }
+                mpv_event_id::MPV_EVENT_PROPERTY_CHANGE => event.reply_userdata == PAUSE_ID,
+                _ => false,
+            };
+            if media_changed {
+                crate::mpris::set_playback(self.loaded, self.paused, self.title.clone());
+            }
             let playing = self.loaded && !self.paused;
             if playing != self.inhibit.is_some() {
                 crate::video_linux::set_playback_active(playing);
@@ -228,9 +244,21 @@ mod linux {
         }
     }
 
+    fn media_title(ctx: *mut c_void) -> Option<String> {
+        use super::super::ffi::{mpv_free, mpv_get_property_string};
+        let ptr = unsafe { mpv_get_property_string(ctx, c"media-title".as_ptr()) };
+        if ptr.is_null() {
+            return None;
+        }
+        let title = unsafe { std::ffi::CStr::from_ptr(ptr) }.to_string_lossy().into_owned();
+        unsafe { mpv_free(ptr.cast()) };
+        Some(title)
+    }
+
     impl Drop for PlaybackState {
         fn drop(&mut self) {
             crate::video_linux::set_playback_active(false);
+            crate::mpris::set_playback(false, false, None);
         }
     }
 
