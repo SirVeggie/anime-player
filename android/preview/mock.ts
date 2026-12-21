@@ -1,0 +1,152 @@
+import type { Details } from "../ui/Collection";
+import type { Episode, NativeAction, NativeEvent, PlayerEvent, RemoteFile, Transfer } from "../ui/bridge";
+
+const screen = new URLSearchParams(location.search).get("screen") || "home";
+const send = (event: NativeEvent) => window.receive?.(event);
+const demo = (text: string) => send({ type: "error", message: "Preview · " + text });
+const categories = ["Ongoing", "Favourite", "Completed", "Movies", "Archive"];
+const seed = ["Kusuriya no Hitorigoto", "Sousou no Frieren", "City Lights", "The Crossing", "River Road", "After Hours", "North Shore", "Summer Rain", "Four Seasons", "The Last Station", "Night Walk", "Clear Skies", "Eastbound", "Beyond the Bay", "The Lighthouse", "Orbital", "Field Notes", "Intervals"];
+type Sample = { series: string; poster?: string; wide?: boolean };
+
+async function start() {
+  if (screen === "wide") {
+    const art = new URLSearchParams(location.search).get("art");
+    if (art === "landscape" || art === "backdrop") {
+      document.documentElement.dataset.art = art;
+      await import("./wide");
+    }
+  }
+  const samples: Sample[] = await fetch("/examples").then(r => r.json());
+  const covers = samples.filter(s => !s.wide);
+  const frames = samples.filter(s => s.wide);
+  const series: Details[] = seed.map((name, i) => {
+    const wide = i >= 12 && i < 16;
+    const source = wide ? frames[i - 12] : covers[i > 15 ? i - 4 : i];
+    return { series: source?.series ?? name, poster: source?.poster,
+      category: categories[i < 6 ? 0 : i < 9 ? 1 : i < 12 ? 2 : wide ? 3 : 4] };
+  });
+  const catalog: RemoteFile[] = series.flatMap((s, i) =>
+    Array.from({length: s.category === "Movies" ? 1 : 12}, (_, n) => {
+      const number = (i === 0 ? 49 : 1) + n;
+      return {id: i + "-" + n, series: s.series, number, name: s.series + " - " + String(number).padStart(2, "0") + " (1080p).mkv",
+        size: (s.category === "Movies" ? 3600 : 625 + (i*73 + n*113) % 850) * 1024 ** 2};
+    }));
+  const files = new Map(catalog.map(f => [f.id, f]));
+  const details = new Map(series.map(s => [s.series,s]));
+  const overrides = new Map<string,string>();
+  const saved = new Map<string, NonNullable<Transfer["saved"]>[number]>();
+  const imported = new Set<string>();
+  const progress = new Map<string, number>();
+  const folders = screen === "empty" ? [] : [{id:"demo",name:"Series"}];
+  const duration = (f: RemoteFile) => details.get(f.series)?.category === "Movies" ? 7200 : 1440;
+  if (screen !== "empty") {
+    for (const f of catalog) {
+      const [i,n] = f.id.split("-").map(Number);
+      if (i === 0 && n === 4) saved.set(f.id,{...f,complete:false,bytes:Math.floor(f.size*.38)});
+      if (i < 3 && n < 4) saved.set(f.id,{...f,complete:true,bytes:f.size});
+      if (i >= 3 && i < 16 && n < 6) imported.add(f.id);
+      if (i < 3 && n < 2 || i >= 9 && i < 12) progress.set(f.id,duration(f));
+      if (i < 3 && n === 2) progress.set(f.id,[472,871,123][i]);
+    }
+  }
+  const episodes = (): Episode[] => catalog.filter(f => imported.has(f.id) || saved.get(f.id)?.complete).map(f => {
+    const info = details.get(f.series)!;
+    return {...info, id:f.id, title:"Episode " + f.number, duration:duration(f), position:progress.get(f.id) ?? 0,
+      category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
+      updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
+  });
+  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning });
+  let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
+  const transfer = (message = "") => send({ type:"transfer", message, catalog, categories, series,
+    saved:[...saved.values()], free:64*1024**3 - [...saved.values()].reduce((s,f) => s+f.bytes,0),
+    active:queue[0], number: total - queue.length + 1, total, bytes:saved.get(queue[0])?.bytes ?? 0 });
+  const updatePlayer = () => {
+    if (!player) return;
+    player.ended = player.position >= player.duration;
+    if (player.ended) player.paused = true;
+    progress.set(player.id, player.position);
+    send({...player});
+  };
+  setInterval(() => {
+    if (player && !player.paused) { player.position += .5; updatePlayer(); }
+    const f = files.get(queue[0]);
+    if (!f || screen === "downloading" && frozen) return;
+    const bytes = Math.min(f.size,(saved.get(f.id)?.bytes ?? 0) + 32*1024**2);
+    saved.set(f.id,{...f,bytes,complete:bytes === f.size});
+    if (bytes === f.size) { queue.shift(); library(); }
+    transfer(queue.length ? "" : "Saved to Library");
+  },500);
+  let frozen = screen === "downloading";
+  function handle(m: NativeAction) {
+    switch (m.action) {
+      case "ready":
+        if (frozen) { queue = ["0-4","0-5"]; total = 2; }
+        library(); transfer(); void navigate(); break;
+      case "pc": transfer(); break;
+      case "download": frozen = false; queue = m.ids; total = queue.length; transfer(); break;
+      case "stopDownloads": queue = []; frozen = false; transfer("Paused. Select unfinished episodes to resume."); break;
+      case "removeDownload": saved.delete(m.id); transfer("Removed from this device"); library(); break;
+      case "assignCategory":
+        if (m.category && !categories.includes(m.category)) categories.push(m.category);
+        if (m.category) overrides.set(m.series,m.category); else overrides.delete(m.series);
+        library(); break;
+      case "scan": library(true); setTimeout(() => library(),900); break;
+      case "addFolder":
+        if (!folders.length) folders.push({id:"demo",name:"Series"});
+        catalog.slice(0,12).forEach(f => imported.add(f.id)); library(); break;
+      case "forget": folders.splice(0); imported.clear(); library(); break;
+      case "update": demo("Updates are disabled"); break;
+      case "exit": demo("Already at Library"); break;
+      case "play": {
+        const f = files.get(m.id)!;
+        const frame = frames[1]?.poster ?? details.get(f.series)?.poster;
+        if (frame) document.documentElement.style.background = 'black url("/poster/' + frame + '") center / contain no-repeat';
+        player = {type:"player",id:m.id,position:progress.get(m.id) ?? 0,duration:duration(f),paused:true,ended:false,fill:false,
+          stats:{codec:"HEVC",decoder:"Preview",resolution:"1920 × 1080",dropped:"0",sync:0},
+          tracks:[{id:1,type:"audio",title:"Japanese",selected:true},{id:2,type:"audio",title:"English",selected:false},
+            {id:3,type:"sub",title:"English · ASS",selected:true}]};
+        updatePlayer(); break;
+      }
+      case "close": player = undefined; document.documentElement.style.background = ""; send({type:"closed"}); library(); break;
+      case "toggle": if (player) { player.paused = !player.paused; updatePlayer(); } break;
+      case "seek": case "preview": if (player) { player.position = m.seconds; updatePlayer(); } break;
+      case "track": if (player) { player.tracks.forEach(t => { if (t.type === m.type) t.selected = t.id === m.id; }); updatePlayer(); } break;
+      case "fit": if (player) { player.fill = !player.fill; document.documentElement.style.backgroundSize = player.fill ? "cover" : "contain"; updatePlayer(); } break;
+      case "volume": break;
+    }
+  }
+  // Exercise the real controls, including the app's normal Back stack.
+  async function navigate() {
+    async function click(selector: string) {
+      for (let i=0; i<60; i++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const el = document.querySelector<HTMLButtonElement>(selector);
+        if (el) { el.click(); return; }
+      }
+      console.warn("Missing preview control", selector);
+    }
+    if (["pc","episodes","device","downloading"].includes(screen)) {
+      await click(".pc-open");
+      if (screen === "device") await click(".pc-tabs button:last-child");
+      if (screen === "episodes") await click(".pc .series-card");
+    }
+    if (["series","category"].includes(screen)) {
+      await click(".series-card");
+      if (screen === "category") await click(".category-edit");
+    }
+    if (screen === "folders") await click('[aria-label="Folders"]');
+    if (screen === "player") await click(".continue-card");
+    if (screen === "wide") {
+      const wait = () => {
+        const buttons = [...document.querySelectorAll<HTMLButtonElement>(".categories button")];
+        const movies = buttons.find(b => b.textContent === "Movies");
+        if (movies) movies.click(); else requestAnimationFrame(wait);
+      };
+      requestAnimationFrame(wait);
+    }
+  }
+  window.Native = {post: value => handle(JSON.parse(value))};
+  window.addEventListener("keydown", e => { if (e.key === "Escape") send({type:"back"}); });
+  await import("../ui/main");
+}
+void start();

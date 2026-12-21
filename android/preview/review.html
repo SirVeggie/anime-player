@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Android UI review</title>
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; height:100dvh; display:flex; flex-direction:column; color:#e4ecfc; background:#141924; font:14px system-ui; color-scheme:dark }
+    header, footer { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:12px 18px; background:#0b0f17 }
+    strong { margin-right:auto; letter-spacing:.2px }
+    button,select,a { font:inherit; border:1px solid #2b364a; border-radius:8px; padding:8px 12px; background:#182132; color:inherit; cursor:pointer; text-decoration:none }
+    a { color:#9ccaff }
+    :is(button,a,select):hover { background:#293856 }
+    main { flex:1; min-height:0; position:relative; overflow:hidden; background:radial-gradient(#30384a 1px, transparent 1px) center / 18px 18px }
+    iframe { position:absolute; border:0; background:#0a0c12; box-shadow:0 12px 64px #0006; transform-origin:top left }
+    footer { justify-content:space-between; color:#a0aec4; font-size:12px }
+    @media(max-width:680px){ header,footer {padding:8px;gap:6px} strong{display:none} button,select,a{padding:7px;font-size:12px} }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Android UI review</strong>
+    <select id="screen" aria-label="Screen">
+      <option value="home">Library</option><option value="wide">Wide thumbnails</option>
+      <option value="series">Series</option><option value="category">Category picker</option>
+      <option value="pc">From PC</option><option value="episodes">Download episodes</option>
+      <option value="downloading">Download in progress</option><option value="device">On device</option>
+      <option value="player">Player</option><option value="folders">Folders</option><option value="empty">Empty library</option>
+    </select>
+    <select id="art" aria-label="Wide thumbnail style" hidden>
+      <option value="current">Current fit</option>
+      <option value="landscape">Landscape cards</option>
+      <option value="backdrop">Blurred backdrop</option>
+    </select>
+    <select id="device" aria-label="Viewport">
+      <option value="tablet">Tablet</option><option value="phone">Phone</option><option value="small">Small phone</option>
+    </select>
+    <button id="rotate">Rotate</button><button id="reset">Reset</button>
+    <a target="_blank" rel="noopener" id="direct">App only ↗</a>
+  </header>
+  <main><iframe title="Android app"></iframe></main>
+  <footer><span>Mock data · Esc goes back inside the app · Reset clears changes</span><output></output></footer>
+  <script type="module" src="./review.ts"></script>
+</body>
+</html>
