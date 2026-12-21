@@ -9,13 +9,20 @@
     body { margin:0; height:100dvh; display:flex; flex-direction:column; color:#e4ecfc; background:#141924; font:14px system-ui; color-scheme:dark }
     header, footer { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:12px 18px; background:#0b0f17 }
     strong { margin-right:auto; letter-spacing:.2px }
-    button,select,a { font:inherit; border:1px solid #2b364a; border-radius:8px; padding:8px 12px; background:#182132; color:inherit; cursor:pointer; text-decoration:none }
+    button,a { font:inherit; border:1px solid #2b364a; border-radius:8px; padding:8px 12px; background:#182132; color:inherit; cursor:pointer; text-decoration:none }
     a { color:#9ccaff }
-    :is(button,a,select):hover { background:#293856 }
+    :is(button,a):hover { background:#293856 }
+    .picker { position:relative }
+    .picker > button { display:flex; align-items:center; gap:14px; justify-content:space-between; width:100% }
+    .picker > button::after { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg) }
+    .choices { position:fixed; z-index:2; padding:4px; background:#101827; border:1px solid #354560; border-radius:10px; box-shadow:0 10px 24px #0007; overflow:auto }
+    .choices button { display:block; width:100%; text-align:left; border:none; background:none; border-radius:6px; white-space:nowrap; padding:9px 14px }
+    .choices button[aria-checked=true] { color:#9ccaff; background:#1b324d }
+    .choices button:hover,.choices button:focus-visible { background:#293856 }
     main { flex:1; min-height:0; position:relative; overflow:hidden; background:radial-gradient(#30384a 1px, transparent 1px) center / 18px 18px }
     iframe { position:absolute; border:0; background:#0a0c12; box-shadow:0 12px 64px #0006; transform-origin:top left }
     footer { justify-content:space-between; color:#a0aec4; font-size:12px }
-    @media(max-width:680px){ header,footer {padding:8px;gap:6px} strong{display:none} button,select,a{padding:7px;font-size:12px} }
+    @media(max-width:680px){ header,footer {padding:8px;gap:6px} strong{display:none} button,a{padding:7px;font-size:12px} }
   </style>
 </head>
 <body>
