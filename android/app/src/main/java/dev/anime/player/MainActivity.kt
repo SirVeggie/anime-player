@@ -142,11 +142,26 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (!worker.isShutdown) worker.execute { guarded(action) }
     }
 
+    private var scanError: String? = null
+
     private fun rescan(action: () -> Unit) {
+        scanError = null
         emit(library.snapshot(artwork).put("scanning", true))
-        try { action() } finally { snapshot() }
+        try {
+            action()
+        } catch (e: LinkageError) {
+            // A failed Kotlin static initializer bypasses Exception and would
+            // otherwise disappear in the executor's unobserved Future.
+            Log.e("AnimePlayer", "Cannot initialize scanner", e)
+            scanError = "Scanner failed to start (${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName})."
+        } catch (e: Exception) {
+            Log.e("AnimePlayer", "Scan failed", e)
+            val cause = (e as? Library.ScanException)?.failures?.firstOrNull()?.second ?: e
+            scanError = "Scan incomplete (${cause.javaClass.simpleName}). Check folder access and rescan."
+        }
+        snapshot()
     }
-    private fun snapshot() = emit(library.snapshot(artwork).put("scanning", false))
+    private fun snapshot() = emit(library.snapshot(artwork).put("scanning", false).put("scanError", scanError))
 
     private fun immersive(enabled: Boolean) {
         if (isDestroyed) return
@@ -167,7 +182,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             "addFolder" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 1)
             "scan" -> enqueue { rescan { library.scan() } }
-            "forget" -> enqueue { library.forget(message.getString("id")); snapshot() }
+            "forget" -> enqueue { library.forget(message.getString("id")); scanError = null; snapshot() }
             "play" -> {
                 immersive(true)
                 val granted = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED

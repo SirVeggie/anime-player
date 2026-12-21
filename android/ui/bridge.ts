@@ -25,6 +25,7 @@ export interface LibraryEvent {
   folders: Folder[];
   episodes: Episode[];
   scanning: boolean;
+  scanError?: string;
 }
 
 export interface PlayerEvent {

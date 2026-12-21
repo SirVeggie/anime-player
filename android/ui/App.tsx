@@ -9,6 +9,7 @@ interface Library {
   folders: Folder[];
   episodes: Episode[];
   scanning: boolean;
+  scanError?: string;
 }
 
 export function App() {
@@ -32,7 +33,7 @@ export function App() {
   const handle = useCallback((event: NativeEvent) => {
     switch (event.type) {
       case "library":
-        setLibrary({ loaded: true, folders: event.folders, episodes: event.episodes, scanning: event.scanning });
+        setLibrary({ loaded: true, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError });
         break;
       case "player":
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
@@ -206,8 +207,8 @@ function LibraryView(props: {
         ) : (
           <>
             <div className="empty-art"><IconFolder /></div>
-            <h2>No videos found</h2>
-            <p>The added folders don't contain any playable videos yet.</p>
+            <h2>{library.scanError ? "Scan failed" : "No videos found"}</h2>
+            <p>{library.scanError ?? "No supported video files were found in the selected folders."}</p>
             <div className="row-actions">
               <button className="btn" onClick={() => post({ action: "scan" })}><IconRefresh /> Rescan</button>
               <button className="btn primary" onClick={props.onFolders}><IconFolder /> Folders</button>
@@ -219,6 +220,7 @@ function LibraryView(props: {
   } else {
     body = (
       <>
+        {library.scanError && <p role="alert">{library.scanError}</p>}
         {continueList.length > 0 && (
           <section className="section">
             <h2 className="section-title">Continue watching</h2>

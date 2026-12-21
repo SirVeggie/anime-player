@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EpisodeNameTest {
+    @Test fun mixedReleaseTags() {
+        val file = "[SubsPlease] Sousou no Frieren - 01 {1080p} 【AAC】 [F02B9CEE].MKV"
+        assertTrue(EpisodeName.isVideo(file))
+        val parsed = EpisodeName.parse(file)
+        assertEquals("Sousou no Frieren", parsed.series)
+        assertEquals("Episode 01", parsed.title)
+    }
+
     @Test fun fansubDash() {
         val p = EpisodeName.parse("[SubsPlease] Frieren - 05 (1080p) [ABCD1234].mkv")
         assertEquals("Frieren", p.series)

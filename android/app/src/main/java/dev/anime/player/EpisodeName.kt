@@ -26,7 +26,8 @@ data class EpisodeName(
             return s == v || (s.startsWith(v) && s[v.length] in ".-_ [(")
         }
 
-        private val brackets = Regex("""\[[^\]]*]|\{[^}]*}|【[^】]*】""")
+        // Android's ICU rejects a literal closing brace that the desktop JVM accepts.
+        private val brackets = Regex("""\[[^\]]*\]|\{[^}]*\}|【[^】]*】""")
         private val parens = Regex("""\(([^)]*)\)""")
         private val year = Regex("""^(19|20)\d\d$""")
         private val junk = Regex(
