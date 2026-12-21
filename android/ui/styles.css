@@ -692,7 +692,16 @@ html.playing { color-scheme: normal; }
 .pc-badge svg { width: 15px; height: 15px; color: var(--focus-color); }
 .pc .series-card small { margin: 0; }
 .poster:has(img.ready) span { visibility: hidden; }
-.poster img.wide { object-fit: contain; }
+/* Cap landscape cropping at a centered square inside the 2:3 poster. */
+.poster img.wide { height: auto; aspect-ratio: 1; margin: auto; }
+.poster:has(img.wide) { background: #101218; }
+.poster:has(img.wide)::before {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  background: var(--frame) center / cover no-repeat;
+  filter: blur(14px) brightness(.74);
+}
 .pc .poster.small { flex: none; }
 @media (min-width: 720px) {
   .series-grid { grid-template-columns: repeat(auto-fill, minmax(192px, 1fr)); }

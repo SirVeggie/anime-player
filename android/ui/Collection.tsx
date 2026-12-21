@@ -13,15 +13,19 @@ export function Poster({ name, poster, art, small, pc }: {
   const local = art && "./cover/" + art;
   const src = poster ? (pc ? "./pc-poster/" : "./poster/") + poster : local;
   return (
-    <div className={`poster${small ? " small" : ""}`} style={{ "--hue": seriesHue(name) } as React.CSSProperties}>
+    <div key={src} className={`poster${small ? " small" : ""}`} style={{ "--hue": seriesHue(name) } as React.CSSProperties}>
       <span>{initials(name)}</span>
-      {src && <img key={src} loading="lazy" decoding="async" alt="" src={src}
+      {src && <img loading="lazy" decoding="async" alt="" src={src}
         onError={e => {
           if (local && e.currentTarget.getAttribute("src") !== local) e.currentTarget.src = local;
         }}
         onLoad={e => {
-          e.currentTarget.classList.toggle("wide", e.currentTarget.naturalWidth > e.currentTarget.naturalHeight);
-          e.currentTarget.classList.add("ready");
+          const img = e.currentTarget;
+          if (img.naturalWidth >= img.naturalHeight) {
+            img.parentElement?.style.setProperty("--frame", `url("${img.currentSrc}")`);
+            img.classList.add("wide");
+          }
+          img.classList.add("ready");
         }} />}
     </div>
   );

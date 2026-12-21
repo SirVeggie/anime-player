@@ -5,10 +5,5 @@
   aspect-ratio: 16 / 9;
   background: #07090d;
 }
-[data-art="backdrop"] .series-grid .poster:has(img.wide)::before {
-  content: "";
-  position: absolute;
-  inset: -10%;
-  background: var(--frame) center / cover;
-  filter: blur(18px) brightness(.6);
-}
+[data-art="landscape"] .series-grid .poster:has(img.wide)::before { content: none; }
+[data-art] .series-grid .poster img.wide { height: 100%; object-fit: contain; }
