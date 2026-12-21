@@ -38,6 +38,12 @@ class Playback(
     private var tracks = JSONArray()
     private var trackCount = -1
     private var changed = false
+    private var previewing = false
+    private var resumeAfterSeek = false
+    private val preferences = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+    private var fill = preferences.getBoolean("fill", false)
+
+    private fun applyFit() = command("set", "panscan", if (fill) "1" else "0")
 
     private fun descriptor(uri: Uri): String {
         val file = context.contentResolver.openFileDescriptor(uri, "r")
@@ -68,6 +74,7 @@ class Playback(
     }
 
     fun pause() {
+        resumeAfterSeek = false
         paused = true
         if (loaded) {
             command("set", "pause", "yes")
@@ -83,9 +90,26 @@ class Playback(
                 if (read("eof-reached") == "yes") command("seek", "0", "absolute")
                 command("set", "pause", if (paused) "no" else "yes")
             }
+            "fit" -> {
+                fill = !fill
+                applyFit()
+                preferences.edit().putBoolean("fill", fill).apply()
+            }
+            "preview" -> {
+                if (!previewing) {
+                    previewing = true
+                    resumeAfterSeek = !paused
+                    command("set", "pause", "yes")
+                }
+                val target = message.getDouble("seconds").coerceIn(0.0, duration)
+                command("seek", target.toString(), "absolute+keyframes")
+                return
+            }
             "seek" -> {
                 val target = message.getDouble("seconds").coerceIn(0.0, duration)
                 command("seek", target.toString(), "absolute+exact")
+                if (previewing && resumeAfterSeek) command("set", "pause", "no")
+                previewing = false
             }
             "track" -> {
                 val key = if (message.getString("type") == "sub") "sid" else "aid"
@@ -102,6 +126,7 @@ class Playback(
             -1 -> error("Media failed to load")
             1 -> {
                 loaded = true
+                applyFit()
                 for ((i, uri) in library.subtitles(id).withIndex()) {
                     runCatching {
                         command("sub-add", descriptor(uri), "auto", "External ${i + 1}")
@@ -111,12 +136,13 @@ class Playback(
                 Log.i("AnimePlayer", "Video output ${read("current-vo")}, decoder ${read("hwdec-current")}")
             }
         }
-        if (!loaded) return
+        if (!loaded || previewing) return
         val now = SystemClock.elapsedRealtime()
         val wasPaused = paused
         paused = read("pause") == "yes"
         duration = seconds("duration") ?: duration
-        val current = if (read("eof-reached") == "yes" && duration > 0) duration else seconds("time-pos")
+        val ended = read("eof-reached") == "yes" && duration > 0 && read("seeking") != "yes"
+        val current = if (ended) duration else seconds("time-pos")
         if (current != null && current != position) {
             position = current
             changed = true
@@ -148,6 +174,7 @@ class Playback(
                 .put("sync", read("avsync")?.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toInt() })
         }
         emit(JSONObject().put("stats", stats).put("type", "player").put("id", id).put("paused", paused)
+            .put("ended", ended).put("fill", fill)
             .put("position", position).put("duration", duration).put("tracks", tracks))
     }
 

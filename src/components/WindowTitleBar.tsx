@@ -1,7 +1,7 @@
 import { beginWindowDrag, linux, windowLayout } from "../desktop";
 import { useCallback, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import appIconUrl from "../../src-tauri/icons/icon.png?url";
+import appIconUrl from "../assets/koi.svg?url";
 
 const appWindow = getCurrentWindow();
 

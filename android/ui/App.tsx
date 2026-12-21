@@ -88,7 +88,7 @@ export function App() {
         key={session.id}
         session={session}
         episode={ep}
-        next={next}
+        onPrevious={idx > 0 ? () => play(list[idx - 1]) : undefined}
         onClose={closePlayer}
         onNext={next ? () => play(next) : undefined}
         backRef={playerBack}
@@ -266,6 +266,7 @@ function LibraryView(props: {
   return (
     <div className="view">
       <header className="topbar">
+        <span className="library-koi" aria-hidden="true" />
         <h1>Library</h1>
         {library.scanning && library.loaded && <span className="scan-pill"><span className="dot" /> Scanning</span>}
         <div className="topbar-actions">

@@ -1,0 +1,24 @@
+<!-- Same drawing as src/assets/koi.svg, centered inside the adaptive icon mask. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="165" android:viewportHeight="165">
+    <group android:translateX="32.5" android:translateY="32.5">
+        <path android:fillColor="#8ab7ff" android:pathData="M25 35Q8 38 7 55Q13 49 23 50ZM32 35Q47 38 42 55Q36 53 31 48Z"/>
+        <group>
+            <clip-path android:pathData="M60 60 C46 68 39 73 38 62 C37 55 37 46 38 40 C39 32 45 34 55 39 C65 44 71 50 77 46 C89 38 76 13 52 12 C30 11 13 30 13 51 C13 77 37 96 63 72 C70 65.5 80 66.5 89 69 C85 63 79 60.5 73 59.7 C81.5 58.55 86.5 53.7 88 46.2 Q74.4 51.771 60 60Z"/>
+            <path android:fillColor="#f6f6f6" android:pathData="M0,0H100V100H0Z"/>
+            <path android:fillColor="#58a6ff" android:pathData="M44 8C60 21 41 25 57 32C68 37 63 18 83 26L73 6ZM10 35C19 23 29 43 48 37L43 62C26 47 17 51 9 62ZM19 84C34 77 28 69 44 60L49 65Q54 78 44 90L19 90Z"/>
+            <path android:pathData="M53 62Q64 65 63 77L96 78L96 33L77 49Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:startX="58" android:startY="66" android:endX="89" android:endY="56"
+                        android:startColor="#58a6ff" android:endColor="#ba82ff"/>
+                </aapt:attr>
+            </path>
+        </group>
+        <path android:fillColor="#0a0c12" android:pathData="M68.4,37a3.6,3.6 0,1 0,7.2,0a3.6,3.6 0,1 0,-7.2,0"/>
+        <path android:fillColor="#fff" android:pathData="M71.9,36a1.1,1.1 0,1 0,2.2,0a1.1,1.1 0,1 0,-2.2,0"/>
+        <path android:fillColor="#58a6ff" android:pathData="M78,17a3,3 0,1 0,6,0a3,3 0,1 0,-6,0"/>
+        <path android:fillColor="#58a6ff" android:pathData="M71.4,11a1.6,1.6 0,1 0,3.2,0a1.6,1.6 0,1 0,-3.2,0"/>
+    </group>
+</vector>

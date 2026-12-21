@@ -13,6 +13,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34, 35])
 class MainActivityTest {
+    @Test fun launcherHasSeparateArtworkAndBackground() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val icon = app.getDrawable(app.applicationInfo.icon) as android.graphics.drawable.AdaptiveIconDrawable
+        assertNotNull(icon.foreground)
+        assertNotNull(icon.background)
+    }
+
     @Test fun shellStartsAndStopsWithoutFolders() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val content = controller.get().findViewById<FrameLayout>(android.R.id.content)

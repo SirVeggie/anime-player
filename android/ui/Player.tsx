@@ -18,7 +18,7 @@ const SKIP_SECONDS = 10;
 export function Player(props: {
   session: PlayerSession;
   episode: Episode | null;
-  next: Episode | null;
+  onPrevious?: () => void;
   onClose: () => void;
   onNext?: () => void;
   backRef: MutableRefObject<(() => boolean) | null>;
@@ -133,11 +133,79 @@ export function Player(props: {
   const tracks = st?.tracks ?? [];
   const audio = tracks.filter((t) => t.type === "audio");
   const subs = tracks.filter((t) => t.type === "sub");
-  const nearEnd = props.next && duration > 0 && duration - position < 120;
+  const advanced = useRef(false);
+  useEffect(() => {
+    if (st?.ended && !advanced.current && props.onNext && scrub === null && !pendingSeek && !session.error && !document.hidden) {
+      advanced.current = true;
+      props.onNext();
+    }
+  }, [st, props.onNext, scrub, pendingSeek, session.error]);
+
+  const lastPreview = useRef(-Infinity);
+  const original = useRef<number | null>(null);
+  const preview = (seconds: number | null) => {
+    setScrub(seconds);
+    if (seconds === null) {
+      if (original.current !== null) seekTo(original.current);
+      original.current = null;
+      return;
+    }
+    original.current ??= position;
+    const now = performance.now();
+    if (now - lastPreview.current >= 85) {
+      lastPreview.current = now;
+      post({ action: "preview", seconds });
+    }
+  };
+  const commit = (seconds: number) => {
+    original.current = null;
+    setScrub(null);
+    seekTo(seconds);
+  };
+  const gesture = useRef<{
+    id: number; x: number; y: number; from: number; target: number; axis?: "x" | "y";
+  } | null>(null);
+  useEffect(() => () => window.clearTimeout(tapTimer.current), []);
 
   return (
     <div className={`player${visible ? " controls-on" : ""}`}>
-      <div className="player-surface" onPointerUp={onSurfaceTap} />
+      <div className="player-surface"
+        onPointerDown={(e) => {
+          if (!e.isPrimary || !st || original.current !== null) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          gesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: position, target: position };
+        }}
+        onPointerMove={(e) => {
+          const g = gesture.current;
+          if (!g || g.id !== e.pointerId) return;
+          const dx = e.clientX - g.x, dy = g.y - e.clientY;
+          const begin = !g.axis;
+          if (begin) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+            g.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+            window.clearTimeout(tapTimer.current);
+            lastTap.current = null;
+          }
+          if (g.axis === "x" && duration > 0) {
+            g.target = Math.max(0, Math.min(duration, g.from + dx / e.currentTarget.clientWidth * 90));
+            preview(g.target);
+          } else if (g.axis === "y") {
+            post({ action: "volume", begin, delta: dy / e.currentTarget.clientHeight });
+          }
+        }}
+        onPointerUp={(e) => {
+          const g = gesture.current;
+          if (!g || g.id !== e.pointerId) return;
+          gesture.current = null;
+          if (g.axis === "x") commit(g.target);
+          else if (!g.axis) onSurfaceTap(e);
+        }}
+        onPointerCancel={(e) => {
+          if (gesture.current?.id !== e.pointerId) return;
+          if (gesture.current.axis === "x") preview(null);
+          gesture.current = null;
+        }}
+      />
 
       {flash && (
         <div key={flash.key} className={`skip-flash ${flash.side}`}>
@@ -157,6 +225,8 @@ export function Player(props: {
         </div>
         {st && (
           <div className="player-top-actions">
+            <button className="icon-btn on-video fit-mode" aria-label={st.fill ? "Fit video" : "Fill screen"}
+              onClick={() => post({ action: "fit" })}>{st.fill ? "Fit" : "Fill"}</button>
             <button className="icon-btn on-video" aria-label="Playback info" onClick={() => setMenu("info")}>
               <IconInfo />
             </button>
@@ -188,27 +258,31 @@ export function Player(props: {
         </div>
       )}
 
-      {st && !session.error && (
+      {scrub !== null && <div className="scrub-clock">{formatTime(scrub)}</div>}
+      {st && !session.error && scrub === null && (
         <div className="player-center transport" onPointerDown={poke}>
-          <button className="round-btn" aria-label="Back 10 seconds" onClick={() => { seekTo(position - SKIP_SECONDS); poke(); }}>
-            <IconReplay />
+          <button className="round-btn previous" aria-label="Previous episode" disabled={!props.onPrevious} onClick={props.onPrevious}>
+            <IconNext />
           </button>
           <button className="round-btn big" aria-label={paused ? "Play" : "Pause"} onClick={toggle}>
             {paused ? <IconPlay size={34} /> : <IconPause size={34} />}
           </button>
-          <button className="round-btn" aria-label="Forward 10 seconds" onClick={() => { seekTo(position + SKIP_SECONDS); poke(); }}>
-            <IconForward />
+          <button className="round-btn" aria-label="Next episode" disabled={!props.onNext} onClick={props.onNext}>
+            <IconNext />
           </button>
         </div>
       )}
 
       {st && !session.error && (
         <div className="player-bottom" onPointerDown={poke}>
-          {nearEnd && props.onNext && (
-            <button className="btn next-btn" onClick={props.onNext}>
-              <IconNext /> Next: <span className="ellipsis">{props.next!.title}</span>
-            </button>
-          )}
+          <div className="skip-row">
+            {[-85, -28, -5, 5, 28, 85].map((delta) => (
+              <button key={delta} aria-label={`${delta < 0 ? "Back" : "Forward"} ${Math.abs(delta)} seconds`}
+                onClick={() => seekTo(position + delta)}>
+                {delta < 0 ? "−" : "+"}{Math.abs(delta)}s
+              </button>
+            ))}
+          </div>
           <div className="time-row">
             <span>{formatTime(shown)}</span>
             <span className="muted">−{formatTime(Math.max(0, duration - shown))}</span>
@@ -216,11 +290,8 @@ export function Player(props: {
           <SeekBar
             position={shown}
             duration={duration}
-            onScrub={setScrub}
-            onCommit={(s) => {
-              setScrub(null);
-              seekTo(s);
-            }}
+            onScrub={preview}
+            onCommit={commit}
           />
         </div>
       )}
@@ -276,23 +347,24 @@ function SeekBar(props: { position: number; duration: number; onScrub: (s: numbe
       aria-valuemax={props.duration}
       aria-valuenow={Math.round(props.position)}
       onPointerDown={(e) => {
-        if (props.duration <= 0) return;
+        if (!e.isPrimary || props.duration <= 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         dragging.current = true;
         last.current = at(e.clientX);
         props.onScrub(last.current);
       }}
       onPointerMove={(e) => {
-        if (!dragging.current) return;
+        if (!e.isPrimary || !dragging.current) return;
         last.current = at(e.clientX);
         props.onScrub(last.current);
       }}
-      onPointerUp={() => {
-        if (!dragging.current) return;
+      onPointerUp={(e) => {
+        if (!e.isPrimary || !dragging.current) return;
         dragging.current = false;
         props.onCommit(last.current);
       }}
-      onPointerCancel={() => {
+      onPointerCancel={(e) => {
+        if (!e.isPrimary || !dragging.current) return;
         dragging.current = false;
         props.onScrub(null);
       }}

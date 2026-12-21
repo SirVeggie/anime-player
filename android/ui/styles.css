@@ -72,6 +72,7 @@ h1, h2, h3, p { margin: 0; }
   flex-shrink: 0;
 }
 .topbar:has(> .icon-btn:first-child) { padding-left: 6px; }
+.library-koi { width: 28px; height: 28px; background: url("../../src/assets/koi.svg") center / contain no-repeat; }
 .topbar h1 { font-size: 22px; font-weight: 600; letter-spacing: 0.2px; flex: 1; }
 .topbar-actions { display: flex; gap: 2px; margin-left: auto; }
 
@@ -421,7 +422,7 @@ h1, h2, h3, p { margin: 0; }
 /* Phones in landscape: short viewport, keep chrome tight. */
 @media (orientation: landscape) and (max-height: 500px) { .player { --pad: 12px; } }
 
-.player-surface { position: absolute; inset: 0; }
+.player-surface { position: absolute; inset: 0; touch-action: none; }
 
 .player-top, .player-bottom, .transport {
   transition: opacity 0.22s ease;
@@ -526,12 +527,41 @@ h1, h2, h3, p { margin: 0; }
   padding: 0 2px;
 }
 .time-row .muted { color: rgba(255, 255, 255, 0.7); }
-.next-btn {
-  align-self: flex-end;
-  max-width: min(360px, 70%);
-  margin-bottom: 10px;
-  background: rgba(18, 23, 34, 0.85);
-  backdrop-filter: blur(6px);
+.previous svg { transform: rotate(180deg); }
+.fit-mode { font-weight: 600; font-size: 14px; }
+.skip-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(2px, 0.6vw, 8px);
+  align-self: center;
+  width: min(100%, 460px);
+  margin-bottom: 6px;
+}
+.skip-row button, .scrub-clock {
+  font-variant-numeric: tabular-nums;
+  background: rgba(15, 20, 30, 0.72);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 24px;
+  font-size: 14px;
+  font-weight: 500;
+  height: 44px;
+  padding: 0;
+}
+.skip-row button:active { background: var(--progress-color); }
+.scrub-clock {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  padding: 0 18px;
+  font-size: 18px;
+  pointer-events: none;
+}
+@media (max-height: 360px) {
+  .transport { bottom: 42px; }
+  .skip-row { margin-bottom: 0; }
 }
 
 .seekbar {

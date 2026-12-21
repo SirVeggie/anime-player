@@ -168,6 +168,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (Build.VERSION.SDK_INT >= 30) {
             val bars = WindowInsets.Type.systemBars()
             if (enabled) window.insetsController?.hide(bars) else window.insetsController?.show(bars)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (enabled)
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION else View.SYSTEM_UI_FLAG_VISIBLE
         }
         artwork.suspended = enabled
         if (!enabled) {
@@ -177,6 +182,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private val updater by lazy { TestUpdater(this) }
+
+    private var initialVolume = 0
 
     private fun dispatch(message: JSONObject) {
         when (val action = message.getString("action")) {
@@ -205,7 +212,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     snapshot()
                 }
             }
-            "toggle", "seek", "track" -> {
+            "volume" -> {
+                val stream = AudioManager.STREAM_MUSIC
+                if (message.optBoolean("begin")) initialVolume = audio.getStreamVolume(stream)
+                val max = audio.getStreamMaxVolume(stream)
+                val level = (initialVolume + kotlin.math.round(message.getDouble("delta") * max).toInt()).coerceIn(0, max)
+                if (level != audio.getStreamVolume(stream)) {
+                    runCatching { audio.setStreamVolume(stream, level, AudioManager.FLAG_SHOW_UI) }
+                        .onFailure { Log.w("AnimePlayer", "Cannot change volume", it) }
+                }
+            }
+            "toggle", "seek", "preview", "fit", "track" -> {
                 if (action == "toggle") audio.requestAudioFocus(focus)
                 enqueue { playback?.control(message) }
             }

@@ -34,6 +34,8 @@ export interface PlayerEvent {
   position: number;
   duration: number;
   paused: boolean;
+  ended: boolean;
+  fill: boolean;
   tracks: Track[];
   stats?: { codec?: string; decoder: string; resolution: string; dropped?: string; decoderDropped?: string; sync?: number };
 }
@@ -54,7 +56,9 @@ export type NativeAction =
   | { action: "play"; id: string }
   | { action: "close" }
   | { action: "toggle" }
-  | { action: "seek"; seconds: number }
+  | { action: "fit" }
+  | { action: "volume"; begin: boolean; delta: number }
+  | { action: "seek" | "preview"; seconds: number }
   | { action: "track"; type: "audio" | "sub"; id: number }
   | { action: "forget"; id: string };
 
