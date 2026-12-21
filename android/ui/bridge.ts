@@ -40,7 +40,28 @@ export interface PlayerEvent {
   stats?: { codec?: string; decoder: string; resolution: string; dropped?: string; decoderDropped?: string; sync?: number };
 }
 
+export interface RemoteFile {
+  id: string;
+  name: string;
+  series: string;
+  number?: number | null;
+  size: number;
+}
+export interface Transfer {
+  type: "transfer";
+  free: number;
+  message: string;
+  catalog?: RemoteFile[];
+  saved?: (RemoteFile & { complete: boolean; bytes: number })[];
+  active?: string;
+  bytes?: number;
+  number?: number;
+  total?: number;
+  loading?: boolean;
+}
+
 export type NativeEvent =
+  | Transfer
   | LibraryEvent
   | PlayerEvent
   | { type: "closed" }
@@ -48,6 +69,9 @@ export type NativeEvent =
   | { type: "back" };
 
 export type NativeAction =
+  | { action: "pc" | "stopDownloads" }
+  | { action: "download"; ids: string[] }
+  | { action: "removeDownload"; id: string }
   | { action: "ready" }
   | { action: "update" }
   | { action: "exit" }

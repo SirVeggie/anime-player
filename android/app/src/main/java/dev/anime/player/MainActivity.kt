@@ -110,11 +110,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    private var downloading = false
+    private var watching = false
+
     private fun emit(data: JSONObject) {
         val json = data.toString()
         runOnUiThread {
             if (isDestroyed) return@runOnUiThread
-            if (data.optString("type") == "player") root.keepScreenOn = !data.getBoolean("paused")
+            when (data.optString("type")) {
+                "player" -> watching = !data.getBoolean("paused")
+                "transfer" -> downloading = data.has("active")
+            }
+            root.keepScreenOn = watching || downloading
             web.evaluateJavascript("window.receive?.($json)", null)
         }
     }
@@ -177,7 +184,23 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         artwork.suspended = enabled
         if (!enabled) {
             audio.abandonAudioFocusRequest(focus)
-            root.keepScreenOn = false
+            watching = false
+            root.keepScreenOn = downloading
+        }
+    }
+
+    private val transfers = lazy {
+        Downloads(applicationContext, ::emit, restoreIndex = { items ->
+            enqueue {
+                library.restoreDownloads(items)
+                snapshot()
+            }
+        }) { item, file ->
+            enqueue {
+                if (file != null) library.indexDownload(item, file)
+                else library.unindexDownload(item.getString("id"))
+                snapshot()
+            }
         }
     }
 
@@ -187,7 +210,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun dispatch(message: JSONObject) {
         when (val action = message.getString("action")) {
-            "ready" -> enqueue { snapshot() }
+            "ready" -> {
+                transfers.value.restore()
+            }
+            "pc", "download", "stopDownloads", "removeDownload" -> transfers.value.handle(message)
             "update" -> updater.check()
             "addFolder" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 1)
@@ -288,6 +314,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        if (transfers.isInitialized()) transfers.value.close()
         unregisterReceiver(noisy)
         audio.abandonAudioFocusRequest(focus)
         enqueue {

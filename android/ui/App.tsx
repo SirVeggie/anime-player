@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connect, post, type Episode, type Folder, type NativeEvent } from "./bridge";
 import { formatRemaining, groupSeries, initials, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
 import { IconBack, IconCheck, IconFolder, IconPlay, IconPlus, IconRefresh, IconTrash } from "./Icons";
+import { PcLibrary } from "./PcLibrary";
+import type { Transfer } from "./bridge";
 import { Player, type PlayerSession } from "./Player";
 
 interface Library {
@@ -20,9 +22,16 @@ export function App() {
   const [session, setSession] = useState<PlayerSession | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [pc, setPc] = useState(false);
+  const [remoteSeries, setRemoteSeries] = useState<string | null>(null);
+  const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "", free: 0 });
+  const refreshPc = () => {
+    setTransfer(t => ({ ...t, loading: true, message: "" }));
+    post({ action: "pc" });
+  };
   // Back handling reads the latest UI state without re-installing the bridge.
-  const state = useRef({ seriesName, foldersOpen, confirmForget, session });
-  state.current = { seriesName, foldersOpen, confirmForget, session };
+  const state = useRef({ seriesName, foldersOpen, confirmForget, session, pc, remoteSeries });
+  state.current = { seriesName, foldersOpen, confirmForget, session, pc, remoteSeries };
   const playerBack = useRef<(() => boolean) | null>(null);
 
   const closePlayer = useCallback(() => {
@@ -32,6 +41,9 @@ export function App() {
 
   const handle = useCallback((event: NativeEvent) => {
     switch (event.type) {
+      case "transfer":
+        setTransfer(t => ({ ...event, catalog: event.catalog ?? t.catalog, saved: event.saved ?? t.saved }));
+        break;
       case "library":
         setLibrary({ loaded: true, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError });
         break;
@@ -51,6 +63,8 @@ export function App() {
           if (!playerBack.current?.()) closePlayer();
         } else if (s.confirmForget) setConfirmForget(null);
         else if (s.foldersOpen) setFoldersOpen(false);
+        else if (s.remoteSeries) setRemoteSeries(null);
+        else if (s.pc) setPc(false);
         else if (s.seriesName) setSeriesName(null);
         else post({ action: "exit" });
         break;
@@ -98,7 +112,14 @@ export function App() {
 
   return (
     <div className="app">
-      {current ? (
+      {pc ? (
+        <PcLibrary transfer={transfer} series={remoteSeries} select={setRemoteSeries}
+          refresh={refreshPc} close={() => setPc(false)}
+          download={ids => {
+            setTransfer(t => ({ ...t, active: ids[0], number: 1, total: ids.length, bytes: 0, message: "" }));
+            post({ action: "download", ids });
+          }} />
+      ) : current ? (
         <SeriesView series={current} onBack={() => setSeriesName(null)} onPlay={play} />
       ) : (
         <LibraryView
@@ -106,6 +127,11 @@ export function App() {
           series={series}
           onOpenSeries={setSeriesName}
           onPlay={play}
+          downloading={!!transfer.active}
+          onPc={() => {
+            setPc(true);
+            if (!transfer.active && !transfer.loading) refreshPc();
+          }}
           onFolders={() => setFoldersOpen(true)}
         />
       )}
@@ -174,6 +200,8 @@ function LibraryView(props: {
   series: Series[];
   onOpenSeries: (name: string) => void;
   onPlay: (ep: Episode) => void;
+  onPc: () => void;
+  downloading: boolean;
   onFolders: () => void;
 }) {
   const { library, series } = props;
@@ -185,7 +213,7 @@ function LibraryView(props: {
   let body;
   if (!library.loaded) {
     body = <div className="center-state"><div className="spinner" /></div>;
-  } else if (library.folders.length === 0) {
+  } else if (library.folders.length === 0 && !library.episodes.length) {
     body = (
       <div className="center-state empty">
         <div className="empty-art"><IconFolder /></div>
@@ -270,6 +298,11 @@ function LibraryView(props: {
         <h1>Library</h1>
         {library.scanning && library.loaded && <span className="scan-pill"><span className="dot" /> Scanning</span>}
         <div className="topbar-actions">
+          <button className="btn pc-open" onClick={props.onPc} aria-label="PC downloads">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/>
+            </svg>{props.downloading ? "↓" : "PC"}
+          </button>
           {library.folders.length > 0 && (
             <button className="icon-btn" aria-label="Rescan" disabled={library.scanning} onClick={() => post({ action: "scan" })}>
               <IconRefresh />

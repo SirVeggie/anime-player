@@ -29,7 +29,7 @@ the ARM64 decoder.
 
 Gradle runs Vite and packages trusted UI assets. A WebView above a native
 SurfaceView exchanges JSON messages defined in [bridge.ts](ui/bridge.ts).
-Only the native layer handles content URIs. The debug build requests network and package installation access for manual
+Only the native layer handles content URIs. The debug build requests network and package installation access for PC downloads and manual
 updates. The release manifest requests neither. Neither needs general storage access. The player hands open descriptors to libmpv,
 retaining them through teardown. Video frames bypass JavaScript. Cover art
 uses a decoded still when available and falls back to initials.
@@ -68,8 +68,8 @@ debug keystore and TLS files. A different signer prevents an in-place upgrade.
 Run `node android/test-feed.mjs` from the repository root.
 After a restart, check that it is running.
 It binds only the configured Tailscale IPv4 address. Peers allowed to reach
-that port can download the debug build. Keep access private. The only paths
-served are /latest.json and /latest.apk. No browser or public site is needed.
+that port can download the debug build. Keep access private. The update paths
+are /latest.json and /latest.apk. No browser or public site is needed.
 
 Local configuration lives in the ignored .android.local/updates directory.
 The url file holds an HTTPS origin with the Tailscale IP and port, without a
@@ -81,3 +81,32 @@ trust anchor requires a manual upgrade or a transition build via the old feed.
 On the tablet enable Tailscale, open Folders and tap Check for updates.
 Allow installs from Anime Player when prompted and repeat the check. Android
 asks for confirmation before installing. Playback never requires a connection.
+
+## Private PC downloads
+
+The same Linux process (Node 24) reads anime-player.db in read-only mode.
+Set ANIME_PLAYER_DATA_DIR if the desktop app overrides its XDG data folder.
+The desktop app may be closed. Keep the PC, disks and Tailscale online.
+Put the permitted Tailscale IPv4 addresses in the ignored
+`.android.local/updates/peers` file, one per line. Restart the feed after
+changes. Missing or empty denies all library requests. This trusts the
+entire allowed device. Remove retired addresses and keep the Tailscale
+policy restrictive. Bind directly without a reverse proxy.
+
+The PC button opens the searchable catalog. Select one or more episodes
+in a series. Keep the app open during the transfer. Pause or retry by
+selecting the same episodes again. The app verifies each 8 MiB chunk
+with SHA-256 over the pinned TLS connection before writing it. A changed
+file gets a different identifier, so its partial copy must be removed
+manually. Pending queue selections do not survive app restarts.
+
+Completed files appear in Library and are playable offline. On device
+lists only PC downloads, including incomplete copies. Removing one keeps
+progress and never deletes the PC original or an imported SAF file.
+Uninstalling or clearing app data removes private downloads. Embedded
+tracks travel with the video. External subtitle files are not copied.
+The server reads only indexed, present video files under registered roots.
+It does not offer library edits, uploads or watch-progress sync.
+
+Run `node --test android/pc-library.test.mjs` to check the HTTP routes
+against a temporary SQLite database and media fixtures.

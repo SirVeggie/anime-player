@@ -1,0 +1,99 @@
+import { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
+import { open, realpath, stat } from 'node:fs/promises'
+import { basename, isAbsolute, relative, sep } from 'node:path'
+
+const digest = data => createHash('sha256').update(data).digest('hex')
+const video = /\.(mkv|mp4|m4v|avi|webm|mov|wmv|flv|ts|m2ts|ogm|mpg|mpeg)$/i
+const query = `SELECT e.id,e.path,r.path root,a.title series,e.episode_number number
+  FROM episodes e JOIN anime a ON a.id=e.anime_id JOIN root_folders r ON r.id=e.root_folder_id
+  WHERE e.missing=0 AND e.pending_delete=0 AND a.pending_delete=0`
+
+function rows(database, id) {
+  const db = new DatabaseSync(database, {readOnly: true})
+  try {
+    return id ? db.prepare(query + ' AND e.id=?').all(id)
+      : db.prepare(query + ' ORDER BY a.title COLLATE NOCASE,e.episode_number,e.file_name').all()
+  } finally { db.close() }
+}
+
+function inside(root, file) {
+  const name = relative(root, file)
+  return name && !isAbsolute(name) && !name.startsWith('..' + sep) && name !== '..'
+}
+
+function entry(row, info) {
+  if (!info.isFile() || !info.size || !video.test(row.path) || !inside(row.root, row.path)) return null
+  const version = digest(JSON.stringify([row.path, info.dev, info.ino, info.size, info.mtimeMs]))
+  return {id: row.id + '-' + version, series: row.series, name: basename(row.path), number: row.number, size: info.size}
+}
+
+export async function catalog(database) {
+  const files = rows(database)
+  const result = []
+  const roots = new Map()
+  for (const {root} of files) {
+    if (!roots.has(root)) roots.set(root, await realpath(root).catch(() => null))
+  }
+  for (let i=0; i<files.length; i+=32) {
+    const group = await Promise.all(files.slice(i,i+32).map(async row => {
+      const root = roots.get(row.root)
+      if (!root) return null
+      try {
+        const path = await realpath(row.path)
+        if (inside(root, path) && video.test(path)) return entry(row, await stat(path))
+      } catch { /* Missing or unmounted since the last scan. */ }
+      return null
+    }))
+    result.push(...group.filter(Boolean))
+  }
+  return result
+}
+
+export async function chunk(database, id, offset) {
+  const [row] = rows(database, Number(id.split('-')[0]))
+  if (!row || !video.test(row.path)) return null
+  const root = await realpath(row.root)
+  const file = await open(row.path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW)
+  try {
+    // Check the opened file, including symlinks in parent directories.
+    const path = await realpath('/proc/self/fd/' + file.fd)
+    if (!inside(root, path) || !video.test(path)) return null
+    const info = await file.stat()
+    if (entry(row, info)?.id !== id || !Number.isSafeInteger(offset) || offset < 0 || offset >= info.size) return null
+    const buffer = Buffer.alloc(Math.min(8 * 1024 * 1024, info.size - offset))
+    let used = 0
+    while (used < buffer.length) {
+      const {bytesRead} = await file.read(buffer, used, buffer.length - used, offset + used)
+      if (!bytesRead) return null
+      used += bytesRead
+    }
+    if (entry(row, await file.stat())?.id !== id) return null
+    return {buffer, sha: digest(buffer)}
+  } finally { await file.close() }
+}
+
+export function libraryHandler(database, allowed) {
+  let pending
+  return async (req, res) => {
+    if (req.method !== 'GET' || !allowed.includes(req.socket.remoteAddress)) return res.writeHead(403).end()
+    res.setHeader('Cache-Control','no-store')
+    try {
+      if (req.url === '/pc/library') {
+        pending ??= catalog(database).finally(() => { pending = undefined })
+        const data = Buffer.from(JSON.stringify(await pending))
+        return res.writeHead(200, {'Content-Type':'application/json','Content-Length':data.length}).end(data)
+      }
+      const match = /^\/pc\/episode\/([1-9]\d{0,14}-[a-f0-9]{64})\/(\d{1,16})$/.exec(req.url)
+      if (!match) return res.writeHead(404).end()
+      const part = await chunk(database, match[1], Number(match[2]))
+      if (!part) return res.writeHead(409).end()
+      res.writeHead(200, {'Content-Type':'application/octet-stream','Content-Length':part.buffer.length,
+        'X-Chunk-SHA256':part.sha}).end(part.buffer)
+    } catch (error) {
+      console.error('Library request failed', error.code)
+      res.writeHead(503).end()
+    }
+  }
+}

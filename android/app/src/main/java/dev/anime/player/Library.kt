@@ -97,6 +97,36 @@ class Library(private val context: Context) {
         return JSONObject().put("type", "library").put("folders", folders).put("episodes", episodes)
     }
 
+    // Private downloads have no SAF folder. Rescans only touch user-selected trees.
+    fun restoreDownloads(items: List<Pair<JSONObject, java.io.File>>) {
+        db.beginTransaction()
+        try {
+            db.delete("episodes", "folder='pc'", null)
+            for ((item, file) in items) indexDownload(item, file)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun indexDownload(item: JSONObject, file: java.io.File) {
+        val number = item.optDouble("number")
+        val title = if (number.isFinite()) "Episode " + number.toString().removeSuffix(".0")
+            else EpisodeName.stem(item.getString("name"))
+        db.insertWithOnConflict("episodes", null, ContentValues().apply {
+            put("id", "pc-" + item.getString("id"))
+            put("folder", "pc")
+            put("path", item.getString("name"))
+            put("uri", Uri.fromFile(file).toString())
+            put("title", title)
+            put("series", item.getString("series"))
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun unindexDownload(id: String) {
+        db.delete("episodes", "folder='pc' AND id=?", arrayOf("pc-$id"))
+    }
+
     fun uri(id: String): Uri =
         db.rawQuery("SELECT uri FROM episodes WHERE id=?", arrayOf(id)).use { c ->
             if (c.moveToFirst()) Uri.parse(c.getString(0)) else throw IllegalArgumentException("Unknown episode $id")

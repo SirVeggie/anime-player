@@ -39,9 +39,8 @@ internal data class TestBuild(val code: Int, val version: String, val size: Int,
     }
 }
 
-internal class TestUpdater(private val activity: Activity) {
-    private var busy = false
-    private val tls by lazy {
+internal object PrivateServer {
+    val tls by lazy {
         val cert = CertificateFactory.getInstance("X.509").generateCertificate(
             Base64.decode(BuildConfig.UPDATE_CERT, Base64.DEFAULT).inputStream())
         val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
@@ -53,10 +52,14 @@ internal class TestUpdater(private val activity: Activity) {
         SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }.socketFactory
     }
 
+}
+
+internal class TestUpdater(private val activity: Activity) {
+    private var busy = false
     private fun fetch(path: String, limit: Int, output: java.io.OutputStream) {
         val connection = URL(BuildConfig.UPDATE_URL + path).openConnection() as HttpsURLConnection
         try {
-            connection.sslSocketFactory = tls
+            connection.sslSocketFactory = PrivateServer.tls
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.connectTimeout = 8000
