@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connect, post, type Episode, type Folder, type NativeEvent } from "./bridge";
-import { formatRemaining, groupSeries, initials, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
+import { formatRemaining, groupSeries, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
 import { IconBack, IconCheck, IconFolder, IconPlay, IconPlus, IconRefresh, IconTrash } from "./Icons";
+import { Poster, CategoryBar, sections } from "./Collection";
 import { PcLibrary } from "./PcLibrary";
 import type { Transfer } from "./bridge";
 import { Player, type PlayerSession } from "./Player";
 
 interface Library {
   loaded: boolean;
+  categories?: string[];
   folders: Folder[];
   episodes: Episode[];
   scanning: boolean;
@@ -22,6 +24,8 @@ export function App() {
   const [session, setSession] = useState<PlayerSession | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [category, setCategory] = useState("");
+  const [editing, setEditing] = useState(false);
   const [pc, setPc] = useState(false);
   const [remoteSeries, setRemoteSeries] = useState<string | null>(null);
   const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "", free: 0 });
@@ -30,8 +34,8 @@ export function App() {
     post({ action: "pc" });
   };
   // Back handling reads the latest UI state without re-installing the bridge.
-  const state = useRef({ seriesName, foldersOpen, confirmForget, session, pc, remoteSeries });
-  state.current = { seriesName, foldersOpen, confirmForget, session, pc, remoteSeries };
+  const state = useRef({ seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing });
+  state.current = { seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing };
   const playerBack = useRef<(() => boolean) | null>(null);
 
   const closePlayer = useCallback(() => {
@@ -42,10 +46,10 @@ export function App() {
   const handle = useCallback((event: NativeEvent) => {
     switch (event.type) {
       case "transfer":
-        setTransfer(t => ({ ...event, catalog: event.catalog ?? t.catalog, saved: event.saved ?? t.saved }));
+        setTransfer(t => ({ ...event, categories: event.categories ?? t.categories, series: event.series ?? t.series, catalog: event.catalog ?? t.catalog, saved: event.saved ?? t.saved }));
         break;
       case "library":
-        setLibrary({ loaded: true, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError });
+        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError });
         break;
       case "player":
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
@@ -61,7 +65,8 @@ export function App() {
         const s = state.current;
         if (s.session) {
           if (!playerBack.current?.()) closePlayer();
-        } else if (s.confirmForget) setConfirmForget(null);
+        } else if (s.editing) setEditing(false);
+        else if (s.confirmForget) setConfirmForget(null);
         else if (s.foldersOpen) setFoldersOpen(false);
         else if (s.remoteSeries) setRemoteSeries(null);
         else if (s.pc) setPc(false);
@@ -120,9 +125,10 @@ export function App() {
             post({ action: "download", ids });
           }} />
       ) : current ? (
-        <SeriesView series={current} onBack={() => setSeriesName(null)} onPlay={play} />
+        <SeriesView edit={() => setEditing(true)} series={current} onBack={() => setSeriesName(null)} onPlay={play} />
       ) : (
         <LibraryView
+          category={category} changeCategory={setCategory}
           library={library}
           series={series}
           onOpenSeries={setSeriesName}
@@ -135,6 +141,14 @@ export function App() {
           onFolders={() => setFoldersOpen(true)}
         />
       )}
+
+      {editing && current && <Sheet title="Category on this device" onClose={() => setEditing(false)}>
+        <CategoryPicker series={current} categories={library.categories ?? []} save={value => {
+          post({action: "assignCategory", series: current.name, category: value});
+          setCategory("");
+          setEditing(false);
+        }} />
+      </Sheet>}
 
       {foldersOpen && (
         <Sheet title="Folders" onClose={() => setFoldersOpen(false)}>
@@ -195,7 +209,25 @@ export function App() {
   );
 }
 
+function CategoryPicker({ series, categories, save }: { series: Series; categories: string[]; save: (v: string) => void }) {
+  const [name, setName] = useState("");
+  const current = series.next;
+  return <>
+    <form className="category-new" onSubmit={e => { e.preventDefault(); if (name.trim()) save(name.trim()); }}>
+      <input maxLength={60} placeholder="New category" value={name} onChange={e => setName(e.target.value)}/>
+      <button className="btn primary" disabled={!name.trim()}>Add</button>
+    </form>
+    {["", ...new Set([...categories, "Uncategorised"])].map(value =>
+      <button className="track-row" key={value} onClick={() => save(value)}>
+        <span className="track-check">{(current.customCategory ? value === current.category : !value) && <IconCheck />}</span>
+        {value || "Automatic · Follow PC"}
+      </button>)}
+  </>;
+}
+
 function LibraryView(props: {
+  category: string;
+  changeCategory: (v: string) => void;
   library: Library;
   series: Series[];
   onOpenSeries: (name: string) => void;
@@ -205,9 +237,11 @@ function LibraryView(props: {
   onFolders: () => void;
 }) {
   const { library, series } = props;
+  const groups = sections(series, library.categories ?? [], s => s.next.category);
+  const selected = groups.some(([name]) => name === props.category) ? props.category : "";
   const continueList = useMemo(
-    () => library.episodes.filter(isInProgress).sort((a, b) => b.updated - a.updated).slice(0, 12),
-    [library.episodes],
+    () => library.episodes.filter(ep => (!selected || ep.category === selected) && isInProgress(ep)).sort((a, b) => b.updated - a.updated).slice(0, 12),
+    [library.episodes, selected],
   );
 
   let body;
@@ -256,7 +290,7 @@ function LibraryView(props: {
             <div className="continue-row">
               {continueList.map((ep) => (
                 <button key={ep.id} className="continue-card" onClick={() => props.onPlay(ep)}>
-                  <Poster name={ep.series} art={ep.art} small />
+                  <Poster name={ep.series} art={ep.art} poster={ep.poster} small />
                   <div className="continue-info">
                     <span className="continue-series">{ep.series}</span>
                     <span className="continue-title">{ep.title}</span>
@@ -268,14 +302,15 @@ function LibraryView(props: {
             </div>
           </section>
         )}
-        <section className="section">
+        {groups.filter(([name]) => !selected || name === selected).map(([name, list]) => (
+        <section className="section" key={name}>
           <h2 className="section-title">
-            Series <span className="count">{series.length}</span>
+            {name} <span className="count">{list.length}</span>
           </h2>
           <div className="series-grid">
-            {series.map((s) => (
+            {list.map((s) => (
               <button key={s.name} className="series-card" onClick={() => props.onOpenSeries(s.name)}>
-                <Poster name={s.name} art={s.next.art} />
+                <Poster name={s.name} art={s.next.art} poster={s.next.poster} />
                 <div className="series-meta">
                   <span className="series-name">{s.name}</span>
                   <span className="muted small">
@@ -286,7 +321,7 @@ function LibraryView(props: {
               </button>
             ))}
           </div>
-        </section>
+        </section>))}
       </>
     );
   }
@@ -313,12 +348,13 @@ function LibraryView(props: {
           </button>
         </div>
       </header>
-      <main className="scroll">{body}</main>
+      <CategoryBar groups={groups} value={selected} change={props.changeCategory} />
+      <main key={selected} className="scroll">{body}</main>
     </div>
   );
 }
 
-function SeriesView({ series, onBack, onPlay }: { series: Series; onBack: () => void; onPlay: (ep: Episode) => void }) {
+function SeriesView({ series, onBack, onPlay, edit }: { edit: () => void; series: Series; onBack: () => void; onPlay: (ep: Episode) => void }) {
   const next = series.next;
   const resume = isInProgress(next);
   return (
@@ -329,8 +365,9 @@ function SeriesView({ series, onBack, onPlay }: { series: Series; onBack: () => 
       </header>
       <main className="scroll">
         <div className="series-hero" style={{ "--hue": seriesHue(series.name) } as React.CSSProperties}>
-          <Poster name={series.name} art={next.art} />
+          <Poster name={series.name} art={next.art} poster={next.poster} />
           <div className="hero-info">
+            <button className="category-edit" onClick={edit}>{next.category || "Uncategorised"} ▾</button>
             <h2>{series.name}</h2>
             <p className="muted">
               {series.episodes.length} episode{series.episodes.length === 1 ? "" : "s"} · {series.watched} watched
@@ -362,16 +399,6 @@ function SeriesView({ series, onBack, onPlay }: { series: Series; onBack: () => 
           })}
         </ol>
       </main>
-    </div>
-  );
-}
-
-function Poster({ name, art, small }: { name: string; art?: string; small?: boolean }) {
-  return (
-    <div className={`poster${small ? " small" : ""}`} style={{ "--hue": seriesHue(name) } as React.CSSProperties}>
-      <span>{initials(name)}</span>
-      {art && <img loading="lazy" decoding="async" alt="" src={`./cover/${art}`}
-        onLoad={(e) => e.currentTarget.classList.add("ready")} />}
     </div>
   );
 }

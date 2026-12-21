@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef, useLayoutEffect } from "react";
 import { post, type RemoteFile, type Transfer } from "./bridge";
-import { initials, seriesHue } from "./format";
+import { Poster, sections, CategoryBar } from "./Collection";
 import { IconBack, IconCheck, IconRefresh, IconTrash } from "./Icons";
 
 function size(bytes: number) {
@@ -15,6 +15,9 @@ export function PcLibrary({ transfer: t, series, select, close, refresh, downloa
   refresh: () => void;
   download: (ids: string[]) => void;
 }) {
+  const scroll = useRef<HTMLElement>(null);
+  const position = useRef(0);
+  const [category, setCategory] = useState("");
   const [query, setQuery] = useState("");
   const [local, setLocal] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -35,8 +38,26 @@ export function PcLibrary({ transfer: t, series, select, close, refresh, downloa
   const selected = available.filter(e => chosen.includes(e.id));
   const bytes = selected.reduce((sum, e) => sum + e.size - (saved.get(e.id)?.bytes ?? 0), 0);
   const room = bytes + 128 * 2 ** 20 <= t.free;
-  const visible = [...groups].filter(([name]) => name.toLowerCase().includes(query.trim().toLowerCase()));
-  const change = (name: string | null) => { setChosen([]); setRemove(null); select(name); };
+  const info = useMemo(() => new Map(t.series?.map(details => [details.series, details])), [t.series]);
+  const grouped = sections([...groups], t.categories ?? [], ([name]) => info.get(name)?.category);
+  const selectedCategory = grouped.some(([name]) => name === category) ? category : "";
+  const visible = grouped.filter(([name]) => !selectedCategory || selectedCategory === name)
+    .map(([categoryName, entries]) => ({categoryName, entries: entries.filter(([name]) =>
+      name.toLowerCase().includes(query.trim().toLowerCase()))})).filter(group => group.entries.length);
+  const scroller = () => {
+    const main = scroll.current;
+    return main && getComputedStyle(main).overflowY === "visible" ? main.parentElement : main;
+  };
+  useLayoutEffect(() => {
+    const container = scroller();
+    if (container) container.scrollTop = !series && !local ? position.current : 0;
+  }, [series, local]);
+  const change = (name: string | null) => {
+    if (name) position.current = scroller()?.scrollTop ?? 0;
+    setChosen([]);
+    setRemove(null);
+    select(name);
+  };
   return (
     <div className="view pc">
       <header className="topbar">
@@ -46,7 +67,7 @@ export function PcLibrary({ transfer: t, series, select, close, refresh, downloa
       </header>
       {!series && <div className="pc-tabs">
         <button aria-pressed={!local} onClick={() => { setLocal(false); setRemove(null); }}>From PC</button>
-        <button aria-pressed={local} onClick={() => setLocal(true)}>On device · {saved.size}</button>
+        <button aria-pressed={local} onClick={() => { position.current = scroller()?.scrollTop ?? 0; setLocal(true); }}>On device · {saved.size}</button>
       </div>}
       {active ? <div className="pc-status">
         <div>
@@ -57,16 +78,33 @@ export function PcLibrary({ transfer: t, series, select, close, refresh, downloa
         <button className="btn" onClick={() => post({action: "stopDownloads"})}>Pause</button>
       </div> : <div className="pc-caption" role="status">{t.loading ? "Connecting to PC…" : t.message || (local ? "App storage · Removed if you uninstall" : "Original files · Tailscale")} · {size(t.free)} free</div>}
       {!series && !local && !!groups.size && <input type="search" className="pc-search" placeholder={`Search ${groups.size} series`} value={query} onChange={e => setQuery(e.target.value)}/>}
-      <main className="scroll" key={series ?? String(local)}>
+      {!series && !local && <CategoryBar groups={grouped} value={selectedCategory} change={value => { setCategory(value); scroller()?.scrollTo(0, 0); }}/>}
+      <main ref={scroll} className="scroll" key={series ?? (local ? "device" : "pc-" + selectedCategory + query)}>
         {!series && !local ? (
-          <div className="pc-grid">
-            {visible.map(([name, files]) => <button key={name} className="pc-row" onClick={() => change(name)}>
-              <span className="pc-initials" style={{ "--hue": seriesHue(name) } as React.CSSProperties}>{initials(name)}</span>
-              <span><strong>{name}</strong><small>{files.length} {files.length === 1 ? "episode" : "episodes"} · {size(files.reduce((n,f) => n + f.size, 0))}</small></span>
-            </button>)}
+          <>
+            {visible.map(({categoryName, entries}) => <section key={categoryName} className="section">
+              <h2 className="section-title">{categoryName} <span className="count">{entries.length}</span></h2>
+              <div className="series-grid">
+                {entries.map(([name, files]) => {
+                  const count = files.filter(file => saved.get(file.id)?.complete).length;
+                  return <button key={name} className="series-card" onClick={() => change(name)}>
+                    <Poster name={name} poster={info.get(name)?.poster} pc />
+                    {count > 0 && <span className="pc-badge"><IconCheck/>{count} saved</span>}
+                    <div className="series-meta">
+                      <span className="series-name">{name}</span>
+                      <small>{files.length} {files.length === 1 ? "episode" : "episodes"} · {size(files.reduce((n,f) => n + f.size, 0))}</small>
+                    </div>
+                  </button>;
+                })}
+              </div>
+            </section>)}
             {!visible.length && !busy && <p className="sheet-empty">{query ? "No matching series" : t.catalog ? "No available videos" : "Refresh to reconnect to your PC."}</p>}
-          </div>
+          </>
         ) : <>
+          {series && <div className="pc-hero">
+            <Poster name={series} poster={info.get(series)?.poster} pc />
+            <div><small>{info.get(series)?.category}</small><h2>{series}</h2></div>
+          </div>}
           {local && !items.length && <p className="sheet-empty">Your PC downloads will appear here. Finished episodes also appear in Library.</p>}
           {series && <div className="pc-select"><span>{items.length} episodes</span>
             <button className="btn" disabled={busy || !available.length} onClick={() => setChosen(selected.length === available.length ? [] : available.map(e => e.id))}>
@@ -79,6 +117,7 @@ export function PcLibrary({ transfer: t, series, select, close, refresh, downloa
               <button className="pc-row" disabled={local || busy || copy?.complete}
                 aria-pressed={!!copy?.complete || checked}
                 onClick={() => setChosen(checked ? chosen.filter(id => id !== item.id) : [...chosen, item.id])}>
+                {local && <Poster name={item.series} poster={info.get(item.series)?.poster} small />}
                 {!local && <span className="pc-check">{(checked || copy?.complete) && <IconCheck />}</span>}
                 <span><strong>{item.number != null ? "Episode " + item.number : item.series} · {size(item.size)}</strong>
                   <small>{item.name}</small>

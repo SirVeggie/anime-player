@@ -3,6 +3,8 @@
 set -euo pipefail
 test -s .android.local/updates/cert.pem
 test -s .android.local/updates/url
+rustc android/thumbnail-keys.rs -o .android.local/updates/thumbnail-keys
+node --test android/pc-library.test.mjs
 node_modules/.bin/tsc -p android/ui/tsconfig.json
 android/gradlew -p android assembleDebug testDebugUnitTest
 apk=android/app/build/outputs/apk/debug/app-debug.apk

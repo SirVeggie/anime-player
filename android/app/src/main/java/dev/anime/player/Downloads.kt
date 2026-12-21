@@ -43,6 +43,7 @@ internal fun downloadFile(file: File, size: Long, fetch: (Long, Int) -> ByteArra
 internal class Downloads(
     context: Context,
     private val emit: (JSONObject) -> Unit,
+    private val onBrowse: (JSONObject) -> Unit,
     private val restoreIndex: (List<Pair<JSONObject, File>>) -> Unit,
     private val index: (JSONObject, File?) -> Unit,
 ) {
@@ -122,10 +123,13 @@ internal class Downloads(
             try {
                 when (action) {
                     "pc" -> {
-                        val list = JSONArray(String(request("/pc/library"), Charsets.UTF_8))
+                        val response = JSONObject(String(request("/pc/browse"), Charsets.UTF_8))
+                        val list = response.getJSONArray("files")
                         catalog = (0 until list.length()).map { list.getJSONObject(it) }
                             .associateBy { it.getString("id").also { id -> require(pcId.matches(id)) } }
-                        emit(state().put("catalog", list))
+                        onBrowse(response)
+                        emit(state().put("catalog", list).put("series", response.getJSONArray("series"))
+                            .put("categories", response.getJSONArray("categories")))
                     }
                     "download" -> {
                         stop = false

@@ -1,13 +1,15 @@
+import type { Details } from "./Collection";
+
 export interface Folder {
   id: string;
   name: string;
 }
 
-export interface Episode {
+export interface Episode extends Details {
+  customCategory?: boolean;
   art?: string;
   id: string;
   title: string;
-  series: string;
   position: number;
   duration: number;
   updated: number;
@@ -22,6 +24,7 @@ export interface Track {
 
 export interface LibraryEvent {
   type: "library";
+  categories?: string[];
   folders: Folder[];
   episodes: Episode[];
   scanning: boolean;
@@ -52,6 +55,8 @@ export interface Transfer {
   free: number;
   message: string;
   catalog?: RemoteFile[];
+  categories?: string[];
+  series?: Details[];
   saved?: (RemoteFile & { complete: boolean; bytes: number })[];
   active?: string;
   bytes?: number;
@@ -72,6 +77,7 @@ export type NativeAction =
   | { action: "pc" | "stopDownloads" }
   | { action: "download"; ids: string[] }
   | { action: "removeDownload"; id: string }
+  | { action: "assignCategory"; series: string; category: string }
   | { action: "ready" }
   | { action: "update" }
   | { action: "exit" }

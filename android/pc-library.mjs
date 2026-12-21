@@ -1,3 +1,4 @@
+import { artwork, readPoster } from './pc-art.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
@@ -29,7 +30,7 @@ function entry(row, info) {
   return {id: row.id + '-' + version, series: row.series, name: basename(row.path), number: row.number, size: info.size}
 }
 
-export async function catalog(database) {
+export async function catalog(database, first = new Map()) {
   const files = rows(database)
   const result = []
   const roots = new Map()
@@ -46,7 +47,11 @@ export async function catalog(database) {
       } catch { /* Missing or unmounted since the last scan. */ }
       return null
     }))
-    result.push(...group.filter(Boolean))
+    group.forEach((item, index) => {
+      if (!item) return
+      result.push(item)
+      if (!first.has(item.series)) first.set(item.series, files[i+index].path)
+    })
   }
   return result
 }
@@ -74,12 +79,43 @@ export async function chunk(database, id, offset) {
   } finally { await file.close() }
 }
 
+export async function browse(database) {
+  const first = new Map()
+  const files = await catalog(database, first)
+  const db = new DatabaseSync(database, {readOnly: true})
+  let categories, titles
+  try {
+    categories = db.prepare('SELECT name FROM categories ORDER BY sort_order,id').all().map(row => row.name)
+    titles = db.prepare(`SELECT a.title series,c.name category,a.anilist_cover_path cover,
+      a.custom_thumbnail_path custom FROM anime a JOIN categories c ON a.category_id=c.id
+      WHERE a.pending_delete=0`).all()
+  } finally { db.close() }
+  const series = titles.filter(row => first.has(row.series)).map(row => ({...row,path:first.get(row.series)}))
+  const {images, posters} = await artwork(database, series)
+  const metadata = series.map(({series,category}) => ({series,category,poster:posters.get(series)}))
+  return {images, payload:{categories, series:metadata, files}}
+}
+
 export function libraryHandler(database, allowed) {
-  let pending
+  let pending, refreshing
+  let images = new Map()
   return async (req, res) => {
     if (req.method !== 'GET' || !allowed.includes(req.socket.remoteAddress)) return res.writeHead(403).end()
     res.setHeader('Cache-Control','no-store')
     try {
+      if (req.url === '/pc/browse') {
+        refreshing ??= browse(database).finally(() => { refreshing = undefined })
+        const result = await refreshing
+        images = result.images
+        const data = Buffer.from(JSON.stringify(result.payload))
+        return res.writeHead(200, {'Content-Type':'application/json','Content-Length':data.length}).end(data)
+      }
+      const art = /^\/pc\/poster\/([a-f0-9]{64})$/.exec(req.url)
+      if (art && images.has(art[1])) {
+        const image = await readPoster(images.get(art[1]), art[1])
+        if (!image) return res.writeHead(404).end()
+        return res.writeHead(200, {'Content-Type':image.mime,'Content-Length':image.bytes.length}).end(image.bytes)
+      }
       if (req.url === '/pc/library') {
         pending ??= catalog(database).finally(() => { pending = undefined })
         const data = Buffer.from(JSON.stringify(await pending))

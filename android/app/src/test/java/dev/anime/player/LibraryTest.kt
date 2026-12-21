@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.DocumentsContract
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,6 +43,34 @@ class LibraryTest {
                 }
             }
         }
+    }
+
+    @Test fun categoryAndCoverFollowUniqueFileMatchAndLocalOverridesSurviveOffline() {
+        provider.attachInfo(context, null)
+        ShadowContentResolver.registerProviderInternal("test.media", provider)
+        val library = Library(context)
+        library.add(tree)
+        val data = JSONObject("""{"categories":["Ongoing","Completed"],"series":[
+          {"series":"Beyond Journey's End","category":"Ongoing","poster":"abc"}],
+          "files":[{"name":"Frieren - 01.mkv","series":"Beyond Journey's End"}]}""")
+        library.updateCategories(data)
+        val ep = library.snapshot().getJSONArray("episodes").getJSONObject(0)
+        assertEquals("Ongoing", ep.getString("category"))
+        assertEquals("abc", ep.getString("poster"))
+        library.assign("Frieren", "Trip")
+        data.getJSONArray("series").getJSONObject(0).put("category","Completed")
+        library.updateCategories(data)
+        library.close()
+        val reopened = Library(context)
+        fun episode() = reopened.snapshot().getJSONArray("episodes").getJSONObject(0)
+        assertEquals("Trip", episode().getString("category"))
+        assertTrue(episode().getBoolean("customCategory"))
+        reopened.assign("Frieren", "")
+        assertEquals("Completed", episode().getString("category"))
+        data.getJSONArray("files").put(JSONObject().put("name","Frieren - 01.mkv").put("series","Other"))
+        reopened.updateCategories(data)
+        assertEquals("Uncategorised", episode().getString("category"))
+        reopened.close()
     }
 
     @Test fun offlineLifecycle() {

@@ -22,10 +22,13 @@ test('private catalog, chunk integrity, resume and stale files', async t => {
   const database = join(dir, 'test.db')
   const db = new DatabaseSync(database)
   db.exec(`CREATE TABLE root_folders(id INTEGER,path TEXT);
-    CREATE TABLE anime(id INTEGER,title TEXT,pending_delete INTEGER);
+    CREATE TABLE categories(id INTEGER,name TEXT,sort_order INTEGER);
+    INSERT INTO categories VALUES(1,'Completed',1),(2,'Ongoing',0);
+    CREATE TABLE anime(id INTEGER,title TEXT,pending_delete INTEGER,category_id INTEGER,
+      anilist_cover_path TEXT, custom_thumbnail_path TEXT);
     CREATE TABLE episodes(id INTEGER,path TEXT,anime_id INTEGER,root_folder_id INTEGER,
       file_name TEXT,episode_number INTEGER,missing INTEGER,pending_delete INTEGER);
-    INSERT INTO anime VALUES(1,'Show',0);`)
+    INSERT INTO anime VALUES(1,'Show',0,2,'anilist-covers/1.png',NULL);`)
   db.prepare('INSERT INTO root_folders VALUES(1,?)').run(root)
   const add = db.prepare("INSERT INTO episodes VALUES(?,?,1,1,'file',1,?,?)")
   add.run(1,source,0,0)
@@ -34,12 +37,27 @@ test('private catalog, chunk integrity, resume and stale files', async t => {
   add.run(4,source,1,0)
   add.run(5,source,0,1)
   db.close()
+  mkdirSync(join(dir,'anilist-covers'))
+  const cover = Buffer.from('89504e470d0a1a0a','hex')
+  writeFileSync(join(dir,'anilist-covers/1.png'),cover)
   const allow = []
   const server = createServer(libraryHandler(database,allow))
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
   t.after(() => server.close())
   const get = path => fetch('http://127.0.0.1:'+server.address().port+'/pc/'+path)
   assert.equal((await get('library')).status,403)
+  allow.push('127.0.0.1')
+  const browse = await (await get('browse')).json()
+  assert.deepEqual(browse.categories,['Ongoing','Completed'])
+  assert.equal(browse.series[0].category,'Ongoing')
+  assert.ok(!JSON.stringify(browse).includes(dir))
+  const poster = 'poster/' + browse.series[0].poster
+  const image = await get(poster)
+  assert.equal(image.headers.get('content-type'),'image/png')
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()),cover)
+  assert.equal((await get('poster/' + '0'.repeat(64))).status,404)
+  allow.pop()
+  assert.equal((await get(poster)).status,403)
   allow.push('127.0.0.1')
   const results = await (await get('library')).json()
   assert.equal(results.length,1)

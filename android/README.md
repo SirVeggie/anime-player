@@ -110,3 +110,19 @@ It does not offer library edits, uploads or watch-progress sync.
 
 Run `node --test android/pc-library.test.mjs` to check the HTTP routes
 against a temporary SQLite database and media fixtures.
+
+## Categories and artwork
+
+Open PC or refresh From PC to pull category names, ordering, assignments
+and poster references. The device caches artwork as it is viewed and preloads
+covers for local matches. Library reads the cache offline, falling back to
+video frames. Matches prefer the series title, then an unambiguous exact
+filename. On a series page, tap the category to override it locally or
+return to Automatic. The PC database stays read-only.
+
+The feed serves artwork only to the same allowed peers as videos. It uses
+cached custom thumbnails, AniList covers and first-episode thumbnails in
+that order. The Linux cache keys use Rust's DefaultHasher. The publish
+script builds the lookup utility with rustc. To rebuild just that utility,
+run `rustc android/thumbnail-keys.rs -o .android.local/updates/thumbnail-keys`.
+The original /pc/library endpoint remains available for version 0.3.0.

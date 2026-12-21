@@ -20,6 +20,43 @@ import java.security.MessageDigest
 class Library(private val context: Context) {
     private val db = Db(context).writableDatabase
 
+    private val categories = context.getSharedPreferences("categories", Context.MODE_PRIVATE)
+    private val overrides = context.getSharedPreferences("local-categories", Context.MODE_PRIVATE)
+
+    fun assign(series: String, category: String) {
+        val edit = overrides.edit()
+        if (category.isBlank()) edit.remove(series) else edit.putString(series, category.trim())
+        edit.apply()
+    }
+
+    // Only keep the series metadata and unambiguous aliases for imported files.
+    fun updateCategories(data: JSONObject) {
+        val titles = data.getJSONArray("series")
+        val files = data.getJSONArray("files")
+        val names = mutableMapOf<String, MutableSet<String>>()
+        for (i in 0 until files.length()) {
+            val item = files.getJSONObject(i)
+            names.getOrPut(item.getString("name")) { mutableSetOf() }.add(item.getString("series"))
+        }
+        val matches = mutableMapOf<String, MutableSet<String>>()
+        db.rawQuery("SELECT series,path FROM episodes", null).use { c ->
+            while (c.moveToNext()) {
+                val options = names[c.getString(1).substringAfterLast('/')] ?: continue
+                matches.getOrPut(c.getString(0)) { mutableSetOf() }.addAll(options)
+            }
+        }
+        val edit = categories.edit().putString("order", data.getJSONArray("categories").toString())
+        for ((name, candidates) in matches) {
+            if (candidates.size == 1) edit.putString("alias:$name", candidates.first())
+            else edit.remove("alias:$name")
+        }
+        for (i in 0 until titles.length()) {
+            val item = titles.getJSONObject(i)
+            edit.putString("meta:" + item.getString("series"), item.toString())
+        }
+        edit.apply()
+    }
+
     /** Registers a tree URI (permission already taken by the caller) and scans it. Returns the folder id. */
     fun add(uri: Uri): String {
         val id = hash(uri.toString())
@@ -80,6 +117,7 @@ class Library(private val context: Context) {
             while (c.moveToNext()) folders.put(JSONObject().put("id", c.getString(0)).put("name", c.getString(1)))
         }
         val episodes = JSONArray()
+        val metadata = mutableMapOf<String, JSONObject>()
         db.rawQuery(
             """SELECT e.id, e.title, e.series, IFNULL(p.position,0), IFNULL(p.duration,0), IFNULL(p.updated,0), e.uri
                FROM episodes e LEFT JOIN progress p ON p.id = e.id
@@ -88,13 +126,24 @@ class Library(private val context: Context) {
         ).use { c ->
             while (c.moveToNext()) {
                 val source = first.getOrPut(c.getString(2)) { c.getString(0) to Uri.parse(c.getString(6)) }
+                val series = c.getString(2)
+                val details = metadata.getOrPut(series) {
+                    val alias = categories.getString("alias:$series", null)
+                    JSONObject(categories.getString("meta:$series", null)
+                        ?: alias?.let { categories.getString("meta:$it", null) } ?: "{}")
+                }
                 episodes.put(JSONObject().put("art", source.first)
+                    .put("poster", details.optString("poster").ifBlank { null })
+                    .put("category", overrides.getString(series, null) ?: details.optString("category", "Uncategorised"))
+                    .put("customCategory", overrides.contains(series))
                     .put("id", c.getString(0)).put("title", c.getString(1)).put("series", c.getString(2))
                     .put("position", c.getDouble(3)).put("duration", c.getDouble(4)).put("updated", c.getLong(5)))
             }
         }
         artwork?.sources = first.values.toMap()
-        return JSONObject().put("type", "library").put("folders", folders).put("episodes", episodes)
+        val order = JSONArray(categories.getString("order", "[]"))
+        overrides.all.values.distinct().sortedBy { it.toString() }.forEach { order.put(it) }
+        return JSONObject().put("categories", order).put("type", "library").put("folders", folders).put("episodes", episodes)
     }
 
     // Private downloads have no SAF folder. Rescans only touch user-selected trees.

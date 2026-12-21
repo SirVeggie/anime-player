@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
     private val worker = Executors.newSingleThreadScheduledExecutor()
+    private val posters by lazy { Posters(applicationContext) }
     private val artwork by lazy { Artwork(contentResolver) }
     private val catalog = lazy { Library(applicationContext) }
     private val library by catalog
@@ -96,6 +97,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     return WebResourceResponse("image/jpeg", null, it)
                 }
             }
+            if (url.scheme == "https" && url.authority == "appassets.androidplatform.net" &&
+                (path.startsWith("poster/") || path.startsWith("pc-poster/"))) {
+                posters.open(path.substringAfter('/'), path.startsWith("pc-poster/"))?.let {
+                    return WebResourceResponse("image/jpeg", null, it)
+                }
+            }
             val mime = when {
                 path == "index.html" -> "text/html"
                 path.startsWith("assets/") && path.endsWith(".js") -> "text/javascript"
@@ -168,7 +175,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
         snapshot()
     }
-    private fun snapshot() = emit(library.snapshot(artwork).put("scanning", false).put("scanError", scanError))
+    private fun snapshot(cachePosters: Boolean = false) {
+        val data = library.snapshot(artwork).put("scanning", false).put("scanError", scanError)
+        emit(data)
+        if (cachePosters) posters.prefetch(data.getJSONArray("episodes"))
+    }
 
     private fun immersive(enabled: Boolean) {
         if (isDestroyed) return
@@ -190,7 +201,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private val transfers = lazy {
-        Downloads(applicationContext, ::emit, restoreIndex = { items ->
+        Downloads(applicationContext, ::emit, onBrowse = { data ->
+            enqueue {
+                library.updateCategories(data)
+                snapshot(cachePosters = true)
+            }
+        }, restoreIndex = { items ->
             enqueue {
                 library.restoreDownloads(items)
                 snapshot()
@@ -199,7 +215,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             enqueue {
                 if (file != null) library.indexDownload(item, file)
                 else library.unindexDownload(item.getString("id"))
-                snapshot()
+                snapshot(cachePosters = file != null)
             }
         }
     }
@@ -214,6 +230,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 transfers.value.restore()
             }
             "pc", "download", "stopDownloads", "removeDownload" -> transfers.value.handle(message)
+            "assignCategory" -> enqueue {
+                library.assign(message.getString("series"), message.getString("category"))
+                snapshot()
+            }
             "update" -> updater.check()
             "addFolder" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 1)
