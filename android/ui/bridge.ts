@@ -47,6 +47,7 @@ export type NativeEvent =
 
 export type NativeAction =
   | { action: "ready" }
+  | { action: "update" }
   | { action: "exit" }
   | { action: "addFolder" }
   | { action: "scan" }

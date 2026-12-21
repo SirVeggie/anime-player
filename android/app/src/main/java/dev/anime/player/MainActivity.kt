@@ -176,9 +176,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    private val updater by lazy { TestUpdater(this) }
+
     private fun dispatch(message: JSONObject) {
         when (val action = message.getString("action")) {
             "ready" -> enqueue { snapshot() }
+            "update" -> updater.check()
             "addFolder" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 1)
             "scan" -> enqueue { rescan { library.scan() } }

@@ -29,8 +29,8 @@ the ARM64 decoder.
 
 Gradle runs Vite and packages trusted UI assets. A WebView above a native
 SurfaceView exchanges JSON messages defined in [bridge.ts](ui/bridge.ts).
-Only the native layer handles content URIs. The manifest requests no network
-or general storage permission. The player hands open descriptors to libmpv,
+Only the native layer handles content URIs. The debug build requests network and package installation access for manual
+updates. The release manifest requests neither. Neither needs general storage access. The player hands open descriptors to libmpv,
 retaining them through teardown. Video frames bypass JavaScript. Cover art
 uses a decoded still when available and falls back to initials.
 
@@ -56,3 +56,28 @@ comes from [mpv v0.41.0](https://github.com/mpv-player/mpv/blob/v0.41.0/include/
 These binaries have their own licensing terms. This build is for private
 device tests. Before distribution, review the exact upstream build and its
 dependencies, prepare notices and corresponding source, and set up release signing.
+
+## Private test updates
+
+On the development PC, increment both version fields in android/app/build.gradle
+and run `.android.local/run android/publish-test.sh` from the main checkout.
+This checks TypeScript, builds and tests the debug APK, verifies its signature,
+archives it and replaces the feed under releases/android/feed. Keep the existing
+debug keystore and TLS files. A different signer prevents an in-place upgrade.
+
+Run `node android/test-feed.mjs` from the repository root.
+After a restart, check that it is running.
+It binds only the configured Tailscale IPv4 address. Peers allowed to reach
+that port can download the debug build. Keep access private. The only paths
+served are /latest.json and /latest.apk. No browser or public site is needed.
+
+Local configuration lives in the ignored .android.local/updates directory.
+The url file holds an HTTPS origin with the Tailscale IP and port, without a
+trailing slash. cert.pem is a private CA or self-signed server certificate
+with the IP in subjectAltName. Only the server uses key.pem. Debug builds
+embed the origin and public certificate at build time. Changing the IP or
+trust anchor requires a manual upgrade or a transition build via the old feed.
+
+On the tablet enable Tailscale, open Folders and tap Check for updates.
+Allow installs from Anime Player when prompted and repeat the check. Android
+asks for confirmation before installing. Playback never requires a connection.

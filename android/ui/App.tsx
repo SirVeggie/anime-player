@@ -135,6 +135,7 @@ export function App() {
               <IconPlus /> Add folder
             </button>
           </div>
+          <button className="btn" style={{marginTop: 16, width: "100%"}} onClick={() => post({ action: "update" })}>Check for updates</button>
         </Sheet>
       )}
 
