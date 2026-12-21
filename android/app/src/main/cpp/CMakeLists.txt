@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22)
+project(anime C)
+
+set(VENDOR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../vendor")
+add_library(anime SHARED engine.c)
+target_compile_options(anime PRIVATE -Wall -Werror)
+target_include_directories(anime PRIVATE "${VENDOR}")
+target_link_options(anime PRIVATE "-Wl,-z,max-page-size=16384")
+target_link_directories(anime PRIVATE "${VENDOR}/${ANDROID_ABI}")
+target_link_libraries(anime PRIVATE mpv avcodec)

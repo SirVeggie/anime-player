@@ -1,0 +1,360 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { connect, post, type Episode, type Folder, type NativeEvent } from "./bridge";
+import { formatRemaining, groupSeries, initials, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
+import { IconBack, IconCheck, IconFolder, IconPlay, IconPlus, IconRefresh, IconTrash } from "./Icons";
+import { Player, type PlayerSession } from "./Player";
+
+interface Library {
+  loaded: boolean;
+  folders: Folder[];
+  episodes: Episode[];
+  scanning: boolean;
+}
+
+export function App() {
+  const [library, setLibrary] = useState<Library>({ loaded: false, folders: [], episodes: [], scanning: false });
+  const [seriesName, setSeriesName] = useState<string | null>(null);
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  const [confirmForget, setConfirmForget] = useState<Folder | null>(null);
+  const [session, setSession] = useState<PlayerSession | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Back handling reads the latest UI state without re-installing the bridge.
+  const state = useRef({ seriesName, foldersOpen, confirmForget, session });
+  state.current = { seriesName, foldersOpen, confirmForget, session };
+  const playerBack = useRef<(() => boolean) | null>(null);
+
+  const closePlayer = useCallback(() => {
+    post({ action: "close" });
+    setSession(null);
+  }, []);
+
+  const handle = useCallback((event: NativeEvent) => {
+    switch (event.type) {
+      case "library":
+        setLibrary({ loaded: true, folders: event.folders, episodes: event.episodes, scanning: event.scanning });
+        break;
+      case "player":
+        setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
+        break;
+      case "closed":
+        setSession(null);
+        break;
+      case "error":
+        if (state.current.session) setSession((s) => (s ? { ...s, error: event.message } : s));
+        else setToast(event.message);
+        break;
+      case "back": {
+        const s = state.current;
+        if (s.session) {
+          if (!playerBack.current?.()) closePlayer();
+        } else if (s.confirmForget) setConfirmForget(null);
+        else if (s.foldersOpen) setFoldersOpen(false);
+        else if (s.seriesName) setSeriesName(null);
+        else post({ action: "exit" });
+        break;
+      }
+    }
+  }, [closePlayer]);
+
+  useEffect(() => connect(handle), [handle]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("playing", session !== null);
+  }, [session]);
+
+  const play = useCallback((ep: Episode) => {
+    setSession({ id: ep.id, state: null, error: null, receivedAt: performance.now() });
+    post({ action: "play", id: ep.id });
+  }, []);
+
+  const series = useMemo(() => groupSeries(library.episodes).sort((a, b) => b.updated - a.updated || a.name.localeCompare(b.name)), [library.episodes]);
+  const current = seriesName ? series.find((s) => s.name === seriesName) ?? null : null;
+
+  if (session) {
+    const ep = library.episodes.find((e) => e.id === session.id) ?? null;
+    const list = ep ? series.find((s) => s.name === ep.series)?.episodes ?? [] : [];
+    const idx = ep ? list.findIndex((e) => e.id === ep.id) : -1;
+    const next = idx >= 0 && idx + 1 < list.length ? list[idx + 1] : null;
+    return (
+      <Player
+        key={session.id}
+        session={session}
+        episode={ep}
+        next={next}
+        onClose={closePlayer}
+        onNext={next ? () => play(next) : undefined}
+        backRef={playerBack}
+      />
+    );
+  }
+
+  return (
+    <div className="app">
+      {current ? (
+        <SeriesView series={current} onBack={() => setSeriesName(null)} onPlay={play} />
+      ) : (
+        <LibraryView
+          library={library}
+          series={series}
+          onOpenSeries={setSeriesName}
+          onPlay={play}
+          onFolders={() => setFoldersOpen(true)}
+        />
+      )}
+
+      {foldersOpen && (
+        <Sheet title="Folders" onClose={() => setFoldersOpen(false)}>
+          {library.folders.length === 0 ? (
+            <p className="sheet-empty">No folders yet. Add one that holds your anime.</p>
+          ) : (
+            <ul className="folder-list">
+              {library.folders.map((f) => (
+                <li key={f.id} className="folder-row">
+                  <span className="folder-icon"><IconFolder /></span>
+                  <span className="folder-name">{f.name}</span>
+                  <button className="icon-btn danger" aria-label={`Forget ${f.name}`} onClick={() => setConfirmForget(f)}>
+                    <IconTrash />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="sheet-actions">
+            <button className="btn" disabled={library.scanning || library.folders.length === 0} onClick={() => post({ action: "scan" })}>
+              <IconRefresh /> {library.scanning ? "Scanning…" : "Rescan"}
+            </button>
+            <button className="btn primary" onClick={() => post({ action: "addFolder" })}>
+              <IconPlus /> Add folder
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {confirmForget && (
+        <div className="dialog-backdrop" onClick={() => setConfirmForget(null)}>
+          <div className="dialog" role="alertdialog" onClick={(e) => e.stopPropagation()}>
+            <h3>Forget “{confirmForget.name}”?</h3>
+            <p>Its episodes leave the library. Files on the device are not touched.</p>
+            <div className="dialog-actions">
+              <button className="btn" onClick={() => setConfirmForget(null)}>Cancel</button>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  post({ action: "forget", id: confirmForget.id });
+                  setConfirmForget(null);
+                }}
+              >
+                Forget
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className="toast" role="status" onClick={() => setToast(null)}>
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LibraryView(props: {
+  library: Library;
+  series: Series[];
+  onOpenSeries: (name: string) => void;
+  onPlay: (ep: Episode) => void;
+  onFolders: () => void;
+}) {
+  const { library, series } = props;
+  const continueList = useMemo(
+    () => library.episodes.filter(isInProgress).sort((a, b) => b.updated - a.updated).slice(0, 12),
+    [library.episodes],
+  );
+
+  let body;
+  if (!library.loaded) {
+    body = <div className="center-state"><div className="spinner" /></div>;
+  } else if (library.folders.length === 0) {
+    body = (
+      <div className="center-state empty">
+        <div className="empty-art"><IconFolder /></div>
+        <h2>Your library is empty</h2>
+        <p>Pick a folder with your anime. Episodes are grouped by name and resume where you left off.</p>
+        <button className="btn primary large" onClick={() => post({ action: "addFolder" })}>
+          <IconPlus /> Add folder
+        </button>
+      </div>
+    );
+  } else if (series.length === 0) {
+    body = (
+      <div className="center-state empty">
+        {library.scanning ? (
+          <>
+            <div className="spinner" />
+            <h2>Scanning folders…</h2>
+            <p>Looking for video files.</p>
+          </>
+        ) : (
+          <>
+            <div className="empty-art"><IconFolder /></div>
+            <h2>No videos found</h2>
+            <p>The added folders don't contain any playable videos yet.</p>
+            <div className="row-actions">
+              <button className="btn" onClick={() => post({ action: "scan" })}><IconRefresh /> Rescan</button>
+              <button className="btn primary" onClick={props.onFolders}><IconFolder /> Folders</button>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        {continueList.length > 0 && (
+          <section className="section">
+            <h2 className="section-title">Continue watching</h2>
+            <div className="continue-row">
+              {continueList.map((ep) => (
+                <button key={ep.id} className="continue-card" onClick={() => props.onPlay(ep)}>
+                  <Poster name={ep.series} art={ep.art} small />
+                  <div className="continue-info">
+                    <span className="continue-series">{ep.series}</span>
+                    <span className="continue-title">{ep.title}</span>
+                    <span className="muted small">{formatRemaining(ep)}</span>
+                  </div>
+                  <Progress value={progressOf(ep)} />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        <section className="section">
+          <h2 className="section-title">
+            Series <span className="count">{series.length}</span>
+          </h2>
+          <div className="series-grid">
+            {series.map((s) => (
+              <button key={s.name} className="series-card" onClick={() => props.onOpenSeries(s.name)}>
+                <Poster name={s.name} art={s.next.art} />
+                <div className="series-meta">
+                  <span className="series-name">{s.name}</span>
+                  <span className="muted small">
+                    {s.watched === s.episodes.length ? "Watched" : `${s.watched}/${s.episodes.length} watched`}
+                  </span>
+                </div>
+                <Progress value={s.episodes.length ? s.watched / s.episodes.length : 0} />
+              </button>
+            ))}
+          </div>
+        </section>
+      </>
+    );
+  }
+
+  return (
+    <div className="view">
+      <header className="topbar">
+        <h1>Library</h1>
+        {library.scanning && library.loaded && <span className="scan-pill"><span className="dot" /> Scanning</span>}
+        <div className="topbar-actions">
+          {library.folders.length > 0 && (
+            <button className="icon-btn" aria-label="Rescan" disabled={library.scanning} onClick={() => post({ action: "scan" })}>
+              <IconRefresh />
+            </button>
+          )}
+          <button className="icon-btn" aria-label="Folders" onClick={props.onFolders}>
+            <IconFolder />
+          </button>
+        </div>
+      </header>
+      <main className="scroll">{body}</main>
+    </div>
+  );
+}
+
+function SeriesView({ series, onBack, onPlay }: { series: Series; onBack: () => void; onPlay: (ep: Episode) => void }) {
+  const next = series.next;
+  const resume = isInProgress(next);
+  return (
+    <div className="view">
+      <header className="topbar">
+        <button className="icon-btn" aria-label="Back" onClick={onBack}><IconBack /></button>
+        <h1 className="ellipsis">{series.name}</h1>
+      </header>
+      <main className="scroll">
+        <div className="series-hero" style={{ "--hue": seriesHue(series.name) } as React.CSSProperties}>
+          <Poster name={series.name} art={next.art} />
+          <div className="hero-info">
+            <h2>{series.name}</h2>
+            <p className="muted">
+              {series.episodes.length} episode{series.episodes.length === 1 ? "" : "s"} · {series.watched} watched
+            </p>
+            <button className="btn primary large" onClick={() => onPlay(next)}>
+              <IconPlay /> {resume ? "Resume" : "Play"} <span className="btn-sub">{next.title}</span>
+            </button>
+          </div>
+        </div>
+        <ol className="episode-list">
+          {series.episodes.map((ep, i) => {
+            const watched = isWatched(ep);
+            const progress = progressOf(ep);
+            return (
+              <li key={ep.id}>
+                <button className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}`} onClick={() => onPlay(ep)}>
+                  <span className="ep-num">{watched ? <IconCheck /> : i + 1}</span>
+                  <span className="ep-body">
+                    <span className="ep-title">{ep.title}</span>
+                    <span className="muted small">
+                      {watched ? "Watched" : isInProgress(ep) ? formatRemaining(ep) : ep.duration > 0 ? `${Math.round(ep.duration / 60)} min` : ""}
+                    </span>
+                  </span>
+                  <span className="ep-play"><IconPlay size={18} /></span>
+                  {progress > 0 && !watched && <Progress value={progress} />}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </main>
+    </div>
+  );
+}
+
+function Poster({ name, art, small }: { name: string; art?: string; small?: boolean }) {
+  return (
+    <div className={`poster${small ? " small" : ""}`} style={{ "--hue": seriesHue(name) } as React.CSSProperties}>
+      <span>{initials(name)}</span>
+      {art && <img loading="lazy" decoding="async" alt="" src={`./cover/${art}`}
+        onLoad={(e) => e.currentTarget.classList.add("ready")} />}
+    </div>
+  );
+}
+
+function Progress({ value }: { value: number }) {
+  return (
+    <div className="progress">
+      <div style={{ width: `${Math.round(value * 100)}%` }} />
+    </div>
+  );
+}
+
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" />
+        <h3 className="sheet-title">{title}</h3>
+        {children}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,78 @@
+export interface Folder {
+  id: string;
+  name: string;
+}
+
+export interface Episode {
+  art?: string;
+  id: string;
+  title: string;
+  series: string;
+  position: number;
+  duration: number;
+  updated: number;
+}
+
+export interface Track {
+  type: "sub" | "audio";
+  id: number;
+  title: string;
+  selected: boolean;
+}
+
+export interface LibraryEvent {
+  type: "library";
+  folders: Folder[];
+  episodes: Episode[];
+  scanning: boolean;
+}
+
+export interface PlayerEvent {
+  type: "player";
+  id: string;
+  position: number;
+  duration: number;
+  paused: boolean;
+  tracks: Track[];
+  stats?: { codec?: string; decoder: string; resolution: string; dropped?: string; decoderDropped?: string; sync?: number };
+}
+
+export type NativeEvent =
+  | LibraryEvent
+  | PlayerEvent
+  | { type: "closed" }
+  | { type: "error"; message: string }
+  | { type: "back" };
+
+export type NativeAction =
+  | { action: "ready" }
+  | { action: "exit" }
+  | { action: "addFolder" }
+  | { action: "scan" }
+  | { action: "play"; id: string }
+  | { action: "close" }
+  | { action: "toggle" }
+  | { action: "seek"; seconds: number }
+  | { action: "track"; type: "audio" | "sub"; id: number }
+  | { action: "forget"; id: string };
+
+declare global {
+  interface Window {
+    Native?: { post(message: string): void };
+    receive?: (event: NativeEvent) => void;
+  }
+}
+
+export function post(message: NativeAction): void {
+  if (window.Native) window.Native.post(JSON.stringify(message));
+  else console.debug("[native]", message);
+}
+
+/** Installs the receive callback, then tells native the UI is ready. */
+export function connect(handler: (event: NativeEvent) => void): () => void {
+  window.receive = handler;
+  post({ action: "ready" });
+  return () => {
+    if (window.receive === handler) window.receive = undefined;
+  };
+}

@@ -1,0 +1,171 @@
+package dev.anime.player
+
+import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Log
+import android.view.Surface
+import org.json.JSONArray
+import org.json.JSONObject
+
+private object Engine {
+    init { System.loadLibrary("anime") }
+    external fun create(context: Context, surface: Surface): Long
+    external fun destroy(handle: Long)
+    external fun command(handle: Long, args: Array<out String>): Int
+    external fun read(handle: Long, property: String): ByteArray?
+    external fun poll(handle: Long): Int
+}
+
+// A session belongs to one Surface. All methods run on the same worker,
+// including teardown, so no native call can outlive the handle.
+class Playback(
+    private val context: Context,
+    private val library: Library,
+    val id: String,
+    private val emit: (JSONObject) -> Unit
+) : AutoCloseable {
+    private var handle = 0L
+    private val files = mutableListOf<ParcelFileDescriptor>()
+    private var loaded = false
+    private var stats = JSONObject()
+    private var lastStats = -1000L
+    private var paused = true
+    private var position = 0.0
+    private var duration = 0.0
+    private var lastSave = 0L
+    private var tracks = JSONArray()
+    private var trackCount = -1
+    private var changed = false
+
+    private fun descriptor(uri: Uri): String {
+        val file = context.contentResolver.openFileDescriptor(uri, "r")
+            ?: error("Cannot open media")
+        files.add(file)
+        return "fd://${file.fd}"
+    }
+
+    private fun command(vararg args: String) {
+        check(Engine.command(handle, args) >= 0) { "Player rejected ${args.first()}" }
+    }
+
+    private fun read(key: String) = Engine.read(handle, key)?.toString(Charsets.UTF_8)
+    private fun seconds(key: String) = read(key)?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+
+    fun open(surface: Surface, width: Int, height: Int, startPaused: Boolean) {
+        val resume = library.resume(id)
+        paused = startPaused
+        val video = descriptor(library.uri(id))
+        handle = Engine.create(context.applicationContext, surface)
+        check(handle != 0L) { "Cannot initialize mpv" }
+        resize(width, height)
+        command("loadfile", video, "replace", "-1", "start=$resume")
+    }
+
+    fun resize(width: Int, height: Int) {
+        command("set", "android-surface-size", "${width}x$height")
+    }
+
+    fun pause() {
+        paused = true
+        if (loaded) {
+            command("set", "pause", "yes")
+            tick()
+            save()
+        }
+    }
+
+    fun control(message: JSONObject) {
+        if (!loaded) return
+        when (message.getString("action")) {
+            "toggle" -> {
+                if (read("eof-reached") == "yes") command("seek", "0", "absolute")
+                command("set", "pause", if (paused) "no" else "yes")
+            }
+            "seek" -> {
+                val target = message.getDouble("seconds").coerceIn(0.0, duration)
+                command("seek", target.toString(), "absolute+exact")
+            }
+            "track" -> {
+                val key = if (message.getString("type") == "sub") "sid" else "aid"
+                val track = message.getInt("id")
+                command("set", key, if (track < 0) "no" else track.toString())
+                trackCount = -1
+            }
+        }
+        tick()
+    }
+
+    fun tick() {
+        when (Engine.poll(handle)) {
+            -1 -> error("Media failed to load")
+            1 -> {
+                loaded = true
+                for ((i, uri) in library.subtitles(id).withIndex()) {
+                    runCatching {
+                        command("sub-add", descriptor(uri), "auto", "External ${i + 1}")
+                    }.onFailure { Log.w("AnimePlayer", "Cannot add subtitle", it) }
+                }
+                command("set", "pause", if (paused) "yes" else "no")
+                Log.i("AnimePlayer", "Video output ${read("current-vo")}, decoder ${read("hwdec-current")}")
+            }
+        }
+        if (!loaded) return
+        val now = SystemClock.elapsedRealtime()
+        val wasPaused = paused
+        paused = read("pause") == "yes"
+        duration = seconds("duration") ?: duration
+        val current = if (read("eof-reached") == "yes" && duration > 0) duration else seconds("time-pos")
+        if (current != null && current != position) {
+            position = current
+            changed = true
+        }
+        if ((paused && !wasPaused) || now - lastSave >= 5000) save()
+        val count = read("track-list/count")?.toIntOrNull() ?: 0
+        if (count != trackCount) {
+            trackCount = count
+            tracks = JSONArray()
+            for (i in 0 until count) {
+                val key = "track-list/$i/"
+                val type = read(key + "type")
+                if (type != "sub" && type != "audio") continue
+                val number = read(key + "id")?.toIntOrNull() ?: continue
+                val title = listOfNotNull(read(key + "lang"), read(key + "title"))
+                    .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Track $number" }
+                tracks.put(JSONObject().put("type", type).put("id", number)
+                    .put("title", title).put("selected", read(key + "selected") == "yes"))
+            }
+        }
+        if (now - lastStats >= 1000) {
+            lastStats = now
+            stats = JSONObject()
+                .put("codec", read("video-format"))
+                .put("decoder", read("hwdec-current") ?: "no")
+                .put("resolution", "${read("width") ?: "?"} × ${read("height") ?: "?"}")
+                .put("dropped", read("frame-drop-count"))
+                .put("decoderDropped", read("decoder-frame-drop-count"))
+                .put("sync", read("avsync")?.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toInt() })
+        }
+        emit(JSONObject().put("stats", stats).put("type", "player").put("id", id).put("paused", paused)
+            .put("position", position).put("duration", duration).put("tracks", tracks))
+    }
+
+    private fun save() {
+        if (!changed) return
+        library.save(id, position, duration)
+        changed = false
+        lastSave = SystemClock.elapsedRealtime()
+    }
+
+    override fun close() {
+        try {
+            save()
+        } finally {
+            if (handle != 0L) Engine.destroy(handle)
+            handle = 0L
+            files.forEach { runCatching { it.close() } }
+            files.clear()
+        }
+    }
+}

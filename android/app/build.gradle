@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application' version '8.10.1'
+    id 'org.jetbrains.kotlin.android' version '2.1.21'
+}
+
+android {
+    namespace 'dev.anime.player'
+    compileSdk 36
+    testOptions.unitTests.includeAndroidResources = true
+    ndkVersion "27.0.12077973"
+    defaultConfig {
+        applicationId 'dev.anime.player'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+    sourceSets.main {
+        jniLibs.srcDir '../vendor'
+        assets.srcDir 'build/web'
+        res.srcDir '../../src-tauri/icons/android'
+    }
+    externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.15.1'
+}
+
+def engine = tasks.register('prepareEngine', Exec) {
+    workingDir rootDir
+    commandLine 'bash', 'prepare.sh'
+    inputs.file '../prepare.sh'
+    outputs.dir '../vendor'
+}
+def web = tasks.register('bundleWeb', Exec) {
+    workingDir rootDir.parentFile
+    commandLine 'node', 'node_modules/vite/bin/vite.js', 'build', 'android/ui',
+        '--base', './', '--outDir', '../app/build/web', '--emptyOutDir'
+    inputs.dir '../ui'
+    inputs.dir '../../src'
+    inputs.file '../../package-lock.json'
+    outputs.dir 'build/web'
+}
+preBuild.dependsOn engine, web
+tasks.configureEach {
+    if (name.startsWith('configureCMake')) dependsOn engine
+}
+
+tasks.withType(Test).configureEach {
+    systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    systemProperty 'user.home', gradle.gradleUserHomeDir.absolutePath
+}

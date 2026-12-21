@@ -1,0 +1,267 @@
+package dev.anime.player
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.*
+import android.graphics.Color
+import android.media.*
+import android.os.*
+import android.util.Log
+import android.view.*
+import android.webkit.*
+import android.widget.FrameLayout
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+class MainActivity : Activity(), SurfaceHolder.Callback {
+    private val worker = Executors.newSingleThreadScheduledExecutor()
+    private val artwork by lazy { Artwork(contentResolver) }
+    private val catalog = lazy { Library(applicationContext) }
+    private val library by catalog
+    private lateinit var web: WebView
+    private lateinit var root: FrameLayout
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+    private val focus by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+            .setOnAudioFocusChangeListener { if (it < 0) enqueue { playback?.pause() } }
+            .build()
+    }
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = enqueue { playback?.pause() }
+    }
+
+    // Worker-owned state. A surface can disappear while the app is backgrounded.
+    private var screen: Surface? = null
+    private var width = 0
+    private var height = 0
+    private var requested: String? = null
+    private var playback: Playback? = null
+    private var startPaused = false
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        root = FrameLayout(this)
+        root.setBackgroundColor(Color.BLACK)
+        root.addView(SurfaceView(this).apply { holder.addCallback(this@MainActivity) })
+        web = WebView(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            settings.javaScriptEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            webViewClient = LocalAssets()
+            addJavascriptInterface(object {
+                @JavascriptInterface
+                fun post(json: String) {
+                    runOnUiThread { if (!isDestroyed) dispatch(JSONObject(json)) }
+                }
+            }, "Native")
+        }
+        root.addView(web)
+        setContentView(root)
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            root.setOnApplyWindowInsetsListener { v, insets ->
+                val padding = insets.getInsets(WindowInsets.Type.systemBars() or
+                    WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                v.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+                WindowInsets.CONSUMED
+            }
+            window.insetsController?.systemBarsBehavior =
+                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
+            ) { event("back") }
+        }
+        registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        web.loadUrl("https://appassets.androidplatform.net/index.html")
+        worker.scheduleWithFixedDelay({ guarded { playback?.tick() } }, 250, 300, TimeUnit.MILLISECONDS)
+    }
+
+    // Only the bundled, read-only Vite output can reach the bridge.
+    private inner class LocalAssets : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+            val url = request.url
+            val path = url.path.orEmpty().removePrefix("/")
+            if (url.scheme == "https" && url.authority == "appassets.androidplatform.net" &&
+                path.startsWith("cover/")) {
+                artwork.open(path.removePrefix("cover/"))?.let {
+                    return WebResourceResponse("image/jpeg", null, it)
+                }
+            }
+            val mime = when {
+                path == "index.html" -> "text/html"
+                path.startsWith("assets/") && path.endsWith(".js") -> "text/javascript"
+                path.startsWith("assets/") && path.endsWith(".css") -> "text/css"
+                else -> null
+            }
+            if (url.scheme == "https" && url.authority == "appassets.androidplatform.net" &&
+                mime != null && !path.contains("..")) {
+                runCatching { assets.open(path) }.getOrNull()?.let { return WebResourceResponse(mime, "UTF-8", it) }
+            }
+            return WebResourceResponse("text/plain", "UTF-8", 404, "Missing", emptyMap(), null)
+        }
+    }
+
+    private fun emit(data: JSONObject) {
+        val json = data.toString()
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            if (data.optString("type") == "player") root.keepScreenOn = !data.getBoolean("paused")
+            web.evaluateJavascript("window.receive?.($json)", null)
+        }
+    }
+
+    private fun event(type: String) = emit(JSONObject().put("type", type))
+
+    private fun guarded(action: () -> Unit) {
+        try {
+            action()
+        } catch (e: Exception) {
+            Log.e("AnimePlayer", "Operation failed", e)
+            val playing = requested != null
+            if (playing) {
+                requested = null
+                runCatching { stopPlayback() }
+                runOnUiThread { immersive(false) }
+            }
+            emit(JSONObject().put("type", "error").put("message", if (playing)
+                "Couldn’t play this file. Check storage access and try again."
+                else "Couldn’t read this folder. Check access and add it again."))
+        }
+    }
+
+    private fun enqueue(action: () -> Unit) {
+        if (!worker.isShutdown) worker.execute { guarded(action) }
+    }
+
+    private fun rescan(action: () -> Unit) {
+        emit(library.snapshot(artwork).put("scanning", true))
+        try { action() } finally { snapshot() }
+    }
+    private fun snapshot() = emit(library.snapshot(artwork).put("scanning", false))
+
+    private fun immersive(enabled: Boolean) {
+        if (isDestroyed) return
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bars = WindowInsets.Type.systemBars()
+            if (enabled) window.insetsController?.hide(bars) else window.insetsController?.show(bars)
+        }
+        artwork.suspended = enabled
+        if (!enabled) {
+            audio.abandonAudioFocusRequest(focus)
+            root.keepScreenOn = false
+        }
+    }
+
+    private fun dispatch(message: JSONObject) {
+        when (val action = message.getString("action")) {
+            "ready" -> enqueue { snapshot() }
+            "addFolder" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 1)
+            "scan" -> enqueue { rescan { library.scan() } }
+            "forget" -> enqueue { library.forget(message.getString("id")); snapshot() }
+            "play" -> {
+                immersive(true)
+                val granted = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                enqueue {
+                    stopPlayback()
+                    requested = message.getString("id")
+                    startPaused = !granted
+                    attach()
+                }
+            }
+            "close" -> {
+                immersive(false)
+                enqueue {
+                    requested = null
+                    stopPlayback()
+                    event("closed")
+                    snapshot()
+                }
+            }
+            "toggle", "seek", "track" -> {
+                if (action == "toggle") audio.requestAudioFocus(focus)
+                enqueue { playback?.control(message) }
+            }
+            "exit" -> finish()
+        }
+    }
+
+    @Deprecated("Legacy folder picker result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 1 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        enqueue {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            rescan { library.add(uri) }
+        }
+    }
+
+    private fun attach() {
+        val surface = screen?.takeIf { it.isValid } ?: return
+        val id = requested ?: return
+        val current = playback
+        if (current != null) current.resize(width, height)
+        else {
+            val session = Playback(applicationContext, library, id, ::emit)
+            playback = session
+            try {
+                session.open(surface, width, height, startPaused)
+            } catch (e: LinkageError) {
+                throw IllegalStateException("Cannot load ARM64 player libraries", e)
+            }
+        }
+    }
+    private fun stopPlayback() {
+        val session = playback
+        playback = null
+        session?.close()
+    }
+    override fun surfaceCreated(holder: SurfaceHolder) = Unit
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
+        val surface = holder.surface
+        enqueue {
+            screen = surface
+            width = w
+            height = h
+            attach()
+        }
+    }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        enqueue {
+            screen = null
+            startPaused = true
+            stopPlayback()
+        }
+    }
+
+    @Deprecated("Legacy Android back")
+    override fun onBackPressed() = event("back")
+
+    override fun onPause() {
+        enqueue { startPaused = true; playback?.pause() }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(noisy)
+        audio.abandonAudioFocusRequest(focus)
+        enqueue {
+            stopPlayback()
+            if (catalog.isInitialized()) library.close()
+        }
+        worker.shutdown()
+        root.removeView(web)
+        web.destroy()
+        super.onDestroy()
+    }
+}

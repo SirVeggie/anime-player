@@ -1,0 +1,337 @@
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { post, type Episode, type PlayerEvent, type Track } from "./bridge";
+import { formatTime } from "./format";
+import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconForward, IconNext, IconPause, IconPlay, IconReplay, IconSubtitles } from "./Icons";
+
+export interface PlayerSession {
+  id: string;
+  state: PlayerEvent | null;
+  error: string | null;
+  /** performance.now() when state arrived, for interpolating position. */
+  receivedAt: number;
+}
+
+const HIDE_AFTER_MS = 3500;
+const DOUBLE_TAP_MS = 280;
+const SKIP_SECONDS = 10;
+
+export function Player(props: {
+  session: PlayerSession;
+  episode: Episode | null;
+  next: Episode | null;
+  onClose: () => void;
+  onNext?: () => void;
+  backRef: MutableRefObject<(() => boolean) | null>;
+}) {
+  const { session, episode } = props;
+  const st = session.state;
+  const loading = !st && !session.error;
+  const paused = st?.paused ?? true;
+  const duration = st?.duration ?? episode?.duration ?? 0;
+
+  const [visible, setVisible] = useState(true);
+  const [menu, setMenu] = useState<"audio" | "sub" | "info" | null>(null);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [pendingSeek, setPendingSeek] = useState<{ to: number; at: number } | null>(null);
+  const [flash, setFlash] = useState<{ side: "left" | "right"; key: number } | null>(null);
+  const [, setTick] = useState(0);
+
+  // Live position: interpolate between native updates while playing.
+  let position = st ? st.position + (st.paused ? 0 : (performance.now() - session.receivedAt) / 1000) : episode?.position ?? 0;
+  if (pendingSeek) position = pendingSeek.to + (paused ? 0 : (performance.now() - pendingSeek.at) / 1000);
+  if (duration > 0) position = Math.min(position, duration);
+  const shown = scrub ?? position;
+
+  useEffect(() => {
+    if (paused || !st) return;
+    const t = setInterval(() => setTick((n) => n + 1), 250);
+    return () => clearInterval(t);
+  }, [paused, st]);
+
+  // Drop the optimistic seek once native reports a position near it.
+  useEffect(() => {
+    if (!pendingSeek || !st) return;
+    if (Math.abs(st.position - pendingSeek.to) < 2 || performance.now() - pendingSeek.at > 2500) setPendingSeek(null);
+  }, [st, pendingSeek]);
+
+  // Auto-hide.
+  const hideTimer = useRef<number | undefined>(undefined);
+  const poke = useCallback(() => {
+    setVisible(true);
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setVisible(false), HIDE_AFTER_MS);
+  }, []);
+  const keepVisible = loading || !!session.error || paused || menu !== null || scrub !== null;
+  useEffect(() => {
+    if (keepVisible) {
+      window.clearTimeout(hideTimer.current);
+      setVisible(true);
+    } else poke();
+    return () => window.clearTimeout(hideTimer.current);
+  }, [keepVisible, poke]);
+
+  useEffect(() => {
+    props.backRef.current = () => {
+      if (menu) {
+        setMenu(null);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      props.backRef.current = null;
+    };
+  }, [menu, props.backRef]);
+
+  const seekTo = useCallback(
+    (seconds: number) => {
+      const to = Math.max(0, duration > 0 ? Math.min(seconds, duration - 1) : seconds);
+      setPendingSeek({ to, at: performance.now() });
+      post({ action: "seek", seconds: to });
+    },
+    [duration],
+  );
+
+  const toggle = () => {
+    post({ action: "toggle" });
+    poke();
+  };
+
+  // Tap surface: single tap toggles controls; double tap on a side skips.
+  const lastTap = useRef<{ t: number; x: number } | null>(null);
+  const tapTimer = useRef<number | undefined>(undefined);
+  const onSurfaceTap = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || !st) {
+      if (!st) setVisible(true);
+      return;
+    }
+    const now = performance.now();
+    const w = e.currentTarget.clientWidth;
+    const side = e.clientX < w * 0.4 ? "left" : e.clientX > w * 0.6 ? "right" : null;
+    const prev = lastTap.current;
+    if (prev && now - prev.t < DOUBLE_TAP_MS && side) {
+      window.clearTimeout(tapTimer.current);
+      lastTap.current = { t: now, x: e.clientX }; // allow chained taps
+      seekTo(position + (side === "left" ? -SKIP_SECONDS : SKIP_SECONDS));
+      setFlash({ side, key: now });
+      return;
+    }
+    lastTap.current = { t: now, x: e.clientX };
+    window.clearTimeout(tapTimer.current);
+    tapTimer.current = window.setTimeout(() => {
+      if (visible && !keepVisible) setVisible(false);
+      else poke();
+    }, side ? DOUBLE_TAP_MS : 0);
+  };
+
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 600);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  const tracks = st?.tracks ?? [];
+  const audio = tracks.filter((t) => t.type === "audio");
+  const subs = tracks.filter((t) => t.type === "sub");
+  const nearEnd = props.next && duration > 0 && duration - position < 120;
+
+  return (
+    <div className={`player${visible ? " controls-on" : ""}`}>
+      <div className="player-surface" onPointerUp={onSurfaceTap} />
+
+      {flash && (
+        <div key={flash.key} className={`skip-flash ${flash.side}`}>
+          {flash.side === "left" ? <IconReplay /> : <IconForward />}
+          <span>{flash.side === "left" ? "−" : "+"}{SKIP_SECONDS}s</span>
+        </div>
+      )}
+
+      {/* Close stays reachable whatever the state. */}
+      <div className="player-top" onPointerDown={poke}>
+        <button className="icon-btn on-video" aria-label="Close player" onClick={props.onClose}>
+          <IconBack />
+        </button>
+        <div className="player-title">
+          <span className="player-series ellipsis">{episode?.series ?? ""}</span>
+          <span className="player-ep ellipsis">{episode?.title ?? "Loading…"}</span>
+        </div>
+        {st && (
+          <div className="player-top-actions">
+            <button className="icon-btn on-video" aria-label="Playback info" onClick={() => setMenu("info")}>
+              <IconInfo />
+            </button>
+            <button className="icon-btn on-video" aria-label="Audio tracks" disabled={audio.length === 0} onClick={() => setMenu("audio")}>
+              <IconAudio />
+            </button>
+            <button className="icon-btn on-video" aria-label="Subtitles" onClick={() => setMenu("sub")}>
+              <IconSubtitles />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {loading && (
+        <div className="player-center">
+          <div className="spinner large" />
+        </div>
+      )}
+
+      {session.error && (
+        <div className="player-center">
+          <div className="player-error">
+            <h3>Playback failed</h3>
+            <p>{session.error}</p>
+            <button className="btn primary" onClick={props.onClose}>
+              <IconClose /> Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {st && !session.error && (
+        <div className="player-center transport" onPointerDown={poke}>
+          <button className="round-btn" aria-label="Back 10 seconds" onClick={() => { seekTo(position - SKIP_SECONDS); poke(); }}>
+            <IconReplay />
+          </button>
+          <button className="round-btn big" aria-label={paused ? "Play" : "Pause"} onClick={toggle}>
+            {paused ? <IconPlay size={34} /> : <IconPause size={34} />}
+          </button>
+          <button className="round-btn" aria-label="Forward 10 seconds" onClick={() => { seekTo(position + SKIP_SECONDS); poke(); }}>
+            <IconForward />
+          </button>
+        </div>
+      )}
+
+      {st && !session.error && (
+        <div className="player-bottom" onPointerDown={poke}>
+          {nearEnd && props.onNext && (
+            <button className="btn next-btn" onClick={props.onNext}>
+              <IconNext /> Next: <span className="ellipsis">{props.next!.title}</span>
+            </button>
+          )}
+          <div className="time-row">
+            <span>{formatTime(shown)}</span>
+            <span className="muted">−{formatTime(Math.max(0, duration - shown))}</span>
+          </div>
+          <SeekBar
+            position={shown}
+            duration={duration}
+            onScrub={setScrub}
+            onCommit={(s) => {
+              setScrub(null);
+              seekTo(s);
+            }}
+          />
+        </div>
+      )}
+
+      {menu === "info" && (
+        <div className="sheet-backdrop player-sheet" onClick={() => setMenu(null)}>
+          <div className="sheet" role="dialog" aria-label="Playback info" onClick={(e) => e.stopPropagation()}>
+            <div className="stats-heading">
+              <h3>Playback info</h3>
+              <button className="icon-btn" aria-label="Close info" onClick={() => setMenu(null)}><IconClose /></button>
+            </div>
+            {st?.stats && <dl className="stats">
+              <dt>Video</dt><dd>{st.stats.codec} · {st.stats.resolution}</dd>
+              <dt>Decoder</dt><dd>{st.stats.decoder === "no" ? "Software" : st.stats.decoder}</dd>
+              <dt>Dropped in decoder</dt><dd>{st.stats.decoderDropped ?? "—"}</dd>
+              <dt>Dropped in output</dt><dd>{st.stats.dropped ?? "—"}</dd>
+              <dt>A/V offset</dt><dd>{st.stats.sync == null ? "—" : st.stats.sync + " ms"}</dd>
+            </dl>}
+          </div>
+        </div>
+      )}
+      {(menu === "audio" || menu === "sub") && (
+        <TrackMenu
+          title={menu === "audio" ? "Audio" : "Subtitles"}
+          tracks={menu === "audio" ? audio : subs}
+          allowOff={menu === "sub"}
+          onPick={(id) => {
+            post({ action: "track", type: menu, id });
+            setMenu(null);
+          }}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function SeekBar(props: { position: number; duration: number; onScrub: (s: number | null) => void; onCommit: (s: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const last = useRef(0);
+  const at = (clientX: number) => {
+    const r = ref.current!.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * props.duration;
+  };
+  const pct = props.duration > 0 ? (props.position / props.duration) * 100 : 0;
+  return (
+    <div
+      ref={ref}
+      className="seekbar"
+      role="slider"
+      aria-valuemin={0}
+      aria-valuemax={props.duration}
+      aria-valuenow={Math.round(props.position)}
+      onPointerDown={(e) => {
+        if (props.duration <= 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        dragging.current = true;
+        last.current = at(e.clientX);
+        props.onScrub(last.current);
+      }}
+      onPointerMove={(e) => {
+        if (!dragging.current) return;
+        last.current = at(e.clientX);
+        props.onScrub(last.current);
+      }}
+      onPointerUp={() => {
+        if (!dragging.current) return;
+        dragging.current = false;
+        props.onCommit(last.current);
+      }}
+      onPointerCancel={() => {
+        dragging.current = false;
+        props.onScrub(null);
+      }}
+    >
+      <div className="seek-track">
+        <div className="seek-fill" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="seek-thumb" style={{ left: `${pct}%` }} />
+    </div>
+  );
+}
+
+function TrackMenu(props: { title: string; tracks: Track[]; allowOff: boolean; onPick: (id: number) => void; onClose: () => void }) {
+  const noneSelected = !props.tracks.some((t) => t.selected);
+  return (
+    <div className="sheet-backdrop player-sheet" onClick={props.onClose}>
+      <div className="sheet" role="dialog" aria-label={props.title} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" />
+        <h3 className="sheet-title">{props.title}</h3>
+        <ul className="track-list">
+          {props.allowOff && (
+            <li>
+              <button className={`track-row${noneSelected ? " selected" : ""}`} onClick={() => props.onPick(-1)}>
+                <span className="track-check">{noneSelected && <IconCheck />}</span>
+                Off
+              </button>
+            </li>
+          )}
+          {props.tracks.map((t) => (
+            <li key={t.id}>
+              <button className={`track-row${t.selected ? " selected" : ""}`} onClick={() => props.onPick(t.id)}>
+                <span className="track-check">{t.selected && <IconCheck />}</span>
+                {t.title || `Track ${t.id}`}
+              </button>
+            </li>
+          ))}
+          {props.tracks.length === 0 && !props.allowOff && <li className="sheet-empty">No tracks</li>}
+        </ul>
+      </div>
+    </div>
+  );
+}
