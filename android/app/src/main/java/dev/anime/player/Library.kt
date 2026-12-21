@@ -32,13 +32,24 @@ class Library(private val context: Context) {
         edit.apply()
     }
 
-    // Only keep the series metadata and unambiguous aliases for imported files.
+    private val timing = context.getSharedPreferences("op-ed", Context.MODE_PRIVATE)
+
+    fun setAutoSkip(series: String, enabled: Boolean) {
+        timing.edit().putBoolean("auto:$series", enabled).apply()
+    }
+
+    // Only match imported videos by unambiguous filenames in both libraries.
     fun updateCategories(data: JSONObject) {
         val titles = data.getJSONArray("series")
         val files = data.getJSONArray("files")
+        val byName = mutableMapOf<String, JSONObject?>()
+        val byId = mutableMapOf<String, JSONObject>()
         val names = mutableMapOf<String, MutableSet<String>>()
         for (i in 0 until files.length()) {
             val item = files.getJSONObject(i)
+            val name = item.getString("name")
+            byName[name] = if (byName.containsKey(name)) null else item
+            if (item.has("id")) byId["pc-" + item.getString("id")] = item
             names.getOrPut(item.getString("name")) { mutableSetOf() }.add(item.getString("series"))
         }
         val matches = mutableMapOf<String, MutableSet<String>>()
@@ -48,6 +59,24 @@ class Library(private val context: Context) {
                 matches.getOrPut(c.getString(0)) { mutableSetOf() }.addAll(options)
             }
         }
+        val cache = timing.edit()
+        val local = mutableListOf<Pair<String,String>>()
+        db.rawQuery("SELECT id,path FROM episodes", null).use { c ->
+            while (c.moveToNext()) local.add(c.getString(0) to c.getString(1).substringAfterLast('/'))
+        }
+        val counts = local.groupingBy { it.second }.eachCount()
+        for ((id, name) in local) {
+            val item = if (id.startsWith("pc-")) byId[id] else byName[name]?.takeIf { counts[name] == 1 }
+            if (item != null && item.has("id")) {
+                cache.putString("pc:$id", item.getString("id"))
+                cache.putString("title:$id", item.getString("series"))
+                cache.putString("segments:$id", item.optJSONArray("segments")?.toString() ?: "[]")
+            } else if (!id.startsWith("pc-")) {
+                cache.remove("pc:$id").remove("title:$id")
+                if (byName.containsKey(name)) cache.remove("segments:$id")
+            }
+        }
+        cache.apply()
         val edit = categories.edit().putString("order", data.getJSONArray("categories").toString())
         for ((name, candidates) in matches) {
             if (candidates.size == 1) edit.putString("alias:$name", candidates.first())
@@ -150,7 +179,12 @@ class Library(private val context: Context) {
                         if (it.isEmpty()) "" else " - $it"
                     } else c.getString(1)
                 val position = persistedPosition(c.getDouble(3), c.getDouble(4))
+                val id = c.getString(0)
                 episodes.put(JSONObject().put("art", source.first)
+                    .put("pcId", if (id.startsWith("pc-")) id.removePrefix("pc-") else timing.getString("pc:$id", null))
+                    .put("pcSeries", if (id.startsWith("pc-")) series else timing.getString("title:$id", null))
+                    .put("autoSkip", timing.getBoolean("auto:$series", false))
+                    .put("segments", JSONArray(timing.getString("segments:$id", "[]")))
                     .put("filePath", roots[c.getString(9)]?.let { "$it/${c.getString(8)}" })
                     .put("writable", c.getString(9) in writable)
                     .put("number", display).put("name", c.getString(8).substringAfterLast('/'))
@@ -180,6 +214,10 @@ class Library(private val context: Context) {
     }
 
     fun indexDownload(item: JSONObject, file: java.io.File) {
+        val key = "segments:pc-" + item.getString("id")
+        if (!timing.contains(key) && item.has("segments")) {
+            timing.edit().putString(key, item.getJSONArray("segments").toString()).apply()
+        }
         val number = item.optDouble("number")
         val title = if (number.isFinite()) "Episode " + number.toString().removeSuffix(".0")
             else EpisodeName.stem(item.getString("name"))

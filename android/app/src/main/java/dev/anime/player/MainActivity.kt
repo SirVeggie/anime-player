@@ -234,7 +234,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             "ready" -> {
                 transfers.value.restore()
             }
-            "pc", "download", "stopDownloads", "removeDownload", "storage", "clearQueue" -> transfers.value.handle(message)
+            "removal", "analysis", "pc", "download", "stopDownloads", "removeDownload", "storage", "clearQueue" -> transfers.value.handle(message)
+            "autoSkip" -> enqueue {
+                library.setAutoSkip(message.getString("series"), message.getBoolean("enabled"))
+                snapshot()
+            }
             "assignCategory" -> enqueue {
                 library.assign(message.getString("series"), message.getString("category"))
                 snapshot()
@@ -252,6 +256,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                             Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 2)
                 }
+            }
+            "deleteOriginals" -> enqueue {
+                val ids = message.getJSONArray("ids")
+                var failed = 0
+                for (i in 0 until ids.length()) {
+                    try {
+                        library.deleteOriginal(ids.getString(i))
+                    } catch (_: Exception) { failed++ }
+                }
+                snapshot()
+                if (failed > 0) fileError("Couldn’t remove $failed local file(s). Check access and rescan.")
             }
             "deleteOriginal" -> enqueue {
                 try {

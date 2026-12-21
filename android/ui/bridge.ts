@@ -5,7 +5,15 @@ export interface Folder {
   name: string;
 }
 
+export interface Segment { kind: "op" | "ed"; start: number; end: number }
+export interface Removal { type: "removal"; id: string; message?: string; title?: string; count?: number; moved?: number; token?: string }
+export interface Analysis { type: "analysis"; id: string; state: "running" | "done" | "failed" | "idle" | "waiting"; message: string }
+
 export interface Episode extends Details {
+  pcId?: string;
+  pcSeries?: string;
+  segments?: Segment[];
+  autoSkip?: boolean;
   customCategory?: boolean;
   art?: string;
   number?: number;
@@ -76,6 +84,8 @@ export interface Transfer {
 }
 
 export type NativeEvent =
+  | Removal
+  | Analysis
   | Transfer
   | LibraryEvent
   | PlayerEvent
@@ -84,6 +94,10 @@ export type NativeEvent =
   | { type: "back" };
 
 export type NativeAction =
+  | { action: "removal"; id: string; token?: string }
+  | { action: "deleteOriginals"; ids: string[] }
+  | { action: "autoSkip"; series: string; enabled: boolean }
+  | { action: "analysis"; id: string; start: boolean }
   | { action: "pc" | "stopDownloads" }
   | { action: "download"; ids: string[] }
   | { action: "grantFolder" | "deleteOriginal"; id: string }

@@ -84,7 +84,7 @@ asks for confirmation before installing. Playback never requires a connection.
 
 ## Private PC downloads
 
-The same Linux process (Node 24) reads anime-player.db in read-only mode.
+The same Linux process (Node 24) opens anime-player.db read-only for browsing and downloads.
 Set ANIME_PLAYER_DATA_DIR if the desktop app overrides its XDG data folder.
 The desktop app may be closed. Keep the PC, disks and Tailscale online.
 Put the permitted Tailscale IPv4 addresses in the ignored
@@ -116,10 +116,39 @@ progress and never deletes the PC original or an imported SAF file.
 Uninstalling or clearing app data removes private downloads. Embedded
 tracks travel with the video. External subtitle files are not copied.
 The server reads only indexed, present video files under registered roots.
-It does not offer library edits, uploads or watch-progress sync.
+Uploads and watch-progress sync are not supported.
 
 Run `node --test android/pc-library.test.mjs` to check the HTTP routes
 against a temporary SQLite database and media fixtures.
+
+## Series settings and PC actions
+
+The top-right menu on a series page offers per-series auto-skip (off by default),
+manual detection, marker refresh and storage controls. Previously downloaded files
+get markers on the next PC refresh. Imported videos match by unique filename.
+Gold indicates an opening and purple indicates an ending. Auto-skip fires once
+per kind per playback so seeking back lets you watch a skipped sequence.
+
+Only devices listed in both `.android.local/updates/peers` and
+`.android.local/updates/managers` can start detection or trash PC videos.
+Keep both files private. A manager grant trusts the entire Tailscale device.
+Restart the service after editing either list.
+
+Build the Linux worker from the repo root with `bash android/build-detector.sh`
+using the desktop Rust and CEF build environment. The feed runs one detector
+at a time using local ffmpeg, ffprobe and fpcalc. The worker uses the PC
+database and fingerprint cache even when the desktop UI is closed. Avoid
+running desktop detection on the same series simultaneously. At least two
+episodes are required. If the Android app closes, refresh from PC after the
+job finishes to retrieve its markers for offline use.
+
+Remove from device deletes downloaded and imported videos for the selected
+series after confirmation. Delete series additionally confirms a versioned
+list of PC episodes and moves those videos to Linux Trash using gio. There
+is no permanent-delete fallback on PC. A failed or partial PC operation keeps
+device files. Check Trash and refresh the library if the connection drops
+during confirmation. Device originals may be permanently deleted by Android.
+The actions do not delete sidecars or folders.
 
 ## Categories and artwork
 
@@ -128,7 +157,7 @@ and poster references. The device caches artwork as it is viewed and preloads
 covers for local matches. Library reads the cache offline, falling back to
 video frames. Matches prefer the series title, then an unambiguous exact
 filename. On a series page, tap the category to override it locally or
-return to Automatic. The PC database stays read-only.
+return to Automatic. Category overrides do not change the PC database.
 
 The feed serves artwork only to the same allowed peers as videos. It uses
 cached custom thumbnails, AniList covers and first-episode thumbnails in

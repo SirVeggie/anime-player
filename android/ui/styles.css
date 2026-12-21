@@ -731,3 +731,19 @@ html.playing { color-scheme: normal; }
 .storage { margin-top: 18px; padding-top: 14px; border-top: 1px solid #ffffff20; display: grid; gap: 10px; }
 .storage label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .storage input { width: 100px; font: inherit; background: var(--surface-3); border: none; border-radius: 6px; padding: 10px; }
+
+.series-settings { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.series-settings p { color: var(--text-muted); line-height: 1.45; font-size: 14px; }
+.series-settings .warning { color: var(--danger); }
+.series-settings label { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.series-settings input { width: 21px; height: 21px; accent-color: var(--progress-color); }
+.series-settings hr { border: 0; border-top: 1px solid #ffffff20; margin: 4px 0; }
+.series-settings summary { cursor: pointer; }
+.series-settings .sheet-actions { flex-wrap: wrap; margin-top: 4px; }
+.series-settings .btn { white-space: normal; }
+.segment { position: absolute; top: 0; bottom: 0; background: #ffce75; pointer-events: none; }
+.segment.ed { background: #c4a4ff; }
+.segment-skip { position: absolute; right: var(--pad); bottom: 8%; z-index: 3; background: #101725e6; }
+.segment-skip svg { width: 18px; height: 18px; }
+.controls-on .segment-skip { bottom: 148px; }
+@media (max-height: 500px) { .controls-on .segment-skip { bottom: 108px; } }

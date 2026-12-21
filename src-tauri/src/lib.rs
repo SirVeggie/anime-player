@@ -781,3 +781,37 @@ pub fn run() {
     }
     result.expect("error while running tauri application");
 }
+
+/// Run the same fingerprint and detection passes as the desktop without opening a window.
+pub fn detect_mobile_series(id: i64) -> Result<(), String> {
+    let db = db::AppDatabase::open_portable()?;
+    let (episodes, incremental) = db.with_conn(|conn| {
+        let episodes = op_ed::list_anime_episodes(conn, id)?;
+        if episodes.len() < 2 {
+            return Err("At least two episodes are required".into());
+        }
+        let mut query = conn.prepare(
+            "SELECT r.path FROM episodes e JOIN root_folders r ON r.id=e.root_folder_id
+             JOIN anime a ON a.id=e.anime_id WHERE e.id=? AND e.pending_delete=0 AND a.pending_delete=0",
+        ).map_err(|e| e.to_string())?;
+        for ep in &episodes {
+            let root: String = query.query_row([ep.id], |r| r.get(0)).map_err(|e| e.to_string())?;
+            let path = std::fs::canonicalize(&ep.path).map_err(|e| e.to_string())?;
+            if !path.is_file() || !path.starts_with(std::fs::canonicalize(root).map_err(|e| e.to_string())?) {
+                return Err("Episode unavailable".into());
+            }
+        }
+        Ok((episodes, op_ed::anime_redetect_full_pass_only(conn, id)?))
+    })?;
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let ids: Vec<_> = episodes.iter().map(|ep| ep.id).collect();
+    for (index, ep) in episodes.iter().enumerate() {
+        println!("Fingerprinting {}/{}", index + 1, episodes.len());
+        op_ed::run_episode_chroma_fingerprint(ep, &cancel, |_, _, _| {})?;
+    }
+    for plan in op_ed::plan_op_ed_detect_jobs(&ids, incremental) {
+        println!("{}", plan.batch_name);
+        op_ed::run_op_ed_detect_job(&db, id, &plan.episode_ids, plan.options, &cancel, |_, _, _| {})?;
+    }
+    Ok(())
+}

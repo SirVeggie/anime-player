@@ -4,7 +4,8 @@ import { formatRemaining, groupSeries, isInProgress, isWatched, progressOf, seri
 import { IconBack, IconCheck, IconFolder, IconPlay, IconPlus, IconRefresh, IconTrash } from "./Icons";
 import { Poster, CategoryBar, sections } from "./Collection";
 import { PcLibrary, DownloadStatus, size } from "./PcLibrary";
-import type { Transfer } from "./bridge";
+import { SeriesSettings, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
+import type { Analysis, Removal, Transfer } from "./bridge";
 import { Player, type PlayerSession } from "./Player";
 
 interface Library {
@@ -29,6 +30,12 @@ export function App() {
   const [removeId, setRemove] = useState<string | null>(null);
   const remove = removeId ? library.episodes.find(ep => ep.id === removeId) : undefined;
   const downloaded = remove?.id.startsWith("pc-");
+  const [menu, setMenu] = useState<SeriesMenu | null>(null);
+  const [review, setReview] = useState<Removal>();
+  const [analysis, setAnalysis] = useState<Analysis>();
+  const pending = useRef<{ id: string; files: LocalFiles } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const closeMenu = () => { if (!pending.current) { setMenu(null); setReview(undefined); } };
   const [pc, setPc] = useState(false);
   const [remoteSeries, setRemoteSeries] = useState<string | null>(null);
   const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "", free: 0 });
@@ -37,8 +44,8 @@ export function App() {
     post({ action: "pc" });
   };
   // Back handling reads the latest UI state without re-installing the bridge.
-  const state = useRef({ seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing, remove });
-  state.current = { seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing, remove };
+  const state = useRef({ seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing, remove, menu });
+  state.current = { seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing, remove, menu };
   const playerBack = useRef<(() => boolean) | null>(null);
 
   const closePlayer = useCallback(() => {
@@ -48,6 +55,29 @@ export function App() {
 
   const handle = useCallback((event: NativeEvent) => {
     switch (event.type) {
+      case "removal": {
+        const request = pending.current;
+        if (!request) { setReview(event); break; }
+        if (event.id !== request.id) break;
+        pending.current = null;
+        setBusy(false);
+        closeMenu();
+        if (event.moved && event.moved === event.count) {
+          removeLocal(request.files);
+          setToast("PC videos moved to Trash. Removing local files.");
+        } else {
+          setToast(event.message ?? `Moved ${event.moved} of ${event.count} PC videos. Local files kept.`);
+        }
+        post({action:"pc"});
+        break;
+      }
+      case "analysis":
+        setAnalysis(event);
+        if (event.state === "done") {
+          setToast("OP/ED detection finished. Refreshing markers.");
+          post({action:"pc"});
+        }
+        break;
       case "transfer":
         setTransfer(t => ({ ...event, categories: event.categories ?? t.categories, series: event.series ?? t.series, catalog: event.catalog ?? t.catalog, saved: event.saved ?? t.saved }));
         break;
@@ -69,6 +99,7 @@ export function App() {
         if (s.session) {
           if (!playerBack.current?.()) closePlayer();
         } else if (s.remove) setRemove(null);
+        else if (s.menu) closeMenu();
         else if (s.editing) setEditing(false);
         else if (s.confirmForget) setConfirmForget(null);
         else if (s.foldersOpen) setFoldersOpen(false);
@@ -82,6 +113,12 @@ export function App() {
   }, [closePlayer]);
 
   useEffect(() => connect(handle), [handle]);
+
+  useEffect(() => {
+    if (analysis?.state !== "running") return;
+    const timer = window.setTimeout(() => post({action:"analysis", id:analysis.id, start:false}), 4000);
+    return () => clearTimeout(timer);
+  }, [analysis]);
 
   useEffect(() => {
     if (!toast) return;
@@ -102,7 +139,7 @@ export function App() {
   const current = seriesName ? series.find((s) => s.name === seriesName) ?? null : null;
 
   useEffect(() => {
-    if (seriesName && !current) setSeriesName(null);
+    if (seriesName && !current) { setSeriesName(null); closeMenu(); }
     if (removeId && !remove) setRemove(null);
   }, [seriesName, current, removeId, remove]);
 
@@ -138,7 +175,7 @@ export function App() {
             post({ action: "download", ids });
           }} />
       ) : current ? (
-        <SeriesView transfer={transfer} remove={setRemove} edit={() => setEditing(true)} series={current} onBack={() => setSeriesName(null)} onPlay={play} />
+        <SeriesView settings={() => setMenu("settings")} transfer={transfer} remove={setRemove} edit={() => setEditing(true)} series={current} onBack={() => setSeriesName(null)} onPlay={play} />
       ) : (
         <LibraryView
           category={category} changeCategory={setCategory}
@@ -175,6 +212,23 @@ export function App() {
           </div>
         </div>
       </div>}
+
+      {menu && current && <Sheet title={menu === "settings" ? "Series settings" : menu === "device" ? "Remove from device?" : "Delete series?"} onClose={closeMenu}>
+        <SeriesSettings series={current} transfer={transfer} menu={menu} change={setMenu}
+          analysis={analysis} review={review} busy={busy} refresh={refreshPc}
+          detect={id => {
+            setAnalysis({type:"analysis",id,state:"waiting",message:"Contacting PC…"});
+            post({action:"analysis",id,start:true});
+          }}
+          check={id => { setReview(undefined); post({action:"removal",id}); }}
+          confirm={(files,remote) => {
+            if (!remote) { removeLocal(files); closeMenu(); return; }
+            if (!remote.token || pending.current) return;
+            pending.current = {id:remote.id, files};
+            setBusy(true);
+            post({action:"removal",id:remote.id,token:remote.token});
+          }}/>
+      </Sheet>}
 
       {editing && current && <Sheet title="Category on this device" onClose={() => setEditing(false)}>
         <CategoryPicker series={current} categories={library.categories ?? []} save={value => {
@@ -410,8 +464,8 @@ function LibraryView(props: {
   );
 }
 
-function SeriesView({ series, onBack, onPlay, edit, transfer, remove }: {
-  transfer: Transfer; remove: (id: string) => void; edit: () => void; series: Series; onBack: () => void; onPlay: (ep: Episode) => void }) {
+function SeriesView({ settings, series, onBack, onPlay, edit, transfer, remove }: {
+  settings: () => void; transfer: Transfer; remove: (id: string) => void; edit: () => void; series: Series; onBack: () => void; onPlay: (ep: Episode) => void }) {
   const next = series.next;
   const resume = isInProgress(next);
   return (
@@ -419,6 +473,11 @@ function SeriesView({ series, onBack, onPlay, edit, transfer, remove }: {
       <header className="topbar">
         <button className="icon-btn" aria-label="Back" onClick={onBack}><IconBack /></button>
         <h1 className="ellipsis">{series.name}</h1>
+        <button className="icon-btn" aria-label="Series settings" onClick={settings}>
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 5h18M3 12h18M3 19h18"/>
+          </svg>
+        </button>
       </header>
       <main className="scroll">
         <div className="series-hero" style={{ "--hue": seriesHue(series.name) } as React.CSSProperties}>

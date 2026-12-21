@@ -1,4 +1,4 @@
-// Private test builds and optional read-only library access on the same Tailscale port.
+// Private test builds and private library access on the same Tailscale port.
 import { libraryHandler } from "./pc-library.mjs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -14,7 +14,8 @@ if (url.protocol !== 'https:' || !isIP(url.hostname) || !/^100\.(6[4-9]|[7-9]\d|
 }
 const data = process.env.ANIME_PLAYER_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "anime-player")
 const peers = existsSync(".android.local/updates/peers") ? config("peers").toString().trim().split(/\s+/).filter(ip => isIP(ip) === 4) : []
-const library = libraryHandler(join(data, "anime-player.db"), peers)
+const managers = existsSync(".android.local/updates/managers") ? config("managers").toString().trim().split(/\s+/) : []
+const library = libraryHandler(join(data, "anime-player.db"), peers, undefined, managers)
 const server = createServer({cert: config('cert.pem'), key: config('key.pem')}, (req, res) => {
   if (req.url.startsWith("/pc/")) return library(req, res)
   const type = req.url === '/latest.apk' ? 'application/vnd.android.package-archive'

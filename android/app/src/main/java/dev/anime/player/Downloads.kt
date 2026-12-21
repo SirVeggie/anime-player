@@ -131,10 +131,20 @@ internal class Downloads(
             requestOnce(path, expected)
         }
 
-    private fun requestOnce(path: String, expected: Int? = null): ByteArray {
+    private fun requestOnce(path: String, expected: Int? = null, detect: Boolean = false, token: String? = null): ByteArray {
         val client = URL(BuildConfig.UPDATE_URL + path).openConnection() as HttpsURLConnection
         connection = client
         try {
+            if (token != null) {
+                require(token.matches(Regex("[0-9a-f]{64}")))
+                client.requestMethod = "POST"
+                client.setRequestProperty("X-Anime-Action", "trash")
+                client.setRequestProperty("X-Confirm-Series", token)
+            }
+            if (detect) {
+                client.requestMethod = "POST"
+                client.setRequestProperty("X-Anime-Action", "detect")
+            }
             client.sslSocketFactory = PrivateServer.tls
             client.instanceFollowRedirects = false
             client.useCaches = false
@@ -142,6 +152,8 @@ internal class Downloads(
             client.readTimeout = 45000
             client.setRequestProperty("Accept-Encoding", "identity")
             when (client.responseCode) {
+                422 -> error("At least two episodes are needed on the PC.")
+                423 -> error("Analysis is in progress. Try again later.")
                 403 -> error("This device is not allowed on the PC.")
                 409 -> error("File changed on the PC. Refresh the list.")
                 200 -> Unit
@@ -182,6 +194,20 @@ internal class Downloads(
             if (closed) return@execute
             try {
                 when (action) {
+                    "removal" -> {
+                        val id = message.getString("id")
+                        require(pcId.matches(id))
+                        val token = if (message.has("token")) message.getString("token") else null
+                        val result = JSONObject(String(requestOnce("/pc/removal/$id", token = token), Charsets.UTF_8))
+                        emit(result.put("type","removal").put("id",id))
+                    }
+                    "analysis" -> {
+                        val id = message.getString("id")
+                        require(pcId.matches(id))
+                        val response = JSONObject(String(requestOnce("/pc/op-ed/$id",
+                            detect = message.getBoolean("start")), Charsets.UTF_8))
+                        emit(response.put("type","analysis").put("id",id))
+                    }
                     "pc" -> {
                         val response = JSONObject(String(request("/pc/browse"), Charsets.UTF_8))
                         val list = response.getJSONArray("files")
@@ -233,6 +259,15 @@ internal class Downloads(
                 }
             } catch (e: Exception) {
                 if (action == "download") synchronized(queue) { running = false }
+                if (action == "analysis" || action == "removal") {
+                    emit(JSONObject().put("type",action).put("state","failed").put("id",message.getString("id"))
+                        .put("message", if (e is IllegalStateException) e.message else "Check the PC library and Tailscale. The request could not be verified."))
+                    return@execute
+                }
+                if (action == "removeDownload") {
+                    restore()
+                    emit(JSONObject().put("type","error").put("message","Some downloads could not be removed. Check On device."))
+                }
                 Log.w("Downloads", "Transfer failed", e)
                 report(when {
                     stop && action == "download" -> "Paused. Select unfinished episodes to resume."

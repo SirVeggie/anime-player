@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { post, type Episode, type PlayerEvent, type Track } from "./bridge";
+import { post, type Episode, type Segment, type PlayerEvent, type Track } from "./bridge";
 import { formatTime } from "./format";
 import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconForward, IconNext, IconPause, IconPlay, IconReplay, IconSubtitles } from "./Icons";
 
@@ -91,6 +91,17 @@ export function Player(props: {
     },
     [duration],
   );
+
+  const segments = (episode?.segments ?? []).filter(s =>
+    s.start >= 0 && s.end > s.start && s.end <= duration + 1);
+  const active = segments.find(s => position >= s.start && position < s.end - 1);
+  const skipped = useRef(new Set<string>());
+  useEffect(() => {
+    if (!active || !episode?.autoSkip || paused || pendingSeek || scrub !== null ||
+        skipped.current.has(active.kind) || session.error || !st || st.ended) return;
+    skipped.current.add(active.kind);
+    seekTo(active.end);
+  }, [active, episode?.autoSkip, paused, pendingSeek, scrub, session.error, st, seekTo]);
 
   const toggle = () => {
     post({ action: "toggle" });
@@ -207,6 +218,11 @@ export function Player(props: {
         }}
       />
 
+      {active && st && !menu && !session.error && scrub === null &&
+        <button className="btn segment-skip" onClick={() => { seekTo(active.end); poke(); }}>
+          Skip {active.kind === "op" ? "opening" : "ending"} <IconNext/>
+        </button>}
+
       {flash && (
         <div key={flash.key} className={`skip-flash ${flash.side}`}>
           {flash.side === "left" ? <IconReplay /> : <IconForward />}
@@ -288,6 +304,7 @@ export function Player(props: {
             <span className="muted">−{formatTime(Math.max(0, duration - shown))}</span>
           </div>
           <SeekBar
+            segments={segments}
             position={shown}
             duration={duration}
             onScrub={preview}
@@ -329,7 +346,7 @@ export function Player(props: {
   );
 }
 
-function SeekBar(props: { position: number; duration: number; onScrub: (s: number | null) => void; onCommit: (s: number) => void }) {
+function SeekBar(props: { segments: Segment[]; position: number; duration: number; onScrub: (s: number | null) => void; onCommit: (s: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const last = useRef(0);
@@ -371,6 +388,8 @@ function SeekBar(props: { position: number; duration: number; onScrub: (s: numbe
     >
       <div className="seek-track">
         <div className="seek-fill" style={{ width: `${pct}%` }} />
+        {props.duration > 0 && props.segments.map(s => <span key={s.kind} className={"segment " + s.kind}
+          style={{left: (100*s.start/props.duration)+"%",width:(100*(s.end-s.start)/props.duration)+"%"}} />)}
       </div>
       <div className="seek-thumb" style={{ left: `${pct}%` }} />
     </div>

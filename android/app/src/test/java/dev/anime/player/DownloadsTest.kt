@@ -85,6 +85,30 @@ class ChunkTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 class DownloadsTest {
+    @Test fun markersFollowTheExactDownloadAndPersistOffline() {
+        val context = RuntimeEnvironment.getApplication()
+        val item = JSONObject("""{"id":"101","series":"Show","number":1,"name":"release.mkv"}""")
+        val file = context.filesDir.resolve("offline")
+        val library = Library(context)
+        library.indexDownload(item, file)
+        val data = JSONObject("""{"series":[],"categories":[],"files":[
+          {"id":"101","series":"Show","name":"release.mkv","segments":[{"kind":"op","start":5,"end":95}]},
+          {"id":"202","series":"Other","name":"release.mkv"}]}""")
+        library.updateCategories(data)
+        library.setAutoSkip("Show",true)
+        library.close()
+        val reopened = Library(context)
+        reopened.restoreDownloads(listOf(item to file))
+        fun row() = reopened.snapshot().getJSONArray("episodes").getJSONObject(0)
+        assertEquals("101", row().getString("pcId"))
+        assertTrue(row().getBoolean("autoSkip"))
+        assertEquals(95,row().getJSONArray("segments").getJSONObject(0).getInt("end"))
+        data.getJSONArray("files").getJSONObject(0).remove("segments")
+        reopened.updateCategories(data)
+        assertEquals(0,row().getJSONArray("segments").length())
+        reopened.close()
+    }
+
     @Test fun offsetAndResumeThreshold() {
         val context = RuntimeEnvironment.getApplication()
         val library = Library(context)

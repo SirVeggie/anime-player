@@ -65,11 +65,12 @@ class LibraryTest {
         library.add(tree)
         val data = JSONObject("""{"categories":["Ongoing","Completed"],"series":[
           {"series":"Beyond Journey's End","category":"Ongoing","poster":"abc"}],
-          "files":[{"name":"Frieren - 01.mkv","series":"Beyond Journey's End"}]}""")
+          "files":[{"id":"123","name":"Frieren - 01.mkv","series":"Beyond Journey's End"}]}""")
         library.updateCategories(data)
         val ep = library.snapshot().getJSONArray("episodes").getJSONObject(0)
         assertEquals("Ongoing", ep.getString("category"))
         assertEquals("abc", ep.getString("poster"))
+        assertEquals("123", ep.getString("pcId"))
         library.assign("Frieren", "Trip")
         data.getJSONArray("series").getJSONObject(0).put("category","Completed")
         library.updateCategories(data)
@@ -83,6 +84,7 @@ class LibraryTest {
         data.getJSONArray("files").put(JSONObject().put("name","Frieren - 01.mkv").put("series","Other"))
         reopened.updateCategories(data)
         assertEquals("Uncategorised", episode().getString("category"))
+        assertFalse(episode().has("pcId"))
         reopened.close()
     }
 
