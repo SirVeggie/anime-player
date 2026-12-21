@@ -51,12 +51,15 @@ bundle = compile()
 await bundle
 createServer(async (req,res) => {
   const local = ['127.0.0.1','localhost'].map(name => name + ':' + port)
-  if (!local.includes(req.headers.host) || (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-dest'] !== 'document'))
+  // A local page viewer may embed localhost from 127.0.0.1. CSP checks all ancestors, including
+  // the outer window when the device picker embeds the app itself.
+  const navigation = ['document','iframe'].includes(req.headers['sec-fetch-dest'])
+  if (!local.includes(req.headers.host) || (req.headers['sec-fetch-site'] === 'cross-site' && !navigation))
     return res.writeHead(403).end()
   if (!['GET','HEAD'].includes(req.method)) return res.writeHead(405).end()
   const send = (type, body) => res.writeHead(200, {
     'Content-Type': type, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
-    'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'"
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' http://127.0.0.1:4747 http://localhost:4747; base-uri 'none'"
   }).end(body)
   try {
     const path = new URL(req.url,'http://127.0.0.1').pathname
