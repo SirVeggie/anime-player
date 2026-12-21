@@ -104,8 +104,11 @@ manually. Pending queue selections do not survive app restarts.
 
 Folders → Download storage sets a budget for managed downloads (zero
 means unlimited) and minimum free space (128 MiB by default). Limits
-stop transfers without automatically deleting files. Series details allow
-removing individual or all managed episodes from the device.
+stop transfers without automatically deleting files. Use the trash button inside an episode row to remove one file.
+For an imported video, the app requests write access to the same folder
+on first use. Granting access does not delete anything. Confirming Delete
+file deletes the original through the document provider, which may also
+affect synced copies. The app preserves progress and external subtitles.
 
 Completed files appear in Library and are playable offline. On device
 lists only PC downloads, including incomplete copies. Removing one keeps

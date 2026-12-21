@@ -2,6 +2,8 @@ package dev.anime.player
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Intent
+import android.os.Bundle
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -21,17 +23,28 @@ class LibraryTest {
     private val context = RuntimeEnvironment.getApplication()
     private var accessible = true
     private var videoPresent = true
+    private var allowDelete = false
+    private var documentName = "Frieren - 01.mkv"
     private val provider = object : ContentProvider() {
         override fun onCreate() = true
         override fun getType(uri: Uri) = null
         override fun insert(uri: Uri, values: ContentValues?) = error("Unexpected write")
         override fun update(uri: Uri, values: ContentValues?, s: String?, args: Array<out String>?) = error("Unexpected write")
         override fun delete(uri: Uri, s: String?, args: Array<out String>?) = error("Unexpected delete")
+        override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+            check(method == "android:deleteDocument")
+            val target = extras?.getParcelable("uri", Uri::class.java)
+            check(target == DocumentsContract.buildDocumentUriUsingTree(tree, "ep"))
+            if (!allowDelete) throw SecurityException()
+            videoPresent = false
+            return Bundle()
+        }
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
                            args: Array<out String>?, sort: String?): MatrixCursor {
             if (!accessible) throw SecurityException()
             return MatrixCursor(projection!!).apply {
                 when {
+                    uri.lastPathSegment == "ep" -> addRow(arrayOf(documentName, "video/x-matroska"))
                     uri.lastPathSegment != "children" -> addRow(arrayOf("Anime"))
                     DocumentsContract.getDocumentId(uri) == "root" ->
                         addRow(arrayOf("show", "Frieren", DocumentsContract.Document.MIME_TYPE_DIR))
@@ -46,7 +59,7 @@ class LibraryTest {
     }
 
     @Test fun categoryAndCoverFollowUniqueFileMatchAndLocalOverridesSurviveOffline() {
-        provider.attachInfo(context, null)
+        provider.attachInfo(context, android.content.pm.ProviderInfo().apply { authority = "test.media" })
         ShadowContentResolver.registerProviderInternal("test.media", provider)
         val library = Library(context)
         library.add(tree)
@@ -73,8 +86,40 @@ class LibraryTest {
         reopened.close()
     }
 
+    @Test fun originalDeletionRequiresWriteAccessAndMatchingVideoAndKeepsProgress() {
+        provider.attachInfo(context, android.content.pm.ProviderInfo().apply { authority = "test.media" })
+        ShadowContentResolver.registerProviderInternal("test.media", provider)
+        val library = Library(context)
+        val folder = library.add(tree)
+        fun episode() = library.snapshot().getJSONArray("episodes").getJSONObject(0)
+        val id = episode().getString("id")
+        assertEquals("Anime/Frieren/Frieren - 01.mkv", episode().getString("filePath"))
+        library.save(id, 120.0, 1440.0)
+        assertFalse(episode().getBoolean("writable"))
+        assertThrows(IllegalStateException::class.java) { library.deleteOriginal(id) }
+        context.contentResolver.takePersistableUriPermission(tree,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        assertTrue(episode().getBoolean("writable"))
+        assertThrows(Exception::class.java) { library.deleteOriginal(id) }
+        allowDelete = true
+        documentName = "different.mkv"
+        assertThrows(IllegalStateException::class.java) { library.deleteOriginal(id) }
+        assertTrue(videoPresent)
+        assertEquals(id, episode().getString("id"))
+        assertEquals(1, library.subtitles(id).size)
+        documentName = "Frieren - 01.mkv"
+        library.deleteOriginal(id)
+        assertFalse(videoPresent)
+        assertTrue(library.subtitles(id).isEmpty())
+        assertEquals(0, library.snapshot().getJSONArray("episodes").length())
+        assertEquals(120.0, library.resume(id), 0.001)
+        library.forget(folder)
+        assertFalse(context.contentResolver.persistedUriPermissions.any { it.uri == tree })
+        library.close()
+    }
+
     @Test fun offlineLifecycle() {
-        provider.attachInfo(context, null)
+        provider.attachInfo(context, android.content.pm.ProviderInfo().apply { authority = "test.media" })
         ShadowContentResolver.registerProviderInternal("test.media", provider)
         val library = Library(context)
         val folder = library.add(tree)

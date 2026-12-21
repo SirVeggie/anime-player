@@ -35,6 +35,7 @@ async function start() {
   const details = new Map(series.map(s => [s.series,s]));
   const overrides = new Map<string,string>();
   const saved = new Map<string, NonNullable<Transfer["saved"]>[number]>();
+  let writable = false;
   const imported = new Set<string>();
   const progress = new Map<string, number>();
   const folders = screen === "empty" ? [] : [{id:"demo",name:"Series"}];
@@ -51,7 +52,7 @@ async function start() {
   }
   const episodes = (): Episode[] => catalog.filter(f => imported.has(f.id) || saved.get(f.id)?.complete).map(f => {
     const info = details.get(f.series)!;
-    return {...info, id:imported.has(f.id) ? f.id : "pc-"+f.id, name:f.name, number:f.number!-(info.offset ?? 0), title:"Episode " + (f.number!-(info.offset ?? 0)), duration:duration(f), position:progress.get(f.id) ?? 0,
+    return {...info, id:imported.has(f.id) ? f.id : "pc-"+f.id, name:f.name, filePath:imported.has(f.id) ? "Series/" + f.name : undefined, writable, number:f.number!-(info.offset ?? 0), title:"Episode " + (f.number!-(info.offset ?? 0)), duration:duration(f), position:progress.get(f.id) ?? 0,
       category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
       updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
   });
@@ -96,6 +97,8 @@ async function start() {
       case "storage": budget=m.budget; reserve=m.reserve; transfer(); break;
       case "clearQueue": queue=[]; transfer(); break;
       case "stopDownloads": paused = true; frozen = false; transfer("Paused"); break;
+      case "grantFolder": writable = true; library(); break;
+      case "deleteOriginal": if (writable) imported.delete(m.id); library(); break;
       case "removeDownload": m.ids.forEach(id=>saved.delete(id)); queue=queue.filter(id=>!m.ids.includes(id)); transfer("Removed from this device"); library(); break;
       case "assignCategory":
         if (m.category && !categories.includes(m.category)) categories.push(m.category);

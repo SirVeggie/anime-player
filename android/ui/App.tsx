@@ -26,7 +26,9 @@ export function App() {
 
   const [category, setCategory] = useState("");
   const [editing, setEditing] = useState(false);
-  const [remove, setRemove] = useState<{ ids: string[]; title: string } | null>(null);
+  const [removeId, setRemove] = useState<string | null>(null);
+  const remove = removeId ? library.episodes.find(ep => ep.id === removeId) : undefined;
+  const downloaded = remove?.id.startsWith("pc-");
   const [pc, setPc] = useState(false);
   const [remoteSeries, setRemoteSeries] = useState<string | null>(null);
   const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "", free: 0 });
@@ -99,6 +101,11 @@ export function App() {
   const series = useMemo(() => groupSeries(library.episodes).sort((a, b) => b.updated - a.updated || a.name.localeCompare(b.name)), [library.episodes]);
   const current = seriesName ? series.find((s) => s.name === seriesName) ?? null : null;
 
+  useEffect(() => {
+    if (seriesName && !current) setSeriesName(null);
+    if (removeId && !remove) setRemove(null);
+  }, [seriesName, current, removeId, remove]);
+
   if (session) {
     const ep = library.episodes.find((e) => e.id === session.id) ?? null;
     const list = ep ? series.find((s) => s.name === ep.series)?.episodes ?? [] : [];
@@ -131,7 +138,7 @@ export function App() {
             post({ action: "download", ids });
           }} />
       ) : current ? (
-        <SeriesView transfer={transfer} remove={(ids,title) => setRemove({ids,title})} edit={() => setEditing(true)} series={current} onBack={() => setSeriesName(null)} onPlay={play} />
+        <SeriesView transfer={transfer} remove={setRemove} edit={() => setEditing(true)} series={current} onBack={() => setSeriesName(null)} onPlay={play} />
       ) : (
         <LibraryView
           category={category} changeCategory={setCategory}
@@ -150,15 +157,21 @@ export function App() {
 
       {remove && <div className="dialog-backdrop" onClick={() => setRemove(null)}>
         <div className="dialog" role="alertdialog" onClick={e => e.stopPropagation()}>
-          <h3>Remove {remove.title} from this device?</h3>
-          <p>Remove {remove.ids.length} {remove.ids.length === 1 ? "download" : "downloads"}. Imported files, PC originals and watch progress stay intact.</p>
+          <h3>{downloaded ? "Remove download?" : "Delete original video?"}</h3>
+          <p className="delete-file">{remove.filePath ?? remove.name ?? remove.title}</p>
+          {downloaded ? <p>Only the downloaded copy on this device will be removed. Your PC file and watch progress will stay intact.</p> : <>
+            <p><strong>This may be your only copy.</strong> Deleting the original file from its folder affects every app that uses it. You can’t undo this here.</p>
+            {!remove.writable && <p>Select the same folder in Android to allow changes. You’ll confirm deletion separately.</p>}
+          </>}
           <div className="dialog-actions">
             <button className="btn" onClick={() => setRemove(null)}>Cancel</button>
-            <button className="btn danger" onClick={() => {
-              post({action:"removeDownload", ids:remove.ids});
-              if (current?.episodes.every(e => remove.ids.includes(e.id.slice(3)))) setSeriesName(null);
-              setRemove(null);
-            }}>Remove</button>
+            {!downloaded && !remove.writable ?
+              <button className="btn primary" onClick={() => post({action:"grantFolder", id:remove.id})}>Grant access</button> :
+              <button className="btn danger" onClick={() => {
+                if (downloaded) post({action:"removeDownload", ids:[remove.id.slice(3)]});
+                else post({action:"deleteOriginal", id:remove.id});
+                setRemove(null);
+              }}>{downloaded ? "Remove" : "Delete file"}</button>}
           </div>
         </div>
       </div>}
@@ -398,8 +411,7 @@ function LibraryView(props: {
 }
 
 function SeriesView({ series, onBack, onPlay, edit, transfer, remove }: {
-  transfer: Transfer; remove: (ids: string[], title: string) => void; edit: () => void; series: Series; onBack: () => void; onPlay: (ep: Episode) => void }) {
-  const downloads = transfer.saved?.filter(f => f.series === series.name) ?? [];
+  transfer: Transfer; remove: (id: string) => void; edit: () => void; series: Series; onBack: () => void; onPlay: (ep: Episode) => void }) {
   const next = series.next;
   const resume = isInProgress(next);
   return (
@@ -417,22 +429,18 @@ function SeriesView({ series, onBack, onPlay, edit, transfer, remove }: {
             <p className="muted">
               {series.episodes.length} episode{series.episodes.length === 1 ? "" : "s"} · {series.watched} watched
             </p>
-            <button className="btn primary large" onClick={() => onPlay(next)}>
-              <IconPlay /> {resume ? "Resume" : "Play"} <span className="btn-sub">{next.title}</span>
-            </button>
           </div>
+          <button className="btn primary large" onClick={() => onPlay(next)}>
+            <IconPlay /> {resume ? "Resume" : "Play"} <span className="btn-sub">{next.title}</span>
+          </button>
         </div>
-        {!!downloads.length && <button className="btn danger remove-series" disabled={!!transfer.active}
-          onClick={() => remove(downloads.map(f=>f.id), series.name)}>
-          <IconTrash /> Remove downloads · {size(downloads.reduce((sum,f) => sum + f.bytes,0))}
-        </button>}
         <ol className="episode-list">
           {series.episodes.map((ep, i) => {
             const watched = isWatched(ep);
             const progress = progressOf(ep);
             return (
-              <li key={ep.id} className="local-episode">
-                <button className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}`} onClick={() => onPlay(ep)}>
+              <li key={ep.id} className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}`}>
+                <button className="episode-play" onClick={() => onPlay(ep)}>
                   <span className="ep-num">{watched ? <IconCheck /> : ep.number ?? i + 1}</span>
                   <span className="ep-body">
                     <span className="ep-title">{ep.title}</span>
@@ -440,11 +448,11 @@ function SeriesView({ series, onBack, onPlay, edit, transfer, remove }: {
                       {watched ? "Watched" : isInProgress(ep) ? formatRemaining(ep) : ep.duration > 0 ? `${Math.round(ep.duration / 60)} min` : ""}
                     </span>
                   </span>
-                  <span className="ep-play"><IconPlay size={18} /></span>
-                  {progress > 0 && !watched && <Progress value={progress} />}
                 </button>
-                {ep.id.startsWith("pc-") && <button className="icon-btn danger" disabled={!!transfer.active}
-                  aria-label={"Remove " + ep.title} onClick={() => remove([ep.id.slice(3)],ep.title)}><IconTrash /></button>}
+                <button className="icon-btn danger" disabled={ep.id.startsWith("pc-") && !!transfer.active}
+                  aria-label={(ep.id.startsWith("pc-") ? "Remove download " : "Delete original ") + ep.title}
+                  onClick={() => remove(ep.id)}><IconTrash /></button>
+                {progress > 0 && !watched && <Progress value={progress} />}
               </li>
             );
           })}

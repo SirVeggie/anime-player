@@ -6,6 +6,7 @@ import android.content.*
 import android.graphics.Color
 import android.media.*
 import android.os.*
+import android.provider.DocumentsContract
 import android.util.Log
 import android.view.*
 import android.webkit.*
@@ -224,6 +225,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private var initialVolume = 0
 
+    private var grantTree: android.net.Uri? = null
+
+    private fun fileError(text: String) = emit(JSONObject().put("type", "error").put("message", text))
+
     private fun dispatch(message: JSONObject) {
         when (val action = message.getString("action")) {
             "ready" -> {
@@ -237,6 +242,26 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             "update" -> updater.check()
             "addFolder" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 1)
+            "grantFolder" -> enqueue {
+                val tree = library.originalTree(message.getString("id"))
+                runOnUiThread {
+                    grantTree = tree
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                        .putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                            DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 2)
+                }
+            }
+            "deleteOriginal" -> enqueue {
+                try {
+                    library.deleteOriginal(message.getString("id"))
+                } catch (e: Exception) {
+                    Log.w("AnimePlayer", "Document deletion failed", e)
+                    fileError("Couldn’t delete this video. Check folder permissions and rescan.")
+                }
+                snapshot()
+            }
             "scan" -> enqueue { rescan { library.scan() } }
             "forget" -> enqueue { library.forget(message.getString("id")); scanError = null; snapshot() }
             "play" -> {
@@ -279,6 +304,26 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     @Deprecated("Legacy folder picker result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 2) {
+            val expected = grantTree
+            grantTree = null
+            if (resultCode != RESULT_OK) return
+            val selected = data?.data
+            if (selected == null || selected != expected) {
+                fileError("Select the same library folder to allow changes.")
+                return
+            }
+            enqueue {
+                try {
+                    contentResolver.takePersistableUriPermission(selected,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                } catch (_: SecurityException) {
+                    fileError("Android didn’t grant write access to this folder.")
+                }
+                snapshot()
+            }
+            return
+        }
         if (requestCode != 1 || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         enqueue {

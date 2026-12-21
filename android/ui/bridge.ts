@@ -10,6 +10,8 @@ export interface Episode extends Details {
   art?: string;
   number?: number;
   name?: string;
+  filePath?: string;
+  writable?: boolean;
   id: string;
   title: string;
   position: number;
@@ -84,6 +86,7 @@ export type NativeEvent =
 export type NativeAction =
   | { action: "pc" | "stopDownloads" }
   | { action: "download"; ids: string[] }
+  | { action: "grantFolder" | "deleteOriginal"; id: string }
   | { action: "removeDownload"; ids: string[] }
   | { action: "clearQueue" }
   | { action: "storage"; budget: number; reserve: number }

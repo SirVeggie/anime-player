@@ -16,7 +16,7 @@ internal fun persistedPosition(position: Double, duration: Double): Double =
 
 /**
  * Offline library over persisted SAF tree folders. Blocking; call every method from the same
- * background thread. Only reads documents: never deletes, renames or writes physical files.
+ * background thread. Only deleteOriginal may delete a user-selected document.
  * Progress lives in its own table keyed by a stable episode id (folder + relative path), so it
  * survives rescans and even forgetting and re-adding a folder.
  */
@@ -72,7 +72,7 @@ class Library(private val context: Context) {
     }
 
     /**
-     * Removes a folder and its episodes from the library and releases its persisted read grant.
+     * Removes a folder and its episodes from the library and releases its persisted grants.
      * Files and saved progress are left alone.
      */
     fun forget(id: String) {
@@ -89,7 +89,8 @@ class Library(private val context: Context) {
             db.endTransaction()
         }
         if (uri != null && folders().none { it.second == uri }) runCatching {
-            context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.contentResolver.releasePersistableUriPermission(Uri.parse(uri),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
     }
 
@@ -115,14 +116,20 @@ class Library(private val context: Context) {
     /** {type:"library",folders,episodes}; the caller adds `scanning`. */
     fun snapshot(artwork: Artwork? = null): JSONObject {
         val first = mutableMapOf<String, Pair<String, Uri>>()
+        val writable = context.contentResolver.persistedUriPermissions.filter { it.isWritePermission }
+            .mapTo(hashSetOf()) { hash(it.uri.toString()) }
+        val roots = mutableMapOf<String, String>()
         val folders = JSONArray()
         db.rawQuery("SELECT id, name FROM folders ORDER BY name COLLATE NOCASE", null).use { c ->
-            while (c.moveToNext()) folders.put(JSONObject().put("id", c.getString(0)).put("name", c.getString(1)))
+            while (c.moveToNext()) {
+                roots[c.getString(0)] = c.getString(1)
+                folders.put(JSONObject().put("id", c.getString(0)).put("name", c.getString(1)))
+            }
         }
         val episodes = JSONArray()
         val metadata = mutableMapOf<String, JSONObject>()
         db.rawQuery(
-            """SELECT e.id, e.title, e.series, IFNULL(p.position,0), IFNULL(p.duration,0), IFNULL(p.updated,0), e.uri, e.number, e.path
+            """SELECT e.id, e.title, e.series, IFNULL(p.position,0), IFNULL(p.duration,0), IFNULL(p.updated,0), e.uri, e.number, e.path, e.folder
                FROM episodes e LEFT JOIN progress p ON p.id = e.id
                ORDER BY e.series COLLATE NOCASE, IFNULL(e.season,0), IFNULL(e.number,1e9), e.path COLLATE NOCASE""",
             null
@@ -144,6 +151,8 @@ class Library(private val context: Context) {
                     } else c.getString(1)
                 val position = persistedPosition(c.getDouble(3), c.getDouble(4))
                 episodes.put(JSONObject().put("art", source.first)
+                    .put("filePath", roots[c.getString(9)]?.let { "$it/${c.getString(8)}" })
+                    .put("writable", c.getString(9) in writable)
                     .put("number", display).put("name", c.getString(8).substringAfterLast('/'))
                     .put("poster", details.optString("poster").ifBlank { null })
                     .put("category", overrides.getString(series, null) ?: details.optString("category", "Uncategorised"))
@@ -187,6 +196,48 @@ class Library(private val context: Context) {
 
     fun unindexDownload(id: String) {
         db.delete("episodes", "folder='pc' AND id=?", arrayOf("pc-$id"))
+    }
+
+    fun originalTree(id: String): Uri = db.rawQuery(
+        "SELECT f.uri FROM folders f JOIN episodes e ON e.folder=f.id WHERE e.id=?", arrayOf(id)
+    ).use { c ->
+        check(c.moveToFirst())
+        Uri.parse(c.getString(0))
+    }
+
+    /** Resolve only indexed videos. Never accept paths or URIs from the web layer. */
+    fun deleteOriginal(id: String) {
+        val tree = originalTree(id)
+        val resolver = context.contentResolver
+        check(resolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission })
+        val target = uri(id)
+        val docId = DocumentsContract.getDocumentId(target)
+        check(target == DocumentsContract.buildDocumentUriUsingTree(tree, docId))
+        check(docId != DocumentsContract.getTreeDocumentId(tree))
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
+        resolver.query(target, columns, null, null, null).use { c ->
+            check(c != null && c.moveToFirst() && c.count == 1)
+            val name = c.getString(0)
+            check(EpisodeName.isVideo(name) && c.getString(1) != DocumentsContract.Document.MIME_TYPE_DIR)
+            db.rawQuery("SELECT path FROM episodes WHERE id=?", arrayOf(id)).use { row ->
+                check(row.moveToFirst() && row.getString(0).substringAfterLast('/') == name)
+            }
+        }
+        check(DocumentsContract.deleteDocument(resolver, target))
+        // Overlapping folder grants can expose the same document under several tree URIs.
+        db.beginTransaction()
+        try {
+            for ((_, root) in folders()) {
+                val other = Uri.parse(root)
+                if (other.authority != tree.authority) continue
+                val args = arrayOf(DocumentsContract.buildDocumentUriUsingTree(other, docId).toString())
+                db.delete("subtitles", "episode IN (SELECT id FROM episodes WHERE uri=?)", args)
+                db.delete("episodes", "uri=?", args)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun uri(id: String): Uri =
