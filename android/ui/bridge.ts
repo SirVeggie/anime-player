@@ -8,6 +8,8 @@ export interface Folder {
 export interface Episode extends Details {
   customCategory?: boolean;
   art?: string;
+  number?: number;
+  name?: string;
   id: string;
   title: string;
   position: number;
@@ -49,10 +51,16 @@ export interface RemoteFile {
   series: string;
   number?: number | null;
   size: number;
+  watched?: boolean;
+  position?: number;
+  duration?: number;
 }
 export interface Transfer {
   type: "transfer";
   free: number;
+  queued?: string[];
+  budget?: number;
+  reserve?: number;
   message: string;
   catalog?: RemoteFile[];
   categories?: string[];
@@ -76,7 +84,9 @@ export type NativeEvent =
 export type NativeAction =
   | { action: "pc" | "stopDownloads" }
   | { action: "download"; ids: string[] }
-  | { action: "removeDownload"; id: string }
+  | { action: "removeDownload"; ids: string[] }
+  | { action: "clearQueue" }
+  | { action: "storage"; budget: number; reserve: number }
   | { action: "assignCategory"; series: string; category: string }
   | { action: "ready" }
   | { action: "update" }

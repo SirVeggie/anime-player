@@ -94,11 +94,18 @@ entire allowed device. Remove retired addresses and keep the Tailscale
 policy restrictive. Bind directly without a reverse proxy.
 
 The PC button opens the searchable catalog. Select one or more episodes
-in a series. Keep the app open during the transfer. Pause or retry by
-selecting the same episodes again. The app verifies each 8 MiB chunk
+in a series. Opening PC refreshes season offsets and shows desktop watch
+status alongside local progress. Keep the app open during transfers.
+Add more episodes while downloading, or pause and resume from PC on the
+tablet. After restarting the app, select incomplete episodes again. The app verifies each 8 MiB chunk
 with SHA-256 over the pinned TLS connection before writing it. A changed
 file gets a different identifier, so its partial copy must be removed
 manually. Pending queue selections do not survive app restarts.
+
+Folders → Download storage sets a budget for managed downloads (zero
+means unlimited) and minimum free space (128 MiB by default). Limits
+stop transfers without automatically deleting files. Series details allow
+removing individual or all managed episodes from the device.
 
 Completed files appear in Library and are playable offline. On device
 lists only PC downloads, including incomplete copies. Removing one keeps

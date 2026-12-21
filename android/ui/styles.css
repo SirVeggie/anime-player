@@ -667,7 +667,7 @@ html.playing { color-scheme: normal; }
 .pc-item { margin-bottom: 8px; }
 .pc-status { background: var(--surface-3); padding: 12px; border-radius: 12px; }
 .pc-status > div { flex: 1; min-width: 0; }
-.pc progress { width: 100%; height: 6px; accent-color: var(--progress-color); }
+.pc progress, .pc-status progress { width: 100%; height: 6px; accent-color: var(--progress-color); }
 
 .categories {
   display: flex; flex: none; gap: 6px; padding: 2px var(--gutter) 12px;
@@ -709,3 +709,18 @@ html.playing { color-scheme: normal; }
   .pc .categories { position: sticky; top: 0; z-index: 3; background: var(--app-bg); padding-block: 6px; }
   .pc-download { position: sticky; bottom: 8px; }
 }
+
+.status-open { flex: 1; min-width: 0; text-align: left; }
+.status-open strong, .status-open small { display: block; }
+.status-open small, .storage p { color: var(--text-muted); font-size: 13px; }
+.queue-link { margin: 0 var(--gutter) 10px; white-space: normal; }
+.pc-status { margin-top: 4px; flex-shrink: 0; }
+.pc-status .btn, .pc-item > .btn { flex: none; padding-inline: 12px; }
+.pc .suggest { margin-bottom: 12px; max-width: 100%; white-space: normal; color: var(--focus-color); }
+.pc-item > .pc-row { flex: 1; }
+.local-episode { display: flex; align-items: center; }
+.local-episode .episode-row { min-width: 0; }
+.remove-series { margin-bottom: 16px; max-width: 100%; white-space: normal; }
+.storage { margin-top: 18px; padding-top: 14px; border-top: 1px solid #ffffff20; display: grid; gap: 10px; }
+.storage label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.storage input { width: 100px; font: inherit; background: var(--surface-3); border: none; border-radius: 6px; padding: 10px; }

@@ -229,7 +229,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             "ready" -> {
                 transfers.value.restore()
             }
-            "pc", "download", "stopDownloads", "removeDownload" -> transfers.value.handle(message)
+            "pc", "download", "stopDownloads", "removeDownload", "storage", "clearQueue" -> transfers.value.handle(message)
             "assignCategory" -> enqueue {
                 library.assign(message.getString("series"), message.getString("category"))
                 snapshot()

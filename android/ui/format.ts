@@ -25,7 +25,7 @@ export function isWatched(ep: Episode): boolean {
 }
 
 export function isInProgress(ep: Episode): boolean {
-  return ep.position > 5 && !isWatched(ep);
+  return ep.position >= 60 && !isWatched(ep);
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -75,7 +75,8 @@ function nextEpisode(sorted: Episode[]): Episode {
   if (recent && recent.updated) {
     if (!isWatched(recent)) return recent;
     const i = sorted.indexOf(recent);
-    if (i + 1 < sorted.length) return sorted[i + 1];
+    const next = sorted.slice(i + 1).find((e) => !isWatched(e));
+    if (next) return next;
   }
   return sorted.find((e) => !isWatched(e)) ?? sorted[0];
 }

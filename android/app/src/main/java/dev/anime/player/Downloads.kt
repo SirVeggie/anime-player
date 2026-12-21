@@ -40,6 +40,43 @@ internal fun downloadFile(file: File, size: Long, fetch: (Long, Int) -> ByteArra
     }
 }
 
+internal class DownloadQueue {
+    private val pending = linkedSetOf<String>()
+    private var done = 0
+
+    @Synchronized fun add(ids: List<String>) {
+        if (pending.isEmpty()) done = 0
+        pending.addAll(ids)
+    }
+    @Synchronized fun clear() { pending.clear() }
+    @Synchronized fun first() = pending.firstOrNull()
+    @Synchronized fun finish(id: String) { if (pending.remove(id)) done++ }
+    @Synchronized fun snapshot() = done to pending.toList()
+}
+
+internal fun <T> retryTransfer(
+    cancelled: () -> Boolean,
+    wait: (Long) -> Unit = { Thread.sleep(it) },
+    notify: (Int) -> Unit,
+    fetch: () -> T
+): T {
+    var attempts = 0
+    while (true) {
+        if (cancelled()) throw IOException("Paused")
+        try { return fetch() }
+        catch (e: IOException) {
+            if (attempts == 3 || cancelled()) throw e
+            notify(++attempts)
+            wait(500L shl (attempts - 1))
+        }
+    }
+}
+
+internal fun checkSpace(free: Long, used: Long, remaining: Long, budget: Long, reserve: Long) {
+    check(budget == 0L || remaining <= budget - used) { "Download budget reached. Adjust storage limits in Folders." }
+    check(remaining <= free - reserve) { "Not enough free space. Remove downloads or adjust your reserve." }
+}
+
 internal class Downloads(
     context: Context,
     private val emit: (JSONObject) -> Unit,
@@ -47,6 +84,10 @@ internal class Downloads(
     private val restoreIndex: (List<Pair<JSONObject, File>>) -> Unit,
     private val index: (JSONObject, File?) -> Unit,
 ) {
+    private val limits = context.getSharedPreferences("download-limits", Context.MODE_PRIVATE)
+    private val budget get() = limits.getLong("budget", 0L)
+    private val reserve get() = limits.getLong("reserve", 128L*1024*1024)
+    private val queue = DownloadQueue()
     private val dir = File(context.filesDir, "episodes")
     // A recreated activity must not race a finishing write from its predecessor.
     private companion object {
@@ -59,6 +100,8 @@ internal class Downloads(
 
     private fun state(message: String = "") = JSONObject().put("type", "transfer")
         .put("message", message).put("free", dir.usableSpace)
+        .put("budget", budget).put("reserve", reserve)
+        .put("queued", JSONArray(queue.snapshot().second))
 
     private fun saved(): List<JSONObject> = dir.listFiles().orEmpty().mapNotNull { metadata ->
         val id = metadata.nameWithoutExtension
@@ -83,7 +126,12 @@ internal class Downloads(
         emit(state().put("saved", JSONArray(items)))
     }
 
-    private fun request(path: String, expected: Int? = null): ByteArray {
+    private fun request(path: String, expected: Int? = null, retry: (Int) -> Unit = {}): ByteArray =
+        retryTransfer({ closed || (expected != null && stop) }, notify = retry) {
+            requestOnce(path, expected)
+        }
+
+    private fun requestOnce(path: String, expected: Int? = null): ByteArray {
         val client = URL(BuildConfig.UPDATE_URL + path).openConnection() as HttpsURLConnection
         connection = client
         try {
@@ -97,13 +145,16 @@ internal class Downloads(
                 403 -> error("This device is not allowed on the PC.")
                 409 -> error("File changed on the PC. Refresh the list.")
                 200 -> Unit
-                else -> throw IOException("PC returned ${client.responseCode}")
+                in 500..599 -> throw IOException("PC returned ${client.responseCode}")
+                else -> error("PC returned ${client.responseCode}. Refresh the list.")
             }
             val length = client.contentLength
             require(if (expected != null) length == expected else length in 2..16*1024*1024)
             val data = ByteArray(length)
             java.io.DataInputStream(client.inputStream).use { it.readFully(data) }
-            if (expected != null) verifyChunk(data, client.getHeaderField("X-Chunk-SHA256") ?: "")
+            if (expected != null) try {
+                verifyChunk(data, client.getHeaderField("X-Chunk-SHA256") ?: "")
+            } catch (e: IllegalArgumentException) { throw IOException("Chunk verification failed", e) }
             return data
         } finally {
             client.disconnect()
@@ -111,12 +162,21 @@ internal class Downloads(
         }
     }
 
+    private var running = false
+
     fun handle(message: JSONObject) {
         val action = message.getString("action")
         if (action == "stopDownloads") {
             stop = true
             disconnect()
             return
+        }
+        if (action == "download") synchronized(queue) {
+            val ids = message.getJSONArray("ids")
+            queue.add((0 until ids.length()).map { ids.getString(it) })
+            if (running) return
+            running = true
+            stop = false
         }
         worker.execute {
             if (closed) return@execute
@@ -132,39 +192,68 @@ internal class Downloads(
                             .put("categories", response.getJSONArray("categories")))
                     }
                     "download" -> {
-                        stop = false
-                        val ids = message.getJSONArray("ids")
-                        for (i in 0 until ids.length()) {
-                            if (closed || stop) break
-                            val item = catalog.getValue(ids.getString(i))
-                            transfer(item, i+1, ids.length())
+                        while (!closed && !stop) {
+                            val id = synchronized(queue) {
+                                queue.first() ?: run { running = false; null }
+                            } ?: break
+                            val item = catalog[id] ?: error("Episode unavailable. Clear the queue and refresh the PC list.")
+                            transfer(item)
+                            queue.finish(id)
                         }
-                        report(if (stop) "Paused. Select unfinished episodes to resume." else "Saved to Library")
+                        if (stop || closed) synchronized(queue) { running = false }
+                        report(if (stop) "Paused" else "Saved to Library")
+                    }
+                    "clearQueue" -> {
+                        queue.clear()
+                        report("Queue cleared. Partial downloads kept.")
+                    }
+                    "storage" -> {
+                        val max = message.getLong("budget")
+                        val min = message.getLong("reserve")
+                        require(max >= 0 && min >= 0)
+                        limits.edit().putLong("budget",max).putLong("reserve",min).apply()
+                        report("Storage settings saved")
                     }
                     "removeDownload" -> {
-                        val id = message.getString("id")
-                        val item = saved().first { it.getString("id") == id }
-                        for (name in listOf(id, "$id.part", "$id.json")) {
-                            val file = File(dir, name)
-                            if (file.exists() && !file.delete()) throw IOException("Cannot remove download")
+                        val ids = message.getJSONArray("ids")
+                        val targets = (0 until ids.length()).map { ids.getString(it) }.toSet()
+                        val items = saved().filter { it.getString("id") in targets }
+                        for (item in items) {
+                            val id = item.getString("id")
+                            for (name in listOf(id, "$id.part", "$id.json")) {
+                                val file = File(dir, name)
+                                if (file.exists() && !file.delete()) error("Cannot remove download")
+                            }
+                            queue.finish(id)
                         }
-                        index(item, null)
+                        val kept = saved().filter { it.getBoolean("complete") }
+                        restoreIndex(kept.map { it to File(dir, it.getString("id")) })
                         report("Removed from this device")
                     }
                 }
             } catch (e: Exception) {
+                if (action == "download") synchronized(queue) { running = false }
                 Log.w("Downloads", "Transfer failed", e)
                 report(when {
                     stop && action == "download" -> "Paused. Select unfinished episodes to resume."
                     e is IllegalStateException -> e.message ?: "Transfer failed"
                     e is IllegalArgumentException -> "Verification failed. Refresh and retry."
+                    e is java.net.SocketTimeoutException -> "Connection timed out. Check Tailscale and retry."
+                    e is IOException && e.message?.startsWith("PC returned") == true -> "${e.message} after retries. Check the PC library."
+                    e is IOException && e.message == "Chunk verification failed" -> "Verification failed after retries. Resume to try again."
                     else -> "Check Tailscale, PC availability and storage, then retry."
                 })
             }
         }
     }
 
-    private fun transfer(item: JSONObject, number: Int, total: Int) {
+    private fun progress(id: String, offset: Long, text: String = "") {
+        val (done, pending) = queue.snapshot()
+        emit(state(text).put("active", id).put("bytes", offset).put("queued", JSONArray(pending))
+            .put("number", done + 1).put("total", done + pending.size))
+    }
+
+    private fun transfer(item: JSONObject) {
         val id = item.getString("id")
         val size = item.getLong("size")
         val destination = File(dir, id)
@@ -173,7 +262,8 @@ internal class Downloads(
             return
         }
         val partial = File(dir, "$id.part")
-        check(dir.usableSpace >= size - partial.length() + 128L*1024*1024) { "Not enough storage on this device." }
+        val used = saved().sumOf { it.getLong("bytes") }
+        checkSpace(dir.usableSpace, used, size - partial.length(), budget, reserve)
         val metadata = File(dir, "$id.json")
         if (!metadata.exists()) {
             val tmp = File(dir, "$id.tmp")
@@ -182,13 +272,16 @@ internal class Downloads(
         }
         downloadFile(partial, size) { offset, count ->
             if (stop || closed) throw IOException("Paused")
-            emit(state().put("active", id).put("bytes", offset).put("number", number).put("total", total))
-            request("/pc/episode/$id/$offset", count)
+            progress(id, offset)
+            request("/pc/episode/$id/$offset", count) { attempt ->
+                progress(id, offset, "Retrying chunk · $attempt/3")
+            }
         }
         check(partial.renameTo(destination)) { "Cannot finish download." }
         index(item, destination)
+        val (done, pending) = queue.snapshot()
         emit(state().put("saved", JSONArray(saved())).put("active", id).put("bytes", size)
-            .put("number", number).put("total", total))
+            .put("number", done + 1).put("total", done + pending.size))
     }
 
     fun close() {

@@ -7,12 +7,13 @@ import { basename, isAbsolute, relative, sep } from 'node:path'
 
 const digest = data => createHash('sha256').update(data).digest('hex')
 const video = /\.(mkv|mp4|m4v|avi|webm|mov|wmv|flv|ts|m2ts|ogm|mpg|mpeg)$/i
-const query = `SELECT e.id,e.path,r.path root,a.title series,e.episode_number number
+const query = `SELECT e.id,e.path,r.path root,a.title series,e.episode_number number,
+  e.watched,e.position_seconds position,e.duration_seconds duration
   FROM episodes e JOIN anime a ON a.id=e.anime_id JOIN root_folders r ON r.id=e.root_folder_id
   WHERE e.missing=0 AND e.pending_delete=0 AND a.pending_delete=0`
 
 function rows(database, id) {
-  const db = new DatabaseSync(database, {readOnly: true})
+  const db = new DatabaseSync(database, {readOnly: true, timeout: 1500})
   try {
     return id ? db.prepare(query + ' AND e.id=?').all(id)
       : db.prepare(query + ' ORDER BY a.title COLLATE NOCASE,e.episode_number,e.file_name').all()
@@ -27,7 +28,8 @@ function inside(root, file) {
 function entry(row, info) {
   if (!info.isFile() || !info.size || !video.test(row.path) || !inside(row.root, row.path)) return null
   const version = digest(JSON.stringify([row.path, info.dev, info.ino, info.size, info.mtimeMs]))
-  return {id: row.id + '-' + version, series: row.series, name: basename(row.path), number: row.number, size: info.size}
+  return {id: row.id + '-' + version, series: row.series, name: basename(row.path), number: row.number, size: info.size,
+    ...(row.watched ? {watched:true} : row.position >= 60 ? {position:row.position,duration:row.duration} : {})}
 }
 
 export async function catalog(database, first = new Map()) {
@@ -82,17 +84,17 @@ export async function chunk(database, id, offset) {
 export async function browse(database) {
   const first = new Map()
   const files = await catalog(database, first)
-  const db = new DatabaseSync(database, {readOnly: true})
+  const db = new DatabaseSync(database, {readOnly: true, timeout: 1500})
   let categories, titles
   try {
     categories = db.prepare('SELECT name FROM categories ORDER BY sort_order,id').all().map(row => row.name)
-    titles = db.prepare(`SELECT a.title series,c.name category,a.anilist_cover_path cover,
+    titles = db.prepare(`SELECT a.title series,a.tracker_offset offset,c.name category,a.anilist_cover_path cover,
       a.custom_thumbnail_path custom FROM anime a JOIN categories c ON a.category_id=c.id
       WHERE a.pending_delete=0`).all()
   } finally { db.close() }
   const series = titles.filter(row => first.has(row.series)).map(row => ({...row,path:first.get(row.series)}))
   const {images, posters} = await artwork(database, series)
-  const metadata = series.map(({series,category}) => ({series,category,poster:posters.get(series)}))
+  const metadata = series.map(({series,category,offset}) => ({series,category,offset,poster:posters.get(series)}))
   return {images, payload:{categories, series:metadata, files}}
 }
 
@@ -128,7 +130,7 @@ export function libraryHandler(database, allowed) {
       res.writeHead(200, {'Content-Type':'application/octet-stream','Content-Length':part.buffer.length,
         'X-Chunk-SHA256':part.sha}).end(part.buffer)
     } catch (error) {
-      console.error('Library request failed', error.code)
+      console.error(new Date().toISOString(), 'Library request failed', error.code, error.errcode, error.errstr)
       res.writeHead(503).end()
     }
   }

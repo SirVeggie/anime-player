@@ -25,12 +25,12 @@ test('private catalog, chunk integrity, resume and stale files', async t => {
     CREATE TABLE categories(id INTEGER,name TEXT,sort_order INTEGER);
     INSERT INTO categories VALUES(1,'Completed',1),(2,'Ongoing',0);
     CREATE TABLE anime(id INTEGER,title TEXT,pending_delete INTEGER,category_id INTEGER,
-      anilist_cover_path TEXT, custom_thumbnail_path TEXT);
+      anilist_cover_path TEXT, custom_thumbnail_path TEXT, tracker_offset INTEGER);
     CREATE TABLE episodes(id INTEGER,path TEXT,anime_id INTEGER,root_folder_id INTEGER,
-      file_name TEXT,episode_number INTEGER,missing INTEGER,pending_delete INTEGER);
-    INSERT INTO anime VALUES(1,'Show',0,2,'anilist-covers/1.png',NULL);`)
+      file_name TEXT,episode_number INTEGER,missing INTEGER,pending_delete INTEGER,watched INTEGER,position_seconds REAL,duration_seconds REAL);
+    INSERT INTO anime VALUES(1,'Show',0,2,'anilist-covers/1.png',NULL,48);`)
   db.prepare('INSERT INTO root_folders VALUES(1,?)').run(root)
-  const add = db.prepare("INSERT INTO episodes VALUES(?,?,1,1,'file',1,?,?)")
+  const add = db.prepare("INSERT INTO episodes VALUES(?,?,1,1,'file',49,?,?,0,82,1440)")
   add.run(1,source,0,0)
   add.run(2,outside,0,0)
   add.run(3,join(root,'link.mkv'),0,0)
@@ -49,6 +49,8 @@ test('private catalog, chunk integrity, resume and stale files', async t => {
   allow.push('127.0.0.1')
   const browse = await (await get('browse')).json()
   assert.deepEqual(browse.categories,['Ongoing','Completed'])
+  assert.equal(browse.files[0].number - browse.series[0].offset,1)
+  assert.equal(browse.files[0].position,82)
   assert.equal(browse.series[0].category,'Ongoing')
   assert.ok(!JSON.stringify(browse).includes(dir))
   const poster = 'poster/' + browse.series[0].poster

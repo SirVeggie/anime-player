@@ -22,7 +22,7 @@ async function start() {
   const series: Details[] = seed.map((name, i) => {
     const wide = i >= 12 && i < 16;
     const source = wide ? frames[i - 12] : covers[i > 15 ? i - 4 : i];
-    return { series: source?.series ?? name, poster: source?.poster,
+    return { series: source?.series ?? name, offset:i===0 ? 48 : 0, poster: source?.poster,
       category: categories[i < 6 ? 0 : i < 9 ? 1 : i < 12 ? 2 : wide ? 3 : 4] };
   });
   const catalog: RemoteFile[] = series.flatMap((s, i) =>
@@ -51,26 +51,27 @@ async function start() {
   }
   const episodes = (): Episode[] => catalog.filter(f => imported.has(f.id) || saved.get(f.id)?.complete).map(f => {
     const info = details.get(f.series)!;
-    return {...info, id:f.id, title:"Episode " + f.number, duration:duration(f), position:progress.get(f.id) ?? 0,
+    return {...info, id:imported.has(f.id) ? f.id : "pc-"+f.id, name:f.name, number:f.number!-(info.offset ?? 0), title:"Episode " + (f.number!-(info.offset ?? 0)), duration:duration(f), position:progress.get(f.id) ?? 0,
       category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
       updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
   });
   const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning });
+  let paused = false, budget = 0, reserve = 128*1024**2;
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
   const transfer = (message = "") => send({ type:"transfer", message, catalog, categories, series,
     saved:[...saved.values()], free:64*1024**3 - [...saved.values()].reduce((s,f) => s+f.bytes,0),
-    active:queue[0], number: total - queue.length + 1, total, bytes:saved.get(queue[0])?.bytes ?? 0 });
+    budget,reserve,queued:[...queue],active:paused ? undefined : queue[0], number: total - queue.length + 1, total, bytes:saved.get(queue[0])?.bytes ?? 0 });
   const updatePlayer = () => {
     if (!player) return;
     player.ended = player.position >= player.duration;
     if (player.ended) player.paused = true;
-    progress.set(player.id, player.position);
+    progress.set(player.id.replace(/^pc-/, ""), player.position < 60 ? 0 : player.position);
     send({...player});
   };
   setInterval(() => {
     if (player && !player.paused) { player.position += .5; updatePlayer(); }
     const f = files.get(queue[0]);
-    if (!f || screen === "downloading" && frozen) return;
+    if (!f || paused || screen === "downloading" && frozen) return;
     const bytes = Math.min(f.size,(saved.get(f.id)?.bytes ?? 0) + 32*1024**2);
     saved.set(f.id,{...f,bytes,complete:bytes === f.size});
     if (bytes === f.size) { queue.shift(); library(); }
@@ -83,9 +84,19 @@ async function start() {
         if (frozen) { queue = ["0-4","0-5"]; total = 2; }
         library(); transfer(); void navigate(); break;
       case "pc": transfer(); break;
-      case "download": frozen = false; queue = m.ids; total = queue.length; transfer(); break;
-      case "stopDownloads": queue = []; frozen = false; transfer("Paused. Select unfinished episodes to resume."); break;
-      case "removeDownload": saved.delete(m.id); transfer("Removed from this device"); library(); break;
+      case "download": {
+        const added = m.ids.filter(id=>!queue.includes(id));
+        if (!queue.length) total = 0;
+        total += added.length;
+        frozen = paused = false;
+        queue.push(...added);
+        transfer();
+        break;
+      }
+      case "storage": budget=m.budget; reserve=m.reserve; transfer(); break;
+      case "clearQueue": queue=[]; transfer(); break;
+      case "stopDownloads": paused = true; frozen = false; transfer("Paused"); break;
+      case "removeDownload": m.ids.forEach(id=>saved.delete(id)); queue=queue.filter(id=>!m.ids.includes(id)); transfer("Removed from this device"); library(); break;
       case "assignCategory":
         if (m.category && !categories.includes(m.category)) categories.push(m.category);
         if (m.category) overrides.set(m.series,m.category); else overrides.delete(m.series);
@@ -98,7 +109,7 @@ async function start() {
       case "update": demo("Updates are disabled"); break;
       case "exit": demo("Already at Library"); break;
       case "play": {
-        const f = files.get(m.id)!;
+        const f = files.get(m.id.replace(/^pc-/, ""))!;
         const frame = frames[1]?.poster ?? details.get(f.series)?.poster;
         if (frame) document.documentElement.style.background = 'black url("/poster/' + frame + '") center / contain no-repeat';
         player = {type:"player",id:m.id,position:progress.get(m.id) ?? 0,duration:duration(f),paused:true,ended:false,fill:false,

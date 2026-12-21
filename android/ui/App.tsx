@@ -3,7 +3,7 @@ import { connect, post, type Episode, type Folder, type NativeEvent } from "./br
 import { formatRemaining, groupSeries, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
 import { IconBack, IconCheck, IconFolder, IconPlay, IconPlus, IconRefresh, IconTrash } from "./Icons";
 import { Poster, CategoryBar, sections } from "./Collection";
-import { PcLibrary } from "./PcLibrary";
+import { PcLibrary, DownloadStatus, size } from "./PcLibrary";
 import type { Transfer } from "./bridge";
 import { Player, type PlayerSession } from "./Player";
 
@@ -26,6 +26,7 @@ export function App() {
 
   const [category, setCategory] = useState("");
   const [editing, setEditing] = useState(false);
+  const [remove, setRemove] = useState<{ ids: string[]; title: string } | null>(null);
   const [pc, setPc] = useState(false);
   const [remoteSeries, setRemoteSeries] = useState<string | null>(null);
   const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "", free: 0 });
@@ -34,8 +35,8 @@ export function App() {
     post({ action: "pc" });
   };
   // Back handling reads the latest UI state without re-installing the bridge.
-  const state = useRef({ seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing });
-  state.current = { seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing };
+  const state = useRef({ seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing, remove });
+  state.current = { seriesName, foldersOpen, confirmForget, session, pc, remoteSeries, editing, remove };
   const playerBack = useRef<(() => boolean) | null>(null);
 
   const closePlayer = useCallback(() => {
@@ -65,7 +66,8 @@ export function App() {
         const s = state.current;
         if (s.session) {
           if (!playerBack.current?.()) closePlayer();
-        } else if (s.editing) setEditing(false);
+        } else if (s.remove) setRemove(null);
+        else if (s.editing) setEditing(false);
         else if (s.confirmForget) setConfirmForget(null);
         else if (s.foldersOpen) setFoldersOpen(false);
         else if (s.remoteSeries) setRemoteSeries(null);
@@ -118,14 +120,18 @@ export function App() {
   return (
     <div className="app">
       {pc ? (
-        <PcLibrary transfer={transfer} series={remoteSeries} select={setRemoteSeries}
+        <PcLibrary episodes={library.episodes} transfer={transfer} series={remoteSeries} select={setRemoteSeries}
           refresh={refreshPc} close={() => setPc(false)}
           download={ids => {
-            setTransfer(t => ({ ...t, active: ids[0], number: 1, total: ids.length, bytes: 0, message: "" }));
+            setTransfer(t => {
+              const queued = [...new Set([...(t.queued ?? []), ...ids])];
+              return {...t, queued, active:t.active ?? queued[0], number:t.active ? t.number : 1,
+                total:queued.length + (t.active ? (t.number ?? 1)-1 : 0), bytes:t.active ? t.bytes : t.saved?.find(f=>f.id===queued[0])?.bytes ?? 0, message:""};
+            });
             post({ action: "download", ids });
           }} />
       ) : current ? (
-        <SeriesView edit={() => setEditing(true)} series={current} onBack={() => setSeriesName(null)} onPlay={play} />
+        <SeriesView transfer={transfer} remove={(ids,title) => setRemove({ids,title})} edit={() => setEditing(true)} series={current} onBack={() => setSeriesName(null)} onPlay={play} />
       ) : (
         <LibraryView
           category={category} changeCategory={setCategory}
@@ -133,14 +139,29 @@ export function App() {
           series={series}
           onOpenSeries={setSeriesName}
           onPlay={play}
-          downloading={!!transfer.active}
+          transfer={transfer}
           onPc={() => {
             setPc(true);
-            if (!transfer.active && !transfer.loading) refreshPc();
+            if (!transfer.active && !transfer.loading && !transfer.queued?.length) refreshPc();
           }}
           onFolders={() => setFoldersOpen(true)}
         />
       )}
+
+      {remove && <div className="dialog-backdrop" onClick={() => setRemove(null)}>
+        <div className="dialog" role="alertdialog" onClick={e => e.stopPropagation()}>
+          <h3>Remove {remove.title} from this device?</h3>
+          <p>Remove {remove.ids.length} {remove.ids.length === 1 ? "download" : "downloads"}. Imported files, PC originals and watch progress stay intact.</p>
+          <div className="dialog-actions">
+            <button className="btn" onClick={() => setRemove(null)}>Cancel</button>
+            <button className="btn danger" onClick={() => {
+              post({action:"removeDownload", ids:remove.ids});
+              if (current?.episodes.every(e => remove.ids.includes(e.id.slice(3)))) setSeriesName(null);
+              setRemove(null);
+            }}>Remove</button>
+          </div>
+        </div>
+      </div>}
 
       {editing && current && <Sheet title="Category on this device" onClose={() => setEditing(false)}>
         <CategoryPicker series={current} categories={library.categories ?? []} save={value => {
@@ -175,6 +196,7 @@ export function App() {
               <IconPlus /> Add folder
             </button>
           </div>
+          <StorageSettings transfer={transfer} />
           <button className="btn" style={{marginTop: 16, width: "100%"}} onClick={() => post({ action: "update" })}>Check for updates</button>
         </Sheet>
       )}
@@ -209,6 +231,25 @@ export function App() {
   );
 }
 
+function StorageSettings({ transfer: t }: { transfer: Transfer }) {
+  const gib = 2 ** 30;
+  const [budget, setBudget] = useState(String((t.budget ?? 0)/gib));
+  const [reserve, setReserve] = useState(String((t.reserve ?? 128*2**20)/gib));
+  const used = (t.saved ?? []).reduce((n,f) => n + (f.id === t.active ? 0 : f.bytes),0) + (t.bytes ?? 0);
+  const changed = Math.round(+budget*gib) !== (t.budget ?? 0) || Math.round(+reserve*gib) !== (t.reserve ?? 128*2**20);
+  return <form className="storage" onSubmit={e => {
+    e.preventDefault();
+    post({action:"storage",budget:Math.round(+budget*gib), reserve:Math.round(+reserve*gib)});
+  }}>
+    <h3>Download storage</h3>
+    <p>{size(used)} downloaded · {size(t.free)} free</p>
+    <label>Budget (GiB) <input required type="number" step="any" min="0" max="100000" value={budget} onChange={e=>setBudget(e.target.value)}/></label>
+    <label>Keep free (GiB) <input required type="number" step="any" min="0" max="100000" value={reserve} onChange={e=>setReserve(e.target.value)}/></label>
+    <p>Zero budget means unlimited. Limits stop new downloads without deleting files.</p>
+    <button className="btn" disabled={!changed || !!t.active}>{t.active ? "Pause downloads to edit" : changed ? "Save limits" : "Saved"}</button>
+  </form>;
+}
+
 function CategoryPicker({ series, categories, save }: { series: Series; categories: string[]; save: (v: string) => void }) {
   const [name, setName] = useState("");
   const current = series.next;
@@ -233,7 +274,7 @@ function LibraryView(props: {
   onOpenSeries: (name: string) => void;
   onPlay: (ep: Episode) => void;
   onPc: () => void;
-  downloading: boolean;
+  transfer: Transfer;
   onFolders: () => void;
 }) {
   const { library, series } = props;
@@ -336,7 +377,7 @@ function LibraryView(props: {
           <button className="btn pc-open" onClick={props.onPc} aria-label="PC downloads">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/>
-            </svg>{props.downloading ? "↓" : "PC"}
+            </svg>{props.transfer.active ? "↓" : "PC"}
           </button>
           {library.folders.length > 0 && (
             <button className="icon-btn" aria-label="Rescan" disabled={library.scanning} onClick={() => post({ action: "scan" })}>
@@ -348,13 +389,17 @@ function LibraryView(props: {
           </button>
         </div>
       </header>
+      <DownloadStatus t={props.transfer} open={props.onPc}/>
+      {!props.transfer.active && !!props.transfer.queued?.length && <button className="btn queue-link" onClick={props.onPc}>Downloads stopped · {props.transfer.queued.length} pending · Review</button>}
       <CategoryBar groups={groups} value={selected} change={props.changeCategory} />
       <main key={selected} className="scroll">{body}</main>
     </div>
   );
 }
 
-function SeriesView({ series, onBack, onPlay, edit }: { edit: () => void; series: Series; onBack: () => void; onPlay: (ep: Episode) => void }) {
+function SeriesView({ series, onBack, onPlay, edit, transfer, remove }: {
+  transfer: Transfer; remove: (ids: string[], title: string) => void; edit: () => void; series: Series; onBack: () => void; onPlay: (ep: Episode) => void }) {
+  const downloads = transfer.saved?.filter(f => f.series === series.name) ?? [];
   const next = series.next;
   const resume = isInProgress(next);
   return (
@@ -377,14 +422,18 @@ function SeriesView({ series, onBack, onPlay, edit }: { edit: () => void; series
             </button>
           </div>
         </div>
+        {!!downloads.length && <button className="btn danger remove-series" disabled={!!transfer.active}
+          onClick={() => remove(downloads.map(f=>f.id), series.name)}>
+          <IconTrash /> Remove downloads · {size(downloads.reduce((sum,f) => sum + f.bytes,0))}
+        </button>}
         <ol className="episode-list">
           {series.episodes.map((ep, i) => {
             const watched = isWatched(ep);
             const progress = progressOf(ep);
             return (
-              <li key={ep.id}>
+              <li key={ep.id} className="local-episode">
                 <button className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}`} onClick={() => onPlay(ep)}>
-                  <span className="ep-num">{watched ? <IconCheck /> : i + 1}</span>
+                  <span className="ep-num">{watched ? <IconCheck /> : ep.number ?? i + 1}</span>
                   <span className="ep-body">
                     <span className="ep-title">{ep.title}</span>
                     <span className="muted small">
@@ -394,6 +443,8 @@ function SeriesView({ series, onBack, onPlay, edit }: { edit: () => void; series
                   <span className="ep-play"><IconPlay size={18} /></span>
                   {progress > 0 && !watched && <Progress value={progress} />}
                 </button>
+                {ep.id.startsWith("pc-") && <button className="icon-btn danger" disabled={!!transfer.active}
+                  aria-label={"Remove " + ep.title} onClick={() => remove([ep.id.slice(3)],ep.title)}><IconTrash /></button>}
               </li>
             );
           })}

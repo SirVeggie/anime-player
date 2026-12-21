@@ -15,6 +15,41 @@ import java.io.IOException
 class ChunkTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun queueExtendsWithoutDuplicatesOrRenumbering() {
+        val queue = DownloadQueue()
+        queue.add(listOf("a","b"))
+        queue.finish("a")
+        queue.add(listOf("b","c","c"))
+        assertEquals(1 to listOf("b","c"),queue.snapshot())
+        queue.clear()
+        queue.add(listOf("new"))
+        assertEquals(0 to listOf("new"), queue.snapshot())
+    }
+
+    @Test fun retriesTransientFailuresAndHonorsPause() {
+        val delays = mutableListOf<Long>()
+        var attempts = 0
+        val result = retryTransfer({false}, {delays.add(it)}, {}) {
+            if (++attempts < 4) throw IOException("offline")
+            "ok"
+        }
+        assertEquals("ok",result)
+        assertEquals(listOf(500L,1000L,2000L), delays)
+        assertThrows(IOException::class.java) {
+            retryTransfer({true}, notify = {}) { error("must not fetch") }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            retryTransfer({false}, notify = {fail()}) { error("changed") }
+        }
+    }
+
+    @Test fun budgetIncludesExistingCopiesAndReserveUsesRemainingBytes() {
+        checkSpace(200, 80, 20, 100, 180)
+        checkSpace(200, 80, 200, 0, 0)
+        assertThrows(IllegalStateException::class.java) { checkSpace(200,80,21,100,0) }
+        assertThrows(IllegalStateException::class.java) { checkSpace(200,80,21,0,180) }
+    }
+
     @Test fun interruptedDownloadRestartsAtVerifiedBoundary() {
         val f = folder.newFile()
         val size = CHUNK + 3L
@@ -50,6 +85,23 @@ class ChunkTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 class DownloadsTest {
+    @Test fun offsetAndResumeThreshold() {
+        val context = RuntimeEnvironment.getApplication()
+        val library = Library(context)
+        val item = JSONObject().put("id","49").put("series","Show").put("number",49).put("name","release.mkv")
+        library.indexDownload(item, context.filesDir.resolve("offline"))
+        library.updateCategories(JSONObject("""{"series":[{"series":"Show","offset":48}],"files":[],"categories":[]}"""))
+        library.save("pc-49", 59.9, 1440.0)
+        val row = library.snapshot().getJSONArray("episodes").getJSONObject(0)
+        assertEquals("Episode 1",row.getString("title"))
+        assertEquals(0L,row.getLong("updated"))
+        assertEquals(0.0,library.resume("pc-49"),0.0)
+        library.save("pc-49",60.0,1440.0)
+        assertEquals(60.0,library.resume("pc-49"),0.0)
+        assertEquals(35.0,persistedPosition(35.0,35.0),0.0)
+        library.close()
+    }
+
     @Test fun privateEpisodeSurvivesRescanAndReopenAndKeepsProgressAfterRemoval() {
         val context = RuntimeEnvironment.getApplication()
         val file = context.filesDir.resolve("offline")
@@ -57,7 +109,7 @@ class DownloadsTest {
         val item = JSONObject().put("id","123").put("series","Show").put("number",3).put("name","release.mkv")
         var library = Library(context)
         library.indexDownload(item, file)
-        library.save("pc-123", 18.0, 60.0)
+        library.save("pc-123", 81.0, 600.0)
         library.close()
         library = Library(context)
         library.scan()
@@ -66,7 +118,7 @@ class DownloadsTest {
         library.restoreDownloads(emptyList())
         assertEquals(0, library.snapshot().getJSONArray("episodes").length())
         library.restoreDownloads(listOf(item to file))
-        assertEquals(18.0, library.resume("pc-123"), 0.01)
+        assertEquals(81.0, library.resume("pc-123"), 0.01)
         library.unindexDownload("123")
         assertTrue(file.exists())
         assertEquals(0, library.snapshot().getJSONArray("episodes").length())

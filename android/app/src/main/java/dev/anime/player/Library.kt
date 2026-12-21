@@ -11,6 +11,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 
+internal fun persistedPosition(position: Double, duration: Double): Double =
+    if (position < 60 && !(duration > 0 && position >= duration)) 0.0 else position
+
 /**
  * Offline library over persisted SAF tree folders. Blocking; call every method from the same
  * background thread. Only reads documents: never deletes, renames or writes physical files.
@@ -119,7 +122,7 @@ class Library(private val context: Context) {
         val episodes = JSONArray()
         val metadata = mutableMapOf<String, JSONObject>()
         db.rawQuery(
-            """SELECT e.id, e.title, e.series, IFNULL(p.position,0), IFNULL(p.duration,0), IFNULL(p.updated,0), e.uri
+            """SELECT e.id, e.title, e.series, IFNULL(p.position,0), IFNULL(p.duration,0), IFNULL(p.updated,0), e.uri, e.number, e.path
                FROM episodes e LEFT JOIN progress p ON p.id = e.id
                ORDER BY e.series COLLATE NOCASE, IFNULL(e.season,0), IFNULL(e.number,1e9), e.path COLLATE NOCASE""",
             null
@@ -132,12 +135,21 @@ class Library(private val context: Context) {
                     JSONObject(categories.getString("meta:$series", null)
                         ?: alias?.let { categories.getString("meta:$it", null) } ?: "{}")
                 }
+                val number = if (c.isNull(7)) null else c.getDouble(7)
+                val offset = details.optInt("offset")
+                val display = number?.minus(offset)
+                val title = if (display != null && offset != 0)
+                    "Episode " + display.toString().removeSuffix(".0") + c.getString(1).substringAfter(" - ", "").let {
+                        if (it.isEmpty()) "" else " - $it"
+                    } else c.getString(1)
+                val position = persistedPosition(c.getDouble(3), c.getDouble(4))
                 episodes.put(JSONObject().put("art", source.first)
+                    .put("number", display).put("name", c.getString(8).substringAfterLast('/'))
                     .put("poster", details.optString("poster").ifBlank { null })
                     .put("category", overrides.getString(series, null) ?: details.optString("category", "Uncategorised"))
                     .put("customCategory", overrides.contains(series))
-                    .put("id", c.getString(0)).put("title", c.getString(1)).put("series", c.getString(2))
-                    .put("position", c.getDouble(3)).put("duration", c.getDouble(4)).put("updated", c.getLong(5)))
+                    .put("id", c.getString(0)).put("title", title).put("series", c.getString(2))
+                    .put("position", position).put("duration", c.getDouble(4)).put("updated", if (position == 0.0) 0L else c.getLong(5)))
             }
         }
         artwork?.sources = first.values.toMap()
@@ -165,6 +177,7 @@ class Library(private val context: Context) {
         db.insertWithOnConflict("episodes", null, ContentValues().apply {
             put("id", "pc-" + item.getString("id"))
             put("folder", "pc")
+            if (number.isFinite()) put("number", number)
             put("path", item.getString("name"))
             put("uri", Uri.fromFile(file).toString())
             put("title", title)
@@ -186,13 +199,13 @@ class Library(private val context: Context) {
         db.rawQuery("SELECT position, duration FROM progress WHERE id=?", arrayOf(id)).use { c ->
             if (!c.moveToFirst()) 0.0 else {
                 val pos = c.getDouble(0); val dur = c.getDouble(1)
-                if (dur > 0 && pos >= dur - 5) 0.0 else pos.coerceAtLeast(0.0)
+                if (dur > 0 && pos >= dur - 5) 0.0 else persistedPosition(pos, dur)
             }
         }
 
     fun save(id: String, position: Double, duration: Double) {
         db.insertWithOnConflict("progress", null, ContentValues().apply {
-            put("id", id); put("position", position); put("duration", duration); put("updated", System.currentTimeMillis())
+            put("id", id); put("position", persistedPosition(position, duration)); put("duration", duration); put("updated", System.currentTimeMillis())
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 

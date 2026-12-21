@@ -4,6 +4,7 @@ export interface Details {
   series: string;
   category?: string;
   poster?: string;
+  offset?: number;
 }
 
 export function Poster({ name, poster, art, small, pc }: {
