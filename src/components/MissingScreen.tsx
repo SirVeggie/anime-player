@@ -1,3 +1,4 @@
+import { PosterArt } from "./PosterArt";
 import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import {
   animePosterSourceKey,
@@ -87,7 +88,7 @@ export function MissingScreen(props: {
                 onContextMenu={(event) => openAnimeMenu(event, item)}
               >
                 <div className={`poster-placeholder${cover ? " poster-placeholder--image" : ""}`}>
-                  {cover ? <img src={cover} alt="" loading="lazy" /> : displayTitle.slice(0, 2).toUpperCase()}
+                  {cover ? <PosterArt src={cover} /> : displayTitle.slice(0, 2).toUpperCase()}
                 </div>
                 <AnimeCardLabel
                   displayTitle={displayTitle}

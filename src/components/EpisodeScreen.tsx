@@ -1,3 +1,4 @@
+import { PosterArt } from "./PosterArt";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -918,7 +919,7 @@ export function EpisodeScreen(props: {
                 aria-label={`Open ${anime.anilist_title ?? anime.title} on AniList`}
               >
                 <div className={`anime-detail-cover${animeCover ? " anime-detail-cover--image" : ""}`}>
-                  {animeCover ? <img src={animeCover} alt="" /> : anime.title.slice(0, 2).toUpperCase()}
+                  {animeCover ? <PosterArt src={animeCover} /> : anime.title.slice(0, 2).toUpperCase()}
                 </div>
               </button>
               <div className="anime-detail-text">

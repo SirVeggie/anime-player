@@ -1,3 +1,4 @@
+import { PosterArt } from "./PosterArt";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   animePosterSourceKey,
@@ -206,7 +207,7 @@ export function CategoryScreen(props: {
                   {...getRovingItemProps(library.categories.length + index)}
                 >
                   {cover ? (
-                    <img className="continue-card-cover" src={cover} alt="" loading="lazy" />
+                    <span className="continue-card-cover"><PosterArt src={cover} /></span>
                   ) : null}
                   <div className="continue-card-body">
                     <strong>{animeDisplayTitle(anime, library.prefer_anilist_display_title)}</strong>

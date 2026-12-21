@@ -5,5 +5,5 @@
   aspect-ratio: 16 / 9;
   background: #07090d;
 }
-[data-art="landscape"] .series-grid .poster:has(img.wide)::before { content: none; }
+[data-art="landscape"] .series-grid .poster-art:has(img.wide)::before { content: none; }
 [data-art] .series-grid .poster img.wide { height: 100%; object-fit: contain; }

@@ -266,9 +266,9 @@ h1, h2, h3, p { margin: 0; }
   overflow: hidden;
   flex-shrink: 0;
 }
-.poster span { font-size: 34px; font-weight: 700; letter-spacing: 1px; color: rgba(255, 255, 255, 0.9); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35); }
+.poster > span:first-child { font-size: 34px; font-weight: 700; letter-spacing: 1px; color: rgba(255, 255, 255, 0.9); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35); }
 .poster.small { width: 54px; border-radius: var(--radius-md); }
-.poster.small span { font-size: 17px; }
+.poster.small > span:first-child { font-size: 17px; }
 
 .progress { height: 3px; background: rgba(255, 255, 255, 0.1); border-radius: 2px; overflow: hidden; }
 .progress > div { height: 100%; background: var(--progress-color); border-radius: inherit; }
@@ -633,8 +633,6 @@ h1, h2, h3, p { margin: 0; }
 .track-check { width: 22px; display: grid; place-items: center; color: var(--progress-color); flex-shrink: 0; }
 .track-check svg { width: 18px; height: 18px; }
 
-.poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
-.poster img.ready { opacity: 1; }
 .player:not(.controls-on) .transport > * { pointer-events: none; }
 html.playing { color-scheme: normal; }
 
@@ -691,17 +689,7 @@ html.playing { color-scheme: normal; }
 }
 .pc-badge svg { width: 15px; height: 15px; color: var(--focus-color); }
 .pc .series-card small { margin: 0; }
-.poster:has(img.ready) span { visibility: hidden; }
-/* Cap landscape cropping at a centered square inside the 2:3 poster. */
-.poster img.wide { height: auto; aspect-ratio: 1; margin: auto; }
-.poster:has(img.wide) { background: #101218; }
-.poster:has(img.wide)::before {
-  content: "";
-  position: absolute;
-  inset: -18%;
-  background: var(--frame) center / cover no-repeat;
-  filter: blur(14px) brightness(.74);
-}
+.poster:has(img.ready) > span:first-child { visibility: hidden; }
 .pc .poster.small { flex: none; }
 @media (min-width: 720px) {
   .series-grid { grid-template-columns: repeat(auto-fill, minmax(192px, 1fr)); }

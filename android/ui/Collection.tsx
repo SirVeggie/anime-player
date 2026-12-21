@@ -1,3 +1,4 @@
+import { PosterArt } from "../../src/components/PosterArt";
 import { initials, seriesHue } from "./format";
 
 export interface Details {
@@ -13,20 +14,9 @@ export function Poster({ name, poster, art, small, pc }: {
   const local = art && "./cover/" + art;
   const src = poster ? (pc ? "./pc-poster/" : "./poster/") + poster : local;
   return (
-    <div key={src} className={`poster${small ? " small" : ""}`} style={{ "--hue": seriesHue(name) } as React.CSSProperties}>
+    <div className={`poster${small ? " small" : ""}`} style={{ "--hue": seriesHue(name) } as React.CSSProperties}>
       <span>{initials(name)}</span>
-      {src && <img loading="lazy" decoding="async" alt="" src={src}
-        onError={e => {
-          if (local && e.currentTarget.getAttribute("src") !== local) e.currentTarget.src = local;
-        }}
-        onLoad={e => {
-          const img = e.currentTarget;
-          if (img.naturalWidth >= img.naturalHeight) {
-            img.parentElement?.style.setProperty("--frame", `url("${img.currentSrc}")`);
-            img.classList.add("wide");
-          }
-          img.classList.add("ready");
-        }} />}
+      {src && <PosterArt src={src} fallback={local} />}
     </div>
   );
 }

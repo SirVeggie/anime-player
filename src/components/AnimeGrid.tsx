@@ -1,3 +1,4 @@
+import { PosterArt } from "./PosterArt";
 import { useEffect, useMemo, useState } from "react";
 import {
   filterAnimeByText,
@@ -198,7 +199,7 @@ export function AnimeCardGrid(props: {
               {...getRovingItemProps(index)}
             >
               <div className={`poster-placeholder${cover ? " poster-placeholder--image" : ""}`}>
-                {cover ? <img src={cover} alt="" loading="lazy" /> : displayTitle.slice(0, 2).toUpperCase()}
+                {cover ? <PosterArt src={cover} /> : displayTitle.slice(0, 2).toUpperCase()}
               </div>
               <AnimeCardLabel
                 displayTitle={displayTitle}
