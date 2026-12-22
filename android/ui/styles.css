@@ -324,27 +324,12 @@ h1, h2, h3, p { margin: 0; }
   min-width: 0;
   align-self: stretch;
   min-height: 64px;
-  gap: 14px;
-  padding: 10px 8px 10px 12px;
+  padding: 10px 8px 10px 16px;
   text-align: left;
 }
 .episode-play:active { background: var(--surface-hover); }
 .episode-row.is-next { background: var(--accent-grad); }
 .episode-row.watched .ep-title { color: var(--text-muted); }
-.ep-num {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  background: var(--surface-3);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.ep-num svg { width: 16px; height: 16px; color: var(--progress-color); }
-.is-next .ep-num { background: var(--progress-color); color: #07101e; }
 .ep-body { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .ep-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; word-break: break-word; }
 .episode-row .progress { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0; }
@@ -756,7 +741,7 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .destination { width: 100%; justify-content: space-between; margin-bottom: 10px; height: auto; padding-block: 10px; }
 .presets { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 .track-row:disabled { opacity: .5; }
-.app:not(.no-dim) .unavailable :is(.poster, .ep-num) { opacity: .45; }
+.app:not(.no-dim) .unavailable .poster { opacity: .45; }
 .app:not(.no-dim) .unavailable .ep-title { opacity: .7; }
 
 /* Navigation: bottom bar on phones, sidebar where there is width for it */

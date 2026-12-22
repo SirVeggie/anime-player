@@ -518,7 +518,7 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
         {rows.length < series.episodes.length && <button className="btn filter-note" onClick={showAll}>
           {rows.length} of {series.episodes.length} shown · {source === "pc" ? "PC" : hideAway ? "Playable" : "Local"} only · Show all</button>}
         <ol className="episode-list" style={{ "--rows": Math.ceil(rows.length / 2) } as React.CSSProperties}>
-          {rows.map((ep, i) => {
+          {rows.map(ep => {
             const watched = isWatched(ep);
             const progress = progressOf(ep);
             const here = isAvailable(ep);
@@ -532,7 +532,6 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
             return (
               <li key={ep.id} className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}${here ? "" : " unavailable"}`}>
                 <button className="episode-play" onClick={() => onPlay(ep)}>
-                  <span className="ep-num">{watched ? <IconCheck /> : ep.number ?? i + 1}</span>
                   <span className="ep-body">
                     <span className="ep-title">{ep.title}</span>
                     <span className="muted small">{[status, where].filter(Boolean).join(" · ")}</span>
