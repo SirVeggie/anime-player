@@ -78,7 +78,7 @@ The Android app can watch and download this PC's library. Open Settings, turn on
 - On Linux, a firewall may block phones. With ufw, allow your own network: `sudo ufw allow from 192.168.1.0/24 to any port 47630 proto tcp` (use your network's range and the port shown under Phone access).
 - Windows may ask whether Kinokoi can use the network. Allow private networks.
 - Each phone can be removed at any time. A phone can only move files to the trash or start OP/ED detection if you allow it for that phone.
-- With an invite code, phones can also connect away from home. The connection stays encrypted between the phone and the PC.
+- With an invite, phones can also connect away from home. Open the invite link on the PC, or paste it under **From anywhere**. Phones you paired earlier switch over the next time they connect at home. The connection stays encrypted between the phone and the PC.
 
 ## Keybindings
 

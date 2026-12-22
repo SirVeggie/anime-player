@@ -281,3 +281,62 @@ test('accepts signed uploads only, and only what was signed', async t => {
   cli('publisher', 'none')
   assert([403, 'closed'].includes(await put({...release, code: 22})))
 })
+
+test('the admin page needs its password and manages invites and PCs', async t => {
+  const {url, cli, dir, register, pair} = await setup(t, {logins: 4})
+  const call = (action, body = {}, headers = {}) =>
+    fetch(url + '/admin/' + action, {method: 'POST', headers: {'X-Kinokoi': '1', ...headers}, body: JSON.stringify(body)})
+  assert.equal((await call('login', {password: ''})).status, 403, 'no password was set yet')
+  const password = () => /: (\S+)/.exec(cli('admin'))[1]
+  const old = password(), current = password()
+  assert.equal((await call('login', {password: old})).status, 403)
+  const login = await call('login', {password: ` ${current}\n`})
+  assert.equal(login.status, 200)
+  const set = login.headers.get('set-cookie')
+  for (const part of ['__Host-', 'Secure', 'HttpOnly', 'SameSite=Strict', 'Path=/']) assert(set.includes(part), part)
+  const Cookie = set.split(';')[0]
+  for (const action of ['state', 'invite', 'cancel', 'revoke', 'logout', 'nothing']) {
+    assert.equal((await call(action, {label: 'x'})).status, 401, action)
+    assert.equal((await call(action, {label: 'x'}, {Cookie: '__Host-kinokoi=' + '0'.repeat(64)})).status, 401, action)
+    assert.equal((await call(action, {label: 'x'}, {Cookie, 'X-Kinokoi': ''})).status, 403, action)
+  }
+  const as = (action, body) => call(action, body, {Cookie})
+  const state = async () => (await as('state')).json()
+
+  const {code} = await (await as('invite', {label: 'Friend'})).json()
+  const spare = await (await as('invite', {label: 'Spare'})).json()
+  assert.equal((await as('invite', {label: ' '})).status, 400)
+  let now = await state()
+  assert.deepEqual(now.invites.map(i => i.label).sort(), ['Friend', 'Spare'])
+  assert.equal((await as('cancel', {id: now.invites.find(i => i.label === 'Spare').id})).status, 200)
+  assert.equal((await register(spare.code)).status, 403)
+  assert.equal((await register(code)).status, 200)
+  for (const id of ['__proto__', 5, null, 'ab']) assert.equal((await as('revoke', {id})).status, 400)
+  assert.equal((await as('revoke', {id: 'ab'.repeat(16)})).status, 404)
+
+  const {pc, phone, desktop} = await pair()
+  now = await state()
+  assert.deepEqual(now.hosts.map(h => [h.label, h.online]).sort(), [['Friend', false], ['PC', true]])
+  assert(!JSON.stringify(now).includes(createHash('sha256').update(pc.auth.split('.')[1]).digest('hex')), 'keys stay on the server')
+  const ends = [phone.socket, desktop.socket].map(watchEnd)
+  assert.equal((await as('revoke', {id: pc.hostId})).status, 200)
+  await wait(200)
+  assert(ends.every(end => end.ended), 'open connections end at once')
+  assert.deepEqual((await state()).hosts.map(h => h.label), ['Friend'])
+
+  const saved = readFileSync(join(dir, 'state.json'), 'utf8')
+  assert(!saved.includes(current) && !saved.includes(Cookie.split('=')[1]) && !saved.includes(code))
+  assert.equal((await as('logout')).status, 200)
+  assert.equal((await as('state')).status, 401)
+  assert.equal((await call('login', {password: 'x'})).status, 403)
+  assert.equal((await call('login', {password: current})).status, 429)
+})
+
+test('remembers when a PC was last online', async t => {
+  const {host, upgrade, dir} = await setup(t)
+  const pc = await host()
+  const {socket} = await upgrade('control', pc.auth)
+  socket.destroy()
+  await wait(200)
+  assert(Date.now() - Date.parse(JSON.parse(readFileSync(join(dir, 'state.json'))).hosts[pc.hostId].seen) < 5000)
+})

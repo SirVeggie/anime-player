@@ -3,7 +3,8 @@ import { join } from 'node:path'
 
 let cached = {}
 
-/** {invites: {digest: {label}}, hosts: {id: {label, key, created}}}. Only digests of secrets are stored. */
+/** {invites: {digest: {label, created}}, hosts: {id: {label, key, created, seen?}}, admin?: {password, sessions: {digest: expiry}}}.
+ * Only digests of secrets are stored. */
 export function readState(dir) {
   const path = join(dir, 'state.json')
   const info = statSync(path, {throwIfNoEntry: false})

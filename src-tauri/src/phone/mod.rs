@@ -254,6 +254,7 @@ impl Phone {
     }
 
     fn connect(self: &Arc<Self>, account: Account, identity: &Identity) -> Task {
+        self.service.set_relay(Some((account.site.clone(), account.host.clone())));
         // The task belongs to `self.running`, so it must not keep `self` alive.
         let phone = Arc::downgrade(self);
         let report = move |relay| {
@@ -311,9 +312,10 @@ impl Phone {
     }
 
     async fn join_relay(self: &Arc<Self>, invite: &str) -> Result<()> {
-        let invite = invite.trim();
+        // Either the code or the whole invite link, SITE/invite#code.
+        let invite = invite.rsplit('#').next().unwrap_or_default().trim();
         if invite.is_empty() || invite.len() > 200 {
-            return Err("Enter an invite code.".into());
+            return Err("Enter an invite link or code.".into());
         }
         if !is_safe_site(&self.site) {
             return Err("The server address isn't safe to use.".into());
@@ -321,7 +323,7 @@ impl Phone {
         let mut running = self.running.lock().await;
         let running = running.as_mut().ok_or("Turn on phone access first.")?;
         // Registering again would use up the invite and replace a working account.
-        if running.relay.is_some() {
+        if running.relay.is_some() && lock(&self.status).relay != Status::Rejected {
             return Err("This PC is already connected to the server.".into());
         }
         let account = relay::register(&self.site, invite).await?;
@@ -346,6 +348,7 @@ impl Phone {
         if let Some(relay) = running.as_mut().and_then(|running| running.relay.take()) {
             relay.stop().await;
         }
+        self.service.set_relay(None);
         self.update(|status| status.relay = Status::Off);
         Ok(())
     }

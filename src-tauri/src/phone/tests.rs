@@ -661,8 +661,8 @@ fn relay_streams_reach_the_same_service() {
         let f = Fixture::with_site(&site);
         assert!(f.phone.join_relay("good").await.is_err(), "phone access is off");
         let pin = f.start().await;
-        assert!(f.phone.join_relay("used").await.unwrap_err().contains("invite code"));
-        f.phone.join_relay("good").await.unwrap();
+        assert!(f.phone.join_relay("used").await.unwrap_err().contains("invite"));
+        f.phone.join_relay(&format!("{site}/invite#good")).await.unwrap();
         let Seen::Control(mut control) = next(&mut seen).await else { panic!("expected control") };
         sleep(Duration::from_millis(50)).await;
         assert_eq!(f.phone.state().await.unwrap().relay, Status::Connected);
@@ -688,6 +688,7 @@ fn relay_streams_reach_the_same_service() {
         let reply = client.pair(payload["code"].as_str().unwrap()).await;
         client.token = Some(reply.json()["token"].as_str().unwrap().into());
         assert_eq!(client.get("browse").await.status, 200);
+        assert_eq!(client.get("hello").await.json()["relay"], payload["relay"]);
 
         // Bad stream ids are ignored. A lost control connection comes back, streams stay.
         control.write_all(b"{\"type\":\"open\",\"stream\":\"../control\"}\n").await.unwrap();
@@ -705,6 +706,7 @@ fn relay_streams_reach_the_same_service() {
         f.phone.leave_relay().await.unwrap();
         assert_eq!(f.phone.state().await.unwrap().relay, Status::Off);
         assert!(!f.dir.join("data/phone/relay.json").exists());
+        assert!(f.phone.service.relay().is_null());
         let link = f.phone.pairing().await.unwrap().link;
         assert!(link.len() < 700);
     });
@@ -935,6 +937,6 @@ fn works_with_the_real_relay() {
         f.phone.leave_relay().await.unwrap();
         sleep(Duration::from_millis(100)).await;
         assert_eq!(connect(&host).await.0, "404", "offline");
-        assert!(f.phone.join_relay(&code).await.unwrap_err().contains("invite code"), "used invite");
+        assert!(f.phone.join_relay(&code).await.unwrap_err().contains("invite"), "used invite");
     });
 }

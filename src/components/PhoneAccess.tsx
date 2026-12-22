@@ -88,7 +88,7 @@ export function PhoneAccess(props: {
     const confirmed = await confirmDialog({
       title: "Disconnect from the server?",
       description: "Phones can then only reach this PC on the same network.",
-      warning: "Your invite code is used up. You need a new one to connect again.",
+      warning: "You need a new invite to connect again.",
       confirmLabel: "Disconnect",
     });
     if (confirmed) void run(phoneDisconnectRelay);
@@ -162,7 +162,7 @@ export function PhoneAccess(props: {
                 <strong>From anywhere</strong>
                 <p className="muted">{RELAY_TEXT[relay]}</p>
               </div>
-              {relay === "off" ? (
+              {relay === "off" || relay === "rejected" ? (
                 <form
                   className="form-row"
                   onSubmit={(e) => {
@@ -174,8 +174,8 @@ export function PhoneAccess(props: {
                     type="text"
                     value={invite}
                     onChange={(e) => setInvite(e.currentTarget.value)}
-                    placeholder="Invite code..."
-                    aria-label="Invite code"
+                    placeholder="Invite link or code..."
+                    aria-label="Invite link or code"
                     spellCheck={false}
                     autoComplete="off"
                   />
@@ -323,11 +323,11 @@ function PairModal(props: { pairing: PhonePairing; onClose: () => void; onRenew:
 }
 
 const RELAY_TEXT: Record<PhoneState["relay"], string> = {
-  off: "Connect with an invite code to use this library away from home.",
+  off: "Phones only work on this network. To use them anywhere, open an invite link on this PC or paste it here.",
   connecting: "Connecting to the server…",
-  connected: "Phones can connect from any network. Phones you paired before connecting need to be paired again for this.",
+  connected: "Phones can connect from any network. Phones you paired earlier switch over the next time they connect at home.",
   unreachable: "The server can't be reached right now. Kinokoi keeps trying. Phones on this network still work.",
-  rejected: "The server no longer accepts this PC. Disconnect, then connect with a new invite code.",
+  rejected: "The server no longer accepts this PC. Ask for a new invite and paste it here.",
 };
 
 function summary({ on, relay }: PhoneState): string {

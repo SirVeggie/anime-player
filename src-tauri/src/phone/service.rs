@@ -90,6 +90,8 @@ pub struct Service {
     pub name: String,
     pub host: Arc<dyn Host>,
     port: Mutex<u16>,
+    /// The relay's address and this PC's id on it. Paired phones learn it from `hello`.
+    relay: Mutex<Option<(String, String)>>,
     devices: Mutex<Vec<Device>>,
     codes: Mutex<Codes>,
     images: Mutex<Images>,
@@ -132,6 +134,7 @@ impl Service {
             name,
             host,
             port: Mutex::default(),
+            relay: Mutex::default(),
             devices: Mutex::new(devices),
             codes: Mutex::default(),
             images: Mutex::default(),
@@ -145,6 +148,15 @@ impl Service {
 
     pub fn set_port(&self, port: u16) {
         *lock(&self.port) = port;
+    }
+
+    pub fn set_relay(&self, relay: Option<(String, String)>) {
+        *lock(&self.relay) = relay;
+    }
+
+    /// How phones reach this PC through the relay. Null without one.
+    pub fn relay(&self) -> serde_json::Value {
+        lock(&self.relay).as_ref().map_or(json!(null), |(url, host)| json!({"url": url, "host": host}))
     }
 
     /// This PC's addresses on its networks, most useful first.
@@ -390,7 +402,10 @@ impl Service {
         let data = match path {
             "/pc/hello" => {
                 let addresses = self.work(|service| Ok(service.addresses())).await?;
-                return Some(Response::json(&json!({"name": self.name, "addresses": addresses, "manage": manage})));
+                let relay = self.relay();
+                return Some(Response::json(
+                    &json!({"name": self.name, "addresses": addresses, "relay": relay, "manage": manage}),
+                ));
             }
             "/pc/library" => {
                 let make = self.work(|service| Ok(Arc::new(catalog::library(&service.database)?)));

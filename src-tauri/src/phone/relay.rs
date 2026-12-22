@@ -74,7 +74,7 @@ pub async fn register(site: &str, invite: &str) -> Result<Account, String> {
         .json(&serde_json::json!({"invite": invite}));
     let response = request.send().await.map_err(unreachable)?;
     match response.status() {
-        StatusCode::FORBIDDEN => return Err("That invite code doesn't work. It may have been used already.".into()),
+        StatusCode::FORBIDDEN => return Err("That invite doesn't work. It may have been used or cancelled, so ask for a new one.".into()),
         status if status.is_success() => {}
         _ => return Err("The server is busy. Try again later.".into()),
     }

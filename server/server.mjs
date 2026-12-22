@@ -5,13 +5,14 @@ import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readState, changeState } from './state.mjs'
-import { page, CSP } from './page.mjs'
+import { page, invitePage, adminPage } from './page.mjs'
+import { admin } from './admin.mjs'
 import { folder, latest, publish, signedRelease } from './releases.mjs'
 
 const hash = text => createHash('sha256').update(text).digest()
 const secret = bytes => randomBytes(bytes).toString('hex')
 const LIMITS = {accept: 10_000, ping: 25_000, silence: 60_000, idle: 120_000, ending: 10_000,
-  streams: 16, streamsTotal: 512, attempts: 300, registrations: 10,
+  streams: 16, streamsTotal: 512, attempts: 300, registrations: 10, logins: 10,
   uploads: 10, upload: 15 * 60_000, body: 10_000}
 const HEAD = 'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: kinokoi-link\r\n\r\n'
 
@@ -20,6 +21,7 @@ export function createKinokoi(dir, options = {}) {
   const controls = new Map()   // host id -> socket
   const waiting = new Map()    // stream id -> {host, take}
   const active = new Map()     // host id -> number of streams, open or waiting
+  const running = new Map()    // host id -> phone sockets of open streams
   let total = 0
   let attempts = new Map()
   const reset = setInterval(() => { attempts = new Map() }, 60_000)
@@ -52,6 +54,25 @@ export function createKinokoi(dir, options = {}) {
     total--
   }
 
+  /** Remembers when a PC was last online. */
+  function seen(host) {
+    try {
+      changeState(dir, ({hosts}) => {
+        if (!Object.hasOwn(hosts, host)) return false
+        hosts[host].seen = new Date().toISOString()
+      })
+    } catch (error) { console.error('Cannot save when a PC was online:', error.code ?? error.name) }
+  }
+
+  const relay = {
+    online: host => controls.has(host),
+    /** Ends every connection of a removed PC at once. */
+    cut(host) {
+      controls.get(host)?.destroy()
+      for (const socket of [...running.get(host) ?? []]) socket.destroy()
+    },
+  }
+
   function control(socket, head, host) {
     controls.get(host)?.destroy()
     controls.set(host, socket)
@@ -77,7 +98,9 @@ export function createKinokoi(dir, options = {}) {
     socket.on('close', () => {
       clearInterval(ping)
       clearInterval(watch)
-      if (controls.get(host) === socket) controls.delete(host)
+      if (controls.get(host) !== socket) return
+      controls.delete(host)
+      seen(host)
     })
   }
 
@@ -98,7 +121,13 @@ export function createKinokoi(dir, options = {}) {
     socket.on('close', gone)
     waiting.set(id, {host, take(other, otherHead) {
       settle()
-      splice(socket, head, other, otherHead, () => release(host))
+      const open = running.get(host) ?? new Set()
+      running.set(host, open.add(socket))
+      splice(socket, head, other, otherHead, () => {
+        open.delete(socket)
+        if (!open.size && running.get(host) === open) running.delete(host)
+        release(host)
+      })
     }})
     target.write(JSON.stringify({type: 'open', stream: id}) + '\n')
   }
@@ -126,17 +155,26 @@ export function createKinokoi(dir, options = {}) {
     touch()
   }
 
-  async function register(req, res) {
-    if (!allowed(req, 'register ', limits.registrations)) return res.writeHead(429).end()
+  /** The JSON of a small request. Undefined when it is unreadable, null after answering that it is too large. */
+  async function read(req, res) {
     let body = ''
     const timer = setTimeout(() => req.destroy(), limits.body)
     res.on('close', () => clearTimeout(timer))
     for await (const part of req) {
       body += part
-      if (body.length > 1024) return res.writeHead(413, {Connection: 'close'}).end()
+      if (body.length > 1024) {
+        res.writeHead(413, {Connection: 'close'}).end()
+        return null
+      }
     }
-    let invite
-    try { invite = JSON.parse(body).invite } catch { /* Refused below. */ }
+    try { return JSON.parse(body) ?? undefined } catch { return undefined }
+  }
+
+  async function register(req, res) {
+    if (!allowed(req, 'register ', limits.registrations)) return res.writeHead(429).end()
+    const body = await read(req, res)
+    if (body === null) return
+    const invite = body?.invite
     if (typeof invite !== 'string') return res.writeHead(400).end()
     const wanted = hash(invite.trim()).toString('hex')
     const hostId = secret(16), hostKey = secret(32)
@@ -149,6 +187,13 @@ export function createKinokoi(dir, options = {}) {
     })
     if (!ok) return res.writeHead(403).end()
     res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify({hostId, hostKey}))
+  }
+
+  async function manage(req, res, action) {
+    const body = await read(req, res)
+    if (body === null) return
+    const [status, data, headers] = await admin(dir, req, action, body, () => allowed(req, 'login ', limits.logins), relay)
+    res.writeHead(status, {...headers, 'Content-Type': 'application/json'}).end(JSON.stringify(data ?? {}))
   }
 
   let uploading = false
@@ -192,11 +237,13 @@ export function createKinokoi(dir, options = {}) {
     try {
       const path = req.url.split('?')[0]
       if (req.method === 'POST' && path === '/link/v1/hosts') return await register(req, res)
+      if (req.method === 'POST' && path.startsWith('/admin/')) return await manage(req, res, path.slice(7))
       if (req.method === 'PUT' && path === '/android/latest.apk') return await upload(req, res)
       if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end()
-      if (path === '/' || path === '/pair') {
-        return res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP,
-          'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'X-Frame-Options': 'DENY'}).end(page(latest(dir)))
+      const html = path === '/' || path === '/pair' ? page(latest(dir)) : path === '/invite' ? invitePage() : path === '/admin' ? adminPage() : null
+      if (html) {
+        return res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': html.csp,
+          'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'X-Frame-Options': 'DENY'}).end(html.text)
       }
       if (path === '/android/latest.json') {
         const info = latest(dir)

@@ -240,6 +240,30 @@ open class PcLinkTest {
         assertThrows(IOException::class.java) { link.hello() }
     }
 
+    @Test fun learnsTheRelayAfterPairing() {
+        val pc = pc()
+        val relay = relay { pc.port }
+        val link = link(peer(pc.address))
+        link.hello()
+        assertNull(store.load()!!.peer.relay)
+        hello.put("relay", JSONObject().put("url", relayOf(relay).url).put("host", HOST))
+        link.hello()
+        assertEquals(relayOf(relay), store.load()!!.peer.relay)
+        assertEquals("lan", link.state().getString("route"))
+        // Away from home the saved address leads nowhere.
+        hello.put("addresses", JSONArray(listOf("10.0.0.9:47630")))
+        link.hello()
+        link.restart()
+        link.hello()
+        assertEquals("relay", link.state().getString("route"))
+        hello.remove("relay")
+        link.hello()
+        assertEquals(relayOf(relay), store.load()!!.peer.relay)
+        hello.put("relay", JSONObject.NULL)
+        link.hello()
+        assertNull(store.load()!!.peer.relay)
+    }
+
     private fun payload(relay: TestRelay, code: String) = "kinokoi://pair#" + Base64.getUrlEncoder().withoutPadding().encodeToString(
         JSONObject().put("v", 1).put("name", "My PC").put("cert", cert.sha).put("addresses", JSONArray()).put("code", code)
             .put("relay", JSONObject().put("url", "https://localhost:${relay.port}").put("host", HOST)).toString().toByteArray())

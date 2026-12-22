@@ -72,6 +72,8 @@ import {
   updaterGetStatus,
   updaterStartDownload,
   validateFileRenames,
+  phoneConnectRelay,
+  phoneSetEnabled,
 } from "./api";
 import { isLatestWatchedEpisode, maxWatchedDisplayEpisode } from "./episodeProgress";
 import { AnimeGrid, type AnimeContextMenuHandlers } from "./components/AnimeGrid";
@@ -476,29 +478,6 @@ function App() {
   );
 
   useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    void (async () => {
-      try {
-        const currentUrls = await getCurrent();
-        if (!cancelled) {
-          currentUrls?.forEach((url) => void handleAnilistCallback(url));
-        }
-        unlisten = await onOpenUrl((urls) => {
-          urls.forEach((url) => void handleAnilistCallback(url));
-        });
-        if (cancelled) unlisten();
-      } catch (e) {
-        if (!cancelled) showToast("error", errorMessage(e));
-      }
-    })();
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [handleAnilistCallback, showToast]);
-
-  useEffect(() => {
     let unlisten: UnlistenFn | undefined;
     void (async () => {
       unlisten = await appWindow.onCloseRequested(async (event) => {
@@ -591,6 +570,60 @@ function App() {
     },
     [saveCurrentScrollPosition],
   );
+
+  // The page behind an invite link opens anime-player://invite#code. Any site could, so it only acts after a yes.
+  const handleInvite = useCallback(
+    async (url: string) => {
+      const confirmed = await confirmDialog({
+        title: "Let your phones connect from anywhere?",
+        description:
+          "This uses your invite to connect this PC to the Kinokoi server. Only phones you pair can see your library, and the server can't read what they watch.",
+        confirmLabel: "Connect",
+        danger: false,
+      });
+      if (!confirmed) return;
+      navigateToView("settings");
+      try {
+        await phoneSetEnabled(true);
+        await phoneConnectRelay(url);
+        showToast("success", "Connected. Now choose Pair a phone under Phone access.");
+      } catch (e) {
+        showToast("error", errorMessage(e));
+      }
+    },
+    [navigateToView, showToast],
+  );
+
+  const handleDeepLink = useCallback(
+    (url: string) => {
+      if (/^anime-player:\/\/invite\/?#/.test(url)) void handleInvite(url);
+      else void handleAnilistCallback(url);
+    },
+    [handleAnilistCallback, handleInvite],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      try {
+        const currentUrls = await getCurrent();
+        if (!cancelled) {
+          currentUrls?.forEach((url) => handleDeepLink(url));
+        }
+        unlisten = await onOpenUrl((urls) => {
+          urls.forEach((url) => handleDeepLink(url));
+        });
+        if (cancelled) unlisten();
+      } catch (e) {
+        if (!cancelled) showToast("error", errorMessage(e));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [handleDeepLink, showToast]);
 
   useEffect(() => {
     return subscribeLibraryUpdated((event) => {

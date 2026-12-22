@@ -24,7 +24,6 @@ internal class Dialer(peer: Peer, private val relayTls: SSLSocketFactory, privat
     private data object Relayed : Way
     private class Search(val failure: IOException?, val at: Long)
 
-    private val relay = peer.relay
     private val pinned = PinnedTls(peer.cert)
     private val searching = ReentrantLock()
     private val idle = ArrayDeque<Wire>()
@@ -41,9 +40,13 @@ internal class Dialer(peer: Peer, private val relayTls: SSLSocketFactory, privat
         @Synchronized get
         @Synchronized private set
 
+    private var relay: Relay? = peer.relay
+        @Synchronized get
+
     /** New addresses are tried on the next connection. */
-    fun update(next: List<String>) {
+    fun update(next: List<String>, nextRelay: Relay?) {
         synchronized(this) {
+            relay = nextRelay
             if (next == addresses) return
             addresses = next
             if (good !is Relayed) return
@@ -379,8 +382,13 @@ internal class PcLink(private val store: PairingStore,
         val now = synchronized(this) { active }
         val reply = request(Request("/pc/hello", 16 * 1024, timeout = 15_000), cancel)
         if (reply.code != 200) throw IOException("PC returned ${reply.code}")
+        val json: JSONObject
+        val relay: Relay?
         val (name, addresses, manage) = try {
-            val json = JSONObject(String(reply.body))
+            json = JSONObject(String(reply.body))
+            // A PC can join or leave the relay after pairing. Older ones don't say.
+            relay = if (!json.has("relay")) now?.pairing?.peer?.relay
+                else json.optJSONObject("relay")?.let { Relay.parse(it.getString("url"), it.getString("host")) }
             val list = json.getJSONArray("addresses")
             Triple(PairingLink.cleanName(json.getString("name")), (0 until list.length()).map { list.getString(it) }.filter(usable)
                 .distinct().take(PairingLink.MAX_ADDRESSES), json.optBoolean("manage"))
@@ -389,13 +397,13 @@ internal class PcLink(private val store: PairingStore,
             val current = active ?: return
             if (current !== now) return
             // Without any address the saved ones are still the best guess.
-            val peer = current.pairing.peer.let { it.copy(name = name, addresses = addresses.ifEmpty { it.addresses }) }
+            val peer = current.pairing.peer.let { it.copy(name = name, addresses = addresses.ifEmpty { it.addresses }, relay = relay) }
             val next = current.pairing.copy(peer = peer, manage = manage)
             if (next == current.pairing) return
+            current.dialer.update(peer.addresses, relay)
             runCatching { store.save(next) }.onFailure { Log.w("PcLink", "Cannot save the new addresses") }
             active = Active(next, current.dialer)
         }
-        now?.dialer?.update(addresses.ifEmpty { return changed() })
         changed()
     }
 

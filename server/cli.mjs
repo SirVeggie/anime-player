@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Run as the service's user, so the server can read what this writes.
-import { createHash, createPublicKey, randomBytes } from 'node:crypto'
+import { createHash, createPublicKey } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { changeState, readState, writeAtomic } from './state.mjs'
+import { newInvite, newPassword } from './admin.mjs'
 import { publish } from './releases.mjs'
 
 const dir = process.env.KINOKOI_STATE ?? '/var/lib/kinokoi'
@@ -19,11 +20,10 @@ async function publishFile(apk, version, codeText) {
 
 try {
   if (command === 'invite' && args[0]) {
-    // 120 random bits, without letters that look like digits.
-    const letters = 'abcdefghijkmnpqrstuvwxyz23456789'
-    const code = [...randomBytes(24)].map(b => letters[b & 31]).join('').match(/.{6}/g).join('-')
-    changeState(dir, state => { state.invites[digest(code)] = {label: args[0].slice(0, 60), created: new Date().toISOString()} })
+    const code = newInvite(dir, args[0])
     console.log(code)
+  } else if (command === 'admin') {
+    console.log(`Password for /admin: ${newPassword(dir)}\nEarlier passwords no longer work, and everyone is signed out.`)
   } else if (command === 'hosts') {
     const {hosts, invites} = readState(dir)
     for (const [id, host] of Object.entries(hosts)) console.log(id, host.created, host.label)
@@ -39,7 +39,7 @@ try {
     else writeAtomic(path, createPublicKey({key: Buffer.from(args[0], 'base64url'), format: 'der', type: 'spki'}).export({format: 'pem', type: 'spki'}))
     console.log(args[0] === 'none' ? 'Uploads are off.' : 'Uploads signed with this key are accepted.')
   }
-  else throw Error('Usage: invite <label> | hosts | revoke <id> | publish <apk> <version> <code> | publisher <key>|none')
+  else throw Error('Usage: admin | invite <label> | hosts | revoke <id> | publish <apk> <version> <code> | publisher <key>|none')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

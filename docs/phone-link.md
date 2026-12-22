@@ -41,6 +41,10 @@ backpressure, closes streams after 120 s without bytes, and limits streams per h
 (16), attempts per address and pending accepts. A `hostId` is an unguessable address,
 not a credential: access is decided by the desktop inside TLS.
 
+The owner makes invites on `SITE/admin` or with the server's CLI and sends them as
+`SITE/invite#<code>`. That page opens `anime-player://invite#<code>`, and the desktop
+app asks before it uses the invite. It also accepts the pasted link or code.
+
 ## Desktop service
 
 HTTP/1.1 with keep-alive over TLS 1.2 or later, the same on the LAN port and on relay
@@ -57,7 +61,7 @@ the device was removed and has to pair again.
 
 | Request | Meaning |
 |---|---|
-| `GET /pc/hello` | `{"name": string, "addresses": ["ip:port"], "manage": bool}`. Phones refresh their saved addresses from it. |
+| `GET /pc/hello` | `{"name": string, "addresses": ["ip:port"], "relay": {"url", "host"} or null, "manage": bool}`. Phones refresh their saved addresses and relay from it. A missing `relay` changes nothing. |
 | `GET /pc/browse`, `/pc/poster/…`, `/pc/episode/…`, `/pc/library` | As in `android/pc-library.mjs`, with the same payloads, ids, headers and status codes. |
 | `GET` and `POST /pc/op-ed/…`, `/pc/removal/…` | The same. `POST` op-ed and all of removal need the device's **manage** permission, off for new devices. Otherwise `403`. |
 
