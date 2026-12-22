@@ -779,10 +779,10 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .filter-note { margin-bottom: 12px; min-height: 40px; font-size: 13px; color: var(--focus-color); white-space: normal; }
 .slot { width: 48px; display: grid; place-items: center; color: var(--focus-color); flex: none; }
 .slot svg { width: 20px; height: 20px; }
-.slot .ring { width: 26px; height: 26px; transform: rotate(-90deg); fill: none; stroke-width: 2.5; }
-.ring circle { stroke: #ffffff26; }
-.ring circle + circle { stroke: var(--progress-color); stroke-linecap: round; transition: stroke-dashoffset .4s linear; }
-@media (prefers-reduced-motion: reduce) { .ring circle + circle { transition: none; } }
+.slot .pie { width: 24px; height: 24px; transform: rotate(-90deg); fill: none; }
+.pie circle { stroke: var(--progress-color); stroke-width: 1.5; }
+.pie circle + circle { stroke-width: 8; transition: stroke-dashoffset .4s linear; }
+@media (prefers-reduced-motion: reduce) { .pie circle + circle { transition: none; } }
 .icon-btn.get { color: var(--focus-color); }
 .icon-btn.quiet { color: var(--text-muted); }
 
