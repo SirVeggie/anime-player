@@ -51,8 +51,8 @@ bundle = compile()
 await bundle
 createServer(async (req,res) => {
   const local = ['127.0.0.1','localhost'].map(name => name + ':' + port)
-  // A local page viewer may embed localhost from 127.0.0.1. CSP checks all ancestors, including
-  // the outer window when the device picker embeds the app itself.
+  // A local page viewer may embed localhost from 127.0.0.1. CSP checks all ancestors,
+  // including the outer window when the device picker embeds the app itself.
   const navigation = ['document','iframe'].includes(req.headers['sec-fetch-dest'])
   if (!local.includes(req.headers.host) || (req.headers['sec-fetch-site'] === 'cross-site' && !navigation))
     return res.writeHead(403).end()

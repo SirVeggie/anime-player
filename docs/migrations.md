@@ -7,7 +7,7 @@ rewrite unless a change below says so.
 ## Phone access
 
 - **What changed:** New `phone_devices` table with one row per paired phone: a
-  random id, its name, the SHA-256 of its token, whether it may manage files, and
+  random id, its name, the SHA-256 of its token, an unused `manage` flag, and
   Unix times for pairing and last use. New `settings` keys `phone_access_enabled`
   and `phone_access_port`.
 - **Why:** The desktop app serves paired phones itself, see `docs/phone-link.md`.
