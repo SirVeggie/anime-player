@@ -15,6 +15,7 @@ export type AppView =
   | "episodes"
   | "manualSkip"
   | "jobs"
+  | "export"
   | "settings"
   | "player";
 

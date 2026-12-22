@@ -37,13 +37,16 @@ reqwest = { version = "0.13.3", features = ["json"] }
 serde_json = "1.0.149"
 url = "2.5.8"
 trash = "5.2.5"
+# Both are already in the tree through Tauri and url.
+uuid = { version = "1", features = ["v4"] }
+icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
 
 # Windows keeps WebView2 through wry; webview2-com and windows match tauri-runtime-wry's versions.
 [target."cfg(windows)".dependencies]
 tauri = { version = "3.0.0-alpha.6", features = ["tray-icon"] }
 tauri-runtime-wry = "3.0.0-alpha.6"
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Threading", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Threading", "Win32_UI_Shell"] }
 wmi = "0.14"
 
 # Linux runs Chromium through CEF instead of WebKitGTK. cef and glib-sys back the idle-spin workaround.

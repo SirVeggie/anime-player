@@ -10,6 +10,7 @@ export type AnimeContextMenuHandlers = {
   onMoveAnime: (anime: AnimeSummary, categoryId: number) => void;
   onOpenAnimeFolder: (anime: AnimeSummary) => void;
   onSetAnimeThumbnail: (anime: AnimeSummary) => void;
+  onExportAnime?: (anime: AnimeSummary) => void;
   anilistFeaturesEnabled?: boolean;
   onSearchAnilist?: (query: string) => Promise<AnilistSearchResult[]>;
   onLinkAnilist?: (animeId: number, anilistId: number) => void;
@@ -51,6 +52,17 @@ export function useAnimeContextMenu(handlers: AnimeContextMenuHandlers | null) {
           onSelect: () => handlers.onSetAnimeThumbnail(item),
         },
       ];
+
+      const { onExportAnime } = handlers;
+      if (onExportAnime) {
+        items.push({
+          type: "action",
+          id: "export",
+          label: "Export to drive…",
+          disabled: item.episode_count === 0,
+          onSelect: () => onExportAnime(item),
+        });
+      }
 
       if (
         handlers.anilistFeaturesEnabled &&

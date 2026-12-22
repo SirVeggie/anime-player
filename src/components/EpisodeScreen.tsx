@@ -46,7 +46,7 @@ import { ConfirmModal } from "./ConfirmModal";
 import { confirmDialog } from "./ConfirmDialogHost";
 import { ContextMenu, useContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { CustomDropdown } from "./CustomDropdown";
-import { FolderOpenIcon, ManualSkipIcon, SettingsIcon } from "./Icons";
+import { ExportIcon, FolderOpenIcon, ManualSkipIcon, SettingsIcon } from "./Icons";
 import { OpEdJobProgressBanner } from "./OpEdJobProgressBanner";
 import { PromptModal } from "./PromptModal";
 import { ViewHeader } from "./ViewHeader";
@@ -156,6 +156,7 @@ export function EpisodeScreen(props: {
   onMoveAnime: (categoryId: number) => void;
   onOpenEpisodeFolder: () => void;
   onOpenEpisodeFileFolder: (episode: Episode) => void;
+  onExport: () => void;
   onDeleteAnime: () => void;
   onSearchAnilist: (query: string) => Promise<AnilistSearchResult[]>;
   onGetAnilistStatus: (animeId: number) => Promise<AnilistMediaStatus | null>;
@@ -194,6 +195,7 @@ export function EpisodeScreen(props: {
     onMoveAnime,
     onOpenEpisodeFolder,
     onOpenEpisodeFileFolder,
+    onExport,
     onDeleteAnime,
     onSearchAnilist,
     onGetAnilistStatus,
@@ -864,6 +866,16 @@ export function EpisodeScreen(props: {
               title="Open episode folder"
             >
               <FolderOpenIcon />
+            </button>
+            <button
+              type="button"
+              className="header-icon-button"
+              onClick={onExport}
+              disabled={episodes.length === 0}
+              aria-label="Export to drive"
+              title="Export to drive"
+            >
+              <ExportIcon />
             </button>
             <button
               type="button"

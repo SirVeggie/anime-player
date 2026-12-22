@@ -80,6 +80,7 @@ import { CategoryScreen } from "./components/CategoryScreen";
 import { EpisodeScreen } from "./components/EpisodeScreen";
 import {
   BulkEditIcon,
+  ExportIcon,
   JobsIcon,
   LibraryIcon,
   MissingIcon,
@@ -87,6 +88,8 @@ import {
   SearchIcon,
   SettingsIcon,
 } from "./components/Icons";
+import { ExportScreen } from "./components/ExportScreen";
+import { exportResultMessage, pickForExport, useExportStatus } from "./exportClient";
 import { JobsScreen } from "./components/JobsScreen";
 import { useJobsActiveCount } from "./jobs/jobClient";
 import {
@@ -214,6 +217,9 @@ function App() {
   const jobsActiveCount = useJobsActiveCount();
   const libraryOpsActiveCount = useLibraryOpsActiveCount();
   const backgroundActiveCount = jobsActiveCount + libraryOpsActiveCount;
+  const exportStatus = useExportStatus();
+  const exportRunning = exportStatus?.state === "running";
+  const exportRunningRef = useRef(false);
   const [screenTransition, setScreenTransition] = useState<ScreenTransitionPhase>("idle");
   const screenTransitionRef = useRef<ScreenTransitionPhase>("idle");
   const [playerControlsChromeVisible, setPlayerControlsChromeVisible] = useState(true);
@@ -256,6 +262,15 @@ function App() {
     const id = Date.now() + Math.random();
     setToasts((current) => [...current, { id, kind, message }]);
   }, []);
+
+  useEffect(() => {
+    if (!exportStatus) return;
+    const finished = exportRunningRef.current && exportStatus.state !== "running";
+    exportRunningRef.current = exportStatus.state === "running";
+    if (!finished || viewRef.current === "export") return;
+    const clean = exportStatus.state !== "failed" && exportStatus.failures.length === 0;
+    showToast(clean ? "success" : "error", exportResultMessage(exportStatus));
+  }, [exportStatus, showToast]);
 
   const reloadSearchIndex = useCallback(async () => {
     setAnimeSearchIndex(await getAnimeSearchIndex());
@@ -1217,6 +1232,14 @@ function App() {
     navigateToView("manualSkip", "restore");
   }, [navigateToView, selectedAnime]);
 
+  const openExportFor = useCallback(
+    (anime: AnimeSummary) => {
+      pickForExport(anime.id);
+      navigateToView("export");
+    },
+    [navigateToView],
+  );
+
   const closeManualSkip = useCallback(() => {
     setManualSkipAnimeId(null);
     navigateToView("episodes", "restore", "back");
@@ -2121,6 +2144,7 @@ function App() {
     onMoveAnime: (anime, categoryId) => void handleMoveAnimeSummary(anime, categoryId),
     onOpenAnimeFolder: (anime) => void handleOpenAnimeFolderSummary(anime),
     onSetAnimeThumbnail: (anime) => void handleSetAnimeThumbnailSummary(anime),
+    onExportAnime: openExportFor,
     anilistFeaturesEnabled: !library.hide_anilist_features,
     onSearchAnilist: handleSearchAnilist,
     onLinkAnilist: (animeId, anilistId) => void handleLinkAnilist(animeId, anilistId),
@@ -2182,6 +2206,17 @@ function App() {
               <span className="nav-label">Missing</span>
             </button>
           ) : null}
+          <button
+            type="button"
+            className={view === "export" ? "nav-item active" : "nav-item"}
+            onClick={() => navigateToView("export")}
+            aria-label="Export"
+            title={exportRunning ? "Export (copying)" : "Export"}
+          >
+            <ExportIcon />
+            <span className="nav-label">Export</span>
+            {exportRunning ? <span className="nav-item-badge nav-item-badge--dot" aria-hidden /> : null}
+          </button>
           <button
             type="button"
             className={view === "settings" ? "nav-item active" : "nav-item"}
@@ -2282,6 +2317,7 @@ function App() {
               onMoveAnime={(anime, categoryId) => void handleMoveAnimeSummary(anime, categoryId)}
               onOpenAnimeFolder={(anime) => void handleOpenAnimeFolderSummary(anime)}
               onSetAnimeThumbnail={(anime) => void handleSetAnimeThumbnailSummary(anime)}
+              onExportAnime={openExportFor}
               anilistFeaturesEnabled={!library.hide_anilist_features}
               onSearchAnilist={handleSearchAnilist}
               onLinkAnilist={(animeId, anilistId) => void handleLinkAnilist(animeId, anilistId)}
@@ -2338,6 +2374,7 @@ function App() {
               onMoveAnime={(categoryId) => void handleMoveAnime(categoryId)}
               onOpenEpisodeFolder={() => void handleOpenEpisodeFolder()}
               onOpenEpisodeFileFolder={(episode) => void handleOpenEpisodeFileFolder(episode)}
+              onExport={() => openExportFor(selectedAnime)}
               onDeleteAnime={() => void handleDeleteSelectedAnimeFiles()}
               onSearchAnilist={handleSearchAnilist}
               onGetAnilistStatus={handleGetAnilistStatus}
@@ -2360,6 +2397,16 @@ function App() {
               onRenameEpisode={(episode, newFileName) => handleRenameEpisode(episode, newFileName)}
               onResetEpisodeProgress={(episode) => handleResetEpisodeProgress(episode)}
               onMarkEpisodeWatched={(episode) => handleMarkEpisodeWatched(episode)}
+            />
+          ) : null}
+
+          {view === "export" ? (
+            <ExportScreen
+              anime={library.anime}
+              searchIndex={animeSearchIndex}
+              preferAnilistDisplayTitle={library.prefer_anilist_display_title}
+              onBack={goViewBack}
+              onError={(message) => showToast("error", message)}
             />
           ) : null}
 
