@@ -517,7 +517,7 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
         </div>
         {rows.length < series.episodes.length && <button className="btn filter-note" onClick={showAll}>
           {rows.length} of {series.episodes.length} shown · {source === "pc" ? "PC" : hideAway ? "Playable" : "Local"} only · Show all</button>}
-        <ol className="episode-list">
+        <ol className="episode-list" style={{ "--rows": Math.ceil(rows.length / 2) } as React.CSSProperties}>
           {rows.map((ep, i) => {
             const watched = isWatched(ep);
             const progress = progressOf(ep);

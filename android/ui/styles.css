@@ -304,7 +304,8 @@ h1, h2, h3, p { margin: 0; }
 
 .episode-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 @media (min-width: 900px) {
-  .episode-list { grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  /* Reads down the first column, then the second. */
+  .episode-list { grid-auto-flow: column; grid-template: repeat(var(--rows), auto) / 1fr 1fr; gap: 8px 12px; }
 }
 .episode-row {
   position: relative;
