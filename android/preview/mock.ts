@@ -1,5 +1,5 @@
 import type { Details } from "../ui/Collection";
-import type { Episode, NativeAction, NativeEvent, PlayerEvent, RemoteFile, Transfer } from "../ui/bridge";
+import type { Episode, Location, NativeAction, NativeEvent, PlayerEvent, RemoteFile, Transfer } from "../ui/bridge";
 
 const screen = new URLSearchParams(location.search).get("screen") || "home";
 const send = (event: NativeEvent) => window.receive?.(event);
@@ -39,9 +39,18 @@ async function start() {
   const detected = new Set<string>([series[0].series]);
   const demoSegments = [{kind:"op",start:35,end:125},{kind:"ed",start:1320,end:1410}] as const;
   let writable = false;
+  const GB = 1e9;
+  const locations: Location[] = [
+    {id:"app",name:"App storage",volume:"primary",status:"ready",free:42*GB,total:256*GB,used:8*GB,budget:0,reserve:128*1024**2},
+    {id:"demo",name:"Series",volume:"SD",volumeName:"SD card",status:"ready",free:124.8*GB,total:256*GB,used:64*GB,budget:0,reserve:5*GB},
+    {id:"usb",name:"Anime",volume:"USB",volumeName:"USB drive",status:screen === "unplugged" ? "disconnected" : "ready",
+      ...(screen === "unplugged" ? {} : {free:782*GB,total:1000*GB}),used:180*GB,budget:0,reserve:128*1024**2},
+  ];
+  let destination = "app", skipWatched = false;
+  const usb = new Set<string>();
   const imported = new Set<string>();
   const progress = new Map<string, number>();
-  const folders = screen === "empty" ? [] : [{id:"demo",name:"Series"}];
+  const folders = screen === "empty" ? [] : [{id:"demo",name:"Series"},{id:"usb",name:"Anime"}];
   const duration = (f: RemoteFile) => details.get(f.series)?.category === "Movies" ? 7200 : 1440;
   if (screen !== "empty") {
     for (const f of catalog) {
@@ -49,36 +58,50 @@ async function start() {
       if (i === 0 && n === 4) saved.set(f.id,{...f,complete:false,bytes:Math.floor(f.size*.38)});
       if (i < 3 && n < 4) saved.set(f.id,{...f,complete:true,bytes:f.size});
       if (i >= 3 && i < 16 && n < 6) imported.add(f.id);
+      if (i === 1 && n < 8 || i === 5) usb.add(f.id);
       if (i < 3 && n < 2 || i >= 9 && i < 12) progress.set(f.id,duration(f));
       if (i < 3 && n === 2) progress.set(f.id,[472,871,123][i]);
     }
   }
-  const episodes = (): Episode[] => catalog.filter(f => imported.has(f.id) || saved.get(f.id)?.complete).map(f => {
+  const targets: Record<string, string> = {};
+  // The USB drive repeats some episodes, so copies merge into one row.
+  const episodes = (): Episode[] => [
+    ...catalog.filter(f => imported.has(f.id) || saved.get(f.id)?.complete).map(f => copy(f)),
+    ...catalog.filter(f => usb.has(f.id)).map(f => ({...copy(f), id:"usb-"+f.id, folder:"usb", filePath:"Anime/"+f.name,
+      available:locations[2].status === "ready"}))];
+  const copy = ((f: RemoteFile): Episode => {
     const info = details.get(f.series)!;
-    return {...info, pcId:f.id, pcSeries:f.series, segments:detected.has(f.series) ? [...demoSegments] : [], id:imported.has(f.id) ? f.id : "pc-"+f.id, name:f.name, filePath:imported.has(f.id) ? "Series/" + f.name : undefined, writable, number:f.number!-(info.offset ?? 0), title:"Episode " + (f.number!-(info.offset ?? 0)), duration:duration(f), position:progress.get(f.id) ?? 0,
+    return {...info, pcId:f.id, pcSeries:f.series, segments:detected.has(f.series) ? [...demoSegments] : [], id:imported.has(f.id) ? f.id : "pc-"+f.id, name:f.name, filePath:imported.has(f.id) ? "Series/" + f.name : undefined, writable, folder:imported.has(f.id) ? "demo" : "pc", key:f.id, available:true, number:f.number!-(info.offset ?? 0), title:"Episode " + (f.number!-(info.offset ?? 0)), duration:duration(f), position:progress.get(f.id) ?? 0,
       category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
       updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
   });
   const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, autoSkip });
-  let paused = false, budget = 0, reserve = 128*1024**2;
+  let paused = false;
+  const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
   const transfer = (message = "") => send({ type:"transfer", message, catalog, categories, series,
-    saved:[...saved.values()], free:64*1024**3 - [...saved.values()].reduce((s,f) => s+f.bytes,0),
-    budget,reserve,queued:[...queue],active:paused ? undefined : queue[0], number: total - queue.length + 1, total, bytes:saved.get(queue[0])?.bytes ?? 0 });
+    saved:[...saved.values()], targets:{...targets}, queued:[...queue],active:paused ? undefined : queue[0], number: total - queue.length + 1, total, bytes:written.get(queue[0]) ?? saved.get(queue[0])?.bytes ?? 0 });
   const updatePlayer = () => {
     if (!player) return;
     player.ended = player.position >= player.duration;
     if (player.ended) player.paused = true;
-    progress.set(player.id.replace(/^pc-/, ""), player.position < 60 ? 0 : player.position);
+    progress.set(player.id.replace(/^(pc|usb)-/, ""), player.position < 60 ? 0 : player.position);
     send({...player});
   };
+  const written = new Map<string, number>();
   setInterval(() => {
     if (player && !player.paused) { player.position += .5; updatePlayer(); }
     const f = files.get(queue[0]);
     if (!f || paused || screen === "downloading" && frozen) return;
-    const bytes = Math.min(f.size,(saved.get(f.id)?.bytes ?? 0) + 32*1024**2);
-    saved.set(f.id,{...f,bytes,complete:bytes === f.size});
-    if (bytes === f.size) { queue.shift(); library(); }
+    const at = targets[f.id] ?? "app";
+    const bytes = Math.min(f.size,(written.get(f.id) ?? saved.get(f.id)?.bytes ?? 0) + 32*1024**2);
+    written.set(f.id,bytes);
+    if (at === "app") saved.set(f.id,{...f,bytes,complete:bytes === f.size});
+    if (bytes === f.size) {
+      queue.shift(); written.delete(f.id);
+      if (at === "usb") usb.add(f.id); else if (at === "demo") imported.add(f.id);
+      library(); storage();
+    }
     transfer(queue.length ? "" : "Saved to Library");
   },500);
   let frozen = screen === "downloading";
@@ -86,10 +109,11 @@ async function start() {
     switch (m.action) {
       case "ready":
         if (frozen) { queue = ["0-4","0-5"]; total = 2; }
-        library(); transfer(); void navigate(); break;
+        library(); transfer(); storage(); void navigate(); break;
       case "pc": transfer(); break;
       case "download": {
         const added = m.ids.filter(id=>!queue.includes(id));
+        for (const id of added) targets[id] = m.location;
         if (!queue.length) total = 0;
         total += added.length;
         frozen = paused = false;
@@ -97,7 +121,14 @@ async function start() {
         transfer();
         break;
       }
-      case "storage": budget=m.budget; reserve=m.reserve; transfer(); break;
+      case "storage": {
+        const l = locations.find(l => l.id === m.id)!;
+        l.budget = m.budget;
+        for (const other of locations) if (other.volume === l.volume) other.reserve = m.reserve;
+        storage(); break;
+      }
+      case "destination": destination = m.id; storage(); break;
+      case "skipWatched": skipWatched = m.enabled; storage(); break;
       case "clearQueue": queue=[]; transfer(); break;
       case "stopDownloads": paused = true; frozen = false; transfer("Paused"); break;
       case "autoSkip":
@@ -132,10 +163,10 @@ async function start() {
       case "update": demo("Updates are disabled"); break;
       case "exit": demo("Already at Library"); break;
       case "play": {
-        const f = files.get(m.id.replace(/^pc-/, ""))!;
+        const f = files.get(m.id.replace(/^(pc|usb)-/, ""))!;
         const frame = frames[1]?.poster ?? details.get(f.series)?.poster;
         if (frame) document.documentElement.style.background = 'black url("/poster/' + frame + '") center / contain no-repeat';
-        player = {type:"player",id:m.id,position:progress.get(m.id) ?? 0,duration:duration(f),paused:true,ended:false,fill:false,
+        player = {type:"player",id:m.id,position:progress.get(f.id) ?? 0,duration:duration(f),paused:true,ended:false,fill:false,
           stats:{codec:"HEVC",decoder:"Preview",resolution:"1920 × 1080",dropped:"0",sync:0},
           tracks:[{id:1,type:"audio",title:"Japanese",selected:true},{id:2,type:"audio",title:"English",selected:false},
             {id:3,type:"sub",title:"English · ASS",selected:true}]};
@@ -168,7 +199,7 @@ async function start() {
       await click(".series-card");
       if (screen === "category") await click(".category-edit");
     }
-    if (screen === "folders") await click('[aria-label="Folders"]');
+    if (screen === "folders") await click('[aria-label="Storage"]');
     if (screen === "player") await click(".continue-card");
     if (screen === "wide") {
       const wait = () => {

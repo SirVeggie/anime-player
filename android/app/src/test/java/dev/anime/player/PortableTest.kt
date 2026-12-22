@@ -1,0 +1,255 @@
+package dev.anime.player
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Intent
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/** Behaves like Android's external storage provider over a real folder. Ids are "ABCD-1234:relative/path". */
+private class FakeDrive(val dir: File) : ContentProvider() {
+    var connected = true
+    val prefix = "ABCD-1234:"
+    val tree: Uri = DocumentsContract.buildTreeDocumentUri("test.drive", prefix + "Anime")
+    private fun file(id: String) = File(dir, id.removePrefix(prefix))
+    private fun id(f: File) = prefix + f.relativeTo(dir).path
+    override fun onCreate() = true
+    override fun getType(uri: Uri) = null
+    override fun insert(uri: Uri, values: ContentValues?) = error("Unexpected")
+    override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<out String>?) = error("Unexpected")
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?) = error("Unexpected")
+    override fun query(uri: Uri, projection: Array<out String>?, s: String?, a: Array<out String>?, o: String?): MatrixCursor? {
+        val target = file(DocumentsContract.getDocumentId(uri))
+        val children = uri.lastPathSegment == "children"
+        if (!connected || !target.exists()) return if (children) MatrixCursor(projection!!) else null
+        return MatrixCursor(projection!!).apply {
+            for (f in if (children) target.listFiles()!!.toList() else listOf(target)) addRow(projection.map {
+                when (it) {
+                    Document.COLUMN_DOCUMENT_ID -> id(f)
+                    Document.COLUMN_DISPLAY_NAME -> f.name
+                    Document.COLUMN_MIME_TYPE -> if (f.isDirectory) Document.MIME_TYPE_DIR else "application/octet-stream"
+                    else -> f.length()
+                }
+            })
+        }
+    }
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        if (!connected) throw IOException("gone").let { IllegalArgumentException(it) }
+        val uri = extras!!.getParcelable("uri", Uri::class.java)!!
+        val target = file(DocumentsContract.getDocumentId(uri))
+        val name = extras.getString(Document.COLUMN_DISPLAY_NAME)
+        val result = when (method) {
+            "android:createDocument" -> File(target, name!!).also {
+                check(!it.exists())
+                if (extras.getString(Document.COLUMN_MIME_TYPE) == Document.MIME_TYPE_DIR) check(it.mkdir()) else check(it.createNewFile())
+            }
+            "android:renameDocument" -> File(target.parentFile, name!!).also { check(!it.exists() && target.renameTo(it)) }
+            "android:deleteDocument" -> { check(target.delete()); return Bundle() }
+            else -> error(method)
+        }
+        return Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(uri, id(result))) }
+    }
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        check(connected)
+        return ParcelFileDescriptor.open(file(DocumentsContract.getDocumentId(uri)), ParcelFileDescriptor.parseMode(mode))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], manifest = Config.NONE)
+class PortableTest {
+    private val context = RuntimeEnvironment.getApplication()
+    private val spec = File("../../docs/portable-format")
+    private val anime = File(context.filesDir, "drive/Anime").apply { mkdirs() }
+    private val drive = FakeDrive(anime.parentFile!!)
+    private val library = Library(context)
+    private val events = LinkedBlockingQueue<JSONObject>()
+    private val data = ByteArray(CHUNK + 5) { (it % 251).toByte() }
+    private val item = JSONObject("""{"id":"49-${"a".repeat(64)}","series":"Show: Two","seriesId":"lib:7","number":49,
+        "name":"Show - 49.mkv","size":${data.size},"duration":1440,"segments":[{"kind":"op","start":5,"end":95}]}""")
+    private var failAt = -1L
+    private var requests = 0
+    private lateinit var downloads: Downloads
+
+    @Before fun setUp() {
+        drive.attachInfo(context, android.content.pm.ProviderInfo().apply { authority = "test.drive" })
+        ShadowContentResolver.registerProviderInternal("test.drive", drive)
+        context.contentResolver.takePersistableUriPermission(drive.tree,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        downloads = Downloads(context, { events.add(it) }, {}, {}, { _, _ -> }, { library }, { byteArrayOf(1, 2) },
+            { folder, doc, name -> library.scanSeries(folder, doc, name) }) { path, size ->
+            if (path == "/pc/browse") JSONObject().put("files", JSONArray().put(item)).put("categories", JSONArray())
+                .put("series", JSONArray().put(JSONObject("""{"id":"lib:7","series":"Show: Two","offset":48,"category":"Ongoing","poster":"${"b".repeat(64)}"}""")))
+                .toString().toByteArray()
+            else {
+                requests++
+                val offset = path.substringAfterLast('/').toLong()
+                if (offset == failAt) error("PC stopped")
+                data.copyOfRange(offset.toInt(), offset.toInt() + size!!)
+            }
+        }
+    }
+    @After fun tearDown() { downloads.close(); library.close() }
+
+    private fun episodes() = library.snapshot().getJSONArray("episodes").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+    private fun event(match: (JSONObject) -> Boolean): JSONObject {
+        while (true) (events.poll(20, TimeUnit.SECONDS) ?: error("No event")).let { if (match(it)) return it }
+    }
+    /** Runs one queued download to its final message. */
+    private fun download(folder: String): String {
+        downloads.handle(JSONObject().put("action", "pc"))
+        event { it.has("catalog") }
+        downloads.handle(JSONObject().put("action", "download").put("location", folder)
+            .put("ids", JSONArray().put(item.getString("id"))))
+        return event { it.optString("message").isNotEmpty() && !it.has("active") }.getString("message")
+    }
+
+    @Test fun namesMatchTheSharedCases() {
+        val cases = JSONObject(File(spec, "cases.json").readText())
+        fun pairs(key: String, run: (String) -> String) = cases.getJSONArray(key).let { a ->
+            for (i in 0 until a.length()) assertEquals(a.getJSONArray(i).getString(1), run(a.getJSONArray(i).getString(0)))
+        }
+        pairs("folder", Portable::folder)
+        pairs("file", Portable::file)
+        val s = cases.getJSONObject("suffix")
+        assertEquals(s.getJSONArray("folder").getString(1), Portable.taken(s.getJSONArray("folder").getString(0), s.getString("seriesId")))
+        assertEquals(s.getJSONArray("file").getString(1), Portable.otherRelease(s.getJSONArray("file").getString(0), s.getString("source")))
+        val ids = cases.getJSONArray("episodeId")
+        for (i in 0 until ids.length()) ids.getJSONArray(i).let {
+            assertEquals(it.getString(2), Portable.episodeId(s.getString("seriesId"), it.optDouble(0).takeIf { n -> n.isFinite() }, it.getString(1)))
+        }
+    }
+
+    @Test fun manifestIsUntrusted() {
+        val example = JSONObject(File(spec, "example.series.json").readText())
+        val good = Portable.parse(example.toString())!!
+        assertEquals(2, good.files.values.single().segments.length())
+        assertEquals(48, good.details().getInt("offset"))
+        example.getJSONArray("episodes").put(JSONObject().put("file", "../secret.mkv")).getJSONObject(0)
+            .put("segments", JSONArray("""[{"kind":"op","start":9,"end":3},{"kind":"x","start":1,"end":2}]"""))
+        example.put("cover", "../x.jpg").put("coverId", "../x")
+        Portable.parse(example.toString())!!.let {
+            assertEquals(0, it.files.values.single().segments.length())
+            assertNull(it.cover)
+            assertNull(it.coverId)
+        }
+        assertNull(Portable.parse(example.put("version", 2).toString()))
+        assertNull(Portable.parse("{"))
+    }
+
+    @Test fun mergeKeepsWhatItDoesNotKnow() {
+        val old = JSONObject("""{"version":1,"future":true,"episodes":[{"file":"Show - 49.mkv","note":"x","sha256":"old"},{"file":"b.mkv"}]}""")
+        val out = Portable.merge(old, JSONObject("""{"id":"lib:7","series":"Show"}"""), item, "Show - 49.mkv", null)
+        assertTrue(out.getBoolean("future"))
+        assertEquals(2, out.getJSONArray("episodes").length())
+        assertEquals("b.mkv", out.getJSONArray("episodes").getJSONObject(0).getString("file"))
+        assertEquals("x", out.getJSONArray("episodes").getJSONObject(1).getString("note"))
+        assertEquals("old", out.getJSONArray("episodes").getJSONObject(1).getString("sha256"))
+    }
+
+    @Test fun downloadsResumeOntoTheDriveAndReadBackOffline() {
+        val folder = library.add(drive.tree)
+        failAt = CHUNK.toLong()
+        assertEquals("PC stopped", download(folder))
+        val dir = File(anime, "Show_ Two")
+        assertEquals(CHUNK.toLong(), dir.listFiles()!!.single().length())
+        library.scan()
+        assertTrue("A partial is not an episode", episodes().isEmpty())
+
+        failAt = -1
+        requests = 0
+        assertEquals("Saved to Library", download(folder))
+        assertEquals(1, requests)
+        assertArrayEquals(data, File(dir, "Show - 49.mkv").readBytes())
+        assertEquals(setOf(".series.json", ".cover.jpg", "Show - 49.mkv"), dir.list()!!.toSet())
+        val entry = JSONObject(File(dir, ".series.json").readText()).getJSONArray("episodes").getJSONObject(0)
+        assertEquals(Portable.hex(java.security.MessageDigest.getInstance("SHA-256").digest(data)), entry.getString("sha256"))
+
+        // A second device has never seen the PC. Only the drive's own files describe the series.
+        for (name in listOf("categories", "op-ed")) context.getSharedPreferences(name, 0).edit().clear().commit()
+        library.scan()
+        val ep = episodes().single()
+        assertEquals("Show: Two", ep.getString("series"))
+        assertEquals("Episode 1", ep.getString("title"))
+        assertEquals("Ongoing", ep.getString("category"))
+        assertEquals(95, ep.getJSONArray("segments").getJSONObject(0).getInt("end"))
+        assertEquals("lib:7#49", ep.getString("key"))
+
+        // Same video again copies nothing, even after the user renames the folder.
+        assertTrue(dir.renameTo(File(anime, "Renamed")))
+        requests = 0
+        assertEquals("Saved to Library", download(folder))
+        assertEquals(0, requests)
+        assertEquals(listOf("Renamed"), anime.list()!!.toList())
+    }
+
+    @Test fun clashesKeepBothAndUnknownManifestsAreLeftAlone() {
+        val newer = """{"version":9,"seriesId":"lib:7","title":"Show: Two"}"""
+        File(anime, "show_ two").mkdir()
+        File(anime, "show_ two/.series.json").writeText(newer)
+        val folder = library.add(drive.tree)
+        assertEquals("Saved to Library", download(folder))
+        assertEquals(newer, File(anime, "show_ two/.series.json").readText())
+        val dir = anime.listFiles()!!.single { it.name != "show_ two" }
+        assertEquals(Portable.taken("Show_ Two", "lib:7"), dir.name)
+        File(dir, "Show - 49.mkv").writeText("other release")
+        assertEquals("Saved to Library", download(folder))
+        assertEquals("other release", File(dir, "Show - 49.mkv").readText())
+        assertArrayEquals(data, File(dir, Portable.otherRelease("Show - 49.mkv", item.getString("id"))).readBytes())
+    }
+
+    @Test fun unpluggingKeepsEpisodesAndProgressAndNeverRedirects() {
+        File(anime, "Show").mkdir()
+        File(anime, "Show/Show - 01.mkv").writeText("video")
+        val folder = library.add(drive.tree)
+        val id = episodes().single().getString("id")
+        library.save(id, 100.0, 1440.0)
+        drive.connected = false
+        library.scan()
+        assertFalse(episodes().single().getBoolean("available"))
+        assertFalse(library.reachable(id))
+        assertEquals("disconnected", library.locations().single().getString("status"))
+        assertTrue(download(folder).contains("not connected"))
+        assertEquals(0, requests)
+        assertFalse(File(context.filesDir, "episodes/" + item.getString("id")).exists())
+        drive.connected = true
+        assertEquals(setOf(folder), library.reconnect())
+        assertTrue(library.reconnect().isEmpty())
+        library.scan(setOf(folder))
+        assertTrue(episodes().single().getBoolean("available"))
+        assertEquals(100.0, episodes().single().getDouble("position"), 0.0)
+    }
+
+    @Test fun copiesShareProgressSavedBeforeTheManifestExisted() {
+        val other = File(anime, "Show").apply { mkdir() }
+        File(other, "Show - 49.mkv").writeText("video")
+        library.add(drive.tree)
+        library.save(episodes().single().getString("id"), 200.0, 1440.0)
+        File(other, ".series.json").writeText(Portable.merge(null,
+            JSONObject("""{"id":"lib:7","series":"Show","offset":48}"""), item, "Show - 49.mkv", null).toString())
+        library.scan()
+        library.indexDownload(item, File(context.filesDir, "private"))
+        assertEquals(listOf(200.0, 200.0), episodes().map { it.getDouble("position") })
+        library.save("pc-" + item.getString("id"), 300.0, 1440.0)
+        assertEquals(listOf(300.0, 300.0), episodes().map { it.getDouble("position") })
+    }
+}

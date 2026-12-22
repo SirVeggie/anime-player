@@ -19,7 +19,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val posters by lazy { Posters(applicationContext) }
     private val artwork by lazy { Artwork(contentResolver) }
-    private val catalog = lazy { Library(applicationContext) }
+    private val catalog = lazy { Library(applicationContext, posters) }
     private val library by catalog
     private lateinit var web: WebView
     private lateinit var root: FrameLayout
@@ -82,6 +82,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             ) { event("back") }
         }
         registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        registerReceiver(drives, IntentFilter().apply {
+            for (action in listOf(Intent.ACTION_MEDIA_MOUNTED, Intent.ACTION_MEDIA_EJECT, Intent.ACTION_MEDIA_UNMOUNTED,
+                Intent.ACTION_MEDIA_REMOVED, Intent.ACTION_MEDIA_BAD_REMOVAL)) addAction(action)
+            addDataScheme("file")
+        })
         web.loadUrl("https://appassets.androidplatform.net/index.html")
         worker.scheduleWithFixedDelay({ guarded { playback?.tick() } }, 250, 300, TimeUnit.MILLISECONDS)
     }
@@ -159,6 +164,29 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private var scanError: String? = null
 
+    /** Picks up drives that were plugged in and marks unplugged ones. */
+    private fun drivesChanged() = enqueue {
+        val added = library.reconnect()
+        val playing = requested
+        if (playing != null && !library.reachable(playing)) {
+            requested = null
+            stopPlayback()
+            runOnUiThread { immersive(false) }
+            emit(JSONObject().put("type", "error").put("message",
+                "The drive with this episode was disconnected. Your progress is saved."))
+        }
+        if (added.isNotEmpty()) rescan { library.scan(added) } else snapshot()
+        if (transfers.isInitialized()) transfers.value.refreshStorage()
+    }
+
+    private val drives = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            drivesChanged()
+            // The document provider can lag behind the mount broadcast.
+            if (intent.action == Intent.ACTION_MEDIA_MOUNTED) root.postDelayed({ if (!isDestroyed) drivesChanged() }, 2000)
+        }
+    }
+
     private fun rescan(action: () -> Unit) {
         scanError = null
         emit(library.snapshot(artwork).put("scanning", true))
@@ -212,13 +240,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 library.restoreDownloads(items)
                 snapshot()
             }
-        }) { item, file ->
+        }, index = { item, file ->
             enqueue {
                 if (file != null) library.indexDownload(item, file)
                 else library.unindexDownload(item.getString("id"))
                 snapshot(cachePosters = file != null)
             }
-        }
+        }, library = { library }, poster = { id -> posters.open(id, true)?.use { it.readBytes() } },
+        indexSeries = { folder, doc, name ->
+            enqueue {
+                library.scanSeries(folder, doc, name)
+                snapshot(cachePosters = true)
+            }
+        })
     }
 
     private val updater by lazy { TestUpdater(this) }
@@ -233,8 +267,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         when (val action = message.getString("action")) {
             "ready" -> {
                 transfers.value.restore()
+                ready = true
+                drivesChanged()
             }
-            "removal", "analysis", "pc", "download", "stopDownloads", "removeDownload", "storage", "clearQueue" -> transfers.value.handle(message)
+            "removal", "analysis", "pc", "download", "stopDownloads", "removeDownload", "storage", "destination", "skipWatched", "clearQueue" -> transfers.value.handle(message)
             "autoSkip" -> enqueue {
                 library.setAutoSkip(message.getBoolean("enabled"))
                 snapshot()
@@ -245,9 +281,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
             "update" -> updater.check()
             "addFolder" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 1)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 1)
             "grantFolder" -> enqueue {
-                val tree = library.originalTree(message.getString("id"))
+                val tree = if (message.has("folder")) library.tree(message.getString("folder"))!!.uri
+                    else library.originalTree(message.getString("id"))
                 runOnUiThread {
                     grantTree = tree
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -277,8 +315,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 }
                 snapshot()
             }
-            "scan" -> enqueue { rescan { library.scan() } }
-            "forget" -> enqueue { library.forget(message.getString("id")); scanError = null; snapshot() }
+            "scan" -> enqueue { rescan { library.scan() }; transfers.value.refreshStorage() }
+            "forget" -> enqueue { library.forget(message.getString("id")); scanError = null; snapshot(); transfers.value.refreshStorage() }
             "play" -> {
                 immersive(true)
                 val granted = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
@@ -335,6 +373,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 } catch (_: SecurityException) {
                     fileError("Android didn’t grant write access to this folder.")
                 }
+                transfers.value.refreshStorage()
                 snapshot()
             }
             return
@@ -342,8 +381,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (requestCode != 1 || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         enqueue {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try {
+                contentResolver.takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
             rescan { library.add(uri) }
+            transfers.value.refreshStorage()
         }
     }
 
@@ -388,6 +433,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     @Deprecated("Legacy Android back")
     override fun onBackPressed() = event("back")
 
+    // Broadcasts only arrive while running. Catch up after returning, for example from a file manager.
+    private var ready = false
+    override fun onStart() {
+        super.onStart()
+        if (ready) drivesChanged()
+    }
+
     override fun onPause() {
         enqueue { startPaused = true; playback?.pause() }
         super.onPause()
@@ -396,6 +448,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun onDestroy() {
         if (transfers.isInitialized()) transfers.value.close()
         unregisterReceiver(noisy)
+        unregisterReceiver(drives)
         audio.abandonAudioFocusRequest(focus)
         enqueue {
             stopPlayback()

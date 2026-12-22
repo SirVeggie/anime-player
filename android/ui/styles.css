@@ -752,3 +752,21 @@ html.playing { color-scheme: normal; }
 .segment-skip svg { width: 18px; height: 18px; }
 .controls-on .segment-skip { bottom: 148px; }
 @media (max-height: 500px) { .controls-on .segment-skip { bottom: 108px; } }
+
+/* Storage locations */
+.location { list-style: none; border-bottom: 1px solid #ffffff14; padding-bottom: 10px; }
+.location-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.location-text small, .sheet-note { color: var(--text-muted); font-size: 13px; line-height: 1.45; }
+.location-text em { font-style: normal; font-size: 12px; color: var(--focus-color); margin-left: 8px; }
+.location-open { flex: 1; min-height: 48px; justify-content: center; }
+.location .storage { margin-top: 10px; padding-top: 0; border: 0; }
+.location .limits { display: grid; gap: 10px; }
+.capacity { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+.capacity div { height: 100%; background: var(--progress-color); }
+.sheet-note { margin: 12px 0; }
+.check-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-top: 8px; }
+.check-row input { width: 21px; height: 21px; flex: none; accent-color: var(--progress-color); }
+.destination { width: 100%; justify-content: space-between; margin-bottom: 10px; height: auto; padding-block: 10px; }
+.presets { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+.track-row:disabled { opacity: .5; }
+.unavailable .poster, .unavailable .ep-num, .unavailable .ep-title { opacity: .45; }

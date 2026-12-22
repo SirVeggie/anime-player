@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connect, post, type Episode, type Folder, type NativeEvent } from "./bridge";
-import { formatRemaining, groupSeries, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
+import { formatRemaining, groupSeries, isAvailable, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
 import { IconBack, IconCheck, IconFolder, IconPlay, IconPlus, IconRefresh, IconTrash } from "./Icons";
 import { Poster, CategoryBar, sections } from "./Collection";
-import { PcLibrary, DownloadStatus, size } from "./PcLibrary";
+import { PcLibrary, DownloadStatus } from "./PcLibrary";
+import { Sheet, StorageLocation } from "./Storage";
 import { SeriesSettings, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
-import type { Analysis, Removal, Transfer } from "./bridge";
+import type { Analysis, Removal, StorageEvent, Transfer } from "./bridge";
 import { Player, type PlayerSession } from "./Player";
 
 interface Library {
@@ -39,7 +40,8 @@ export function App() {
   const closeMenu = () => { if (!pending.current) { setMenu(null); setReview(undefined); } };
   const [pc, setPc] = useState(false);
   const [remoteSeries, setRemoteSeries] = useState<string | null>(null);
-  const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "", free: 0 });
+  const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "" });
+  const [storage, setStorage] = useState<StorageEvent>({ type: "storage", locations: [], destination: "app", skipWatched: false });
   const refreshPc = () => {
     setTransfer(t => ({ ...t, loading: true, message: "" }));
     post({ action: "pc" });
@@ -81,6 +83,9 @@ export function App() {
         break;
       case "transfer":
         setTransfer(t => ({ ...event, categories: event.categories ?? t.categories, series: event.series ?? t.series, catalog: event.catalog ?? t.catalog, saved: event.saved ?? t.saved }));
+        break;
+      case "storage":
+        setStorage(event);
         break;
       case "library":
         setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip });
@@ -137,6 +142,10 @@ export function App() {
   }, []);
 
   const play = useCallback((ep: Episode) => {
+    if (!isAvailable(ep)) {
+      setToast("Connect the drive with this episode to play it.");
+      return;
+    }
     setSession({ id: ep.id, state: null, error: null, receivedAt: performance.now() });
     post({ action: "play", id: ep.id });
   }, []);
@@ -174,13 +183,14 @@ export function App() {
       {pc ? (
         <PcLibrary episodes={library.episodes} transfer={transfer} series={remoteSeries} select={setRemoteSeries}
           refresh={refreshPc} close={() => setPc(false)}
-          download={ids => {
+          locations={storage.locations} destination={storage.destination} skipWatched={storage.skipWatched}
+          download={(ids, location) => {
             setTransfer(t => {
               const queued = [...new Set([...(t.queued ?? []), ...ids])];
               return {...t, queued, active:t.active ?? queued[0], number:t.active ? t.number : 1,
                 total:queued.length + (t.active ? (t.number ?? 1)-1 : 0), bytes:t.active ? t.bytes : t.saved?.find(f=>f.id===queued[0])?.bytes ?? 0, message:""};
             });
-            post({ action: "download", ids });
+            post({ action: "download", ids, location });
           }} />
       ) : current ? (
         <SeriesView settings={() => setMenu("settings")} transfer={transfer} remove={setRemove} edit={() => setEditing(true)} series={current} onBack={() => setSeriesName(null)} onPlay={play} />
@@ -247,22 +257,15 @@ export function App() {
       </Sheet>}
 
       {foldersOpen && (
-        <Sheet title="Folders" onClose={() => setFoldersOpen(false)}>
-          {library.folders.length === 0 ? (
-            <p className="sheet-empty">No folders yet. Add one that holds your anime.</p>
-          ) : (
-            <ul className="folder-list">
-              {library.folders.map((f) => (
-                <li key={f.id} className="folder-row">
-                  <span className="folder-icon"><IconFolder /></span>
-                  <span className="folder-name">{f.name}</span>
-                  <button className="icon-btn danger" aria-label={`Forget ${f.name}`} onClick={() => setConfirmForget(f)}>
-                    <IconTrash />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+        <Sheet title="Storage" onClose={() => setFoldersOpen(false)}>
+          <ul className="folder-list">
+            {storage.locations.map(l => {
+              const folder = library.folders.find(f => f.id === l.id);
+              return <StorageLocation key={l.id} l={l} isDefault={l.id === storage.destination} busy={!!transfer.active}
+                forget={folder && (() => setConfirmForget(folder))}/>;
+            })}
+          </ul>
+          <p className="sheet-note">Add a folder on this device, an SD card or a USB drive. It plays from there and can receive downloads.</p>
           <div className="sheet-actions">
             <button className="btn" disabled={library.scanning || library.folders.length === 0} onClick={() => post({ action: "scan" })}>
               <IconRefresh /> {library.scanning ? "Scanning…" : "Rescan"}
@@ -271,7 +274,8 @@ export function App() {
               <IconPlus /> Add folder
             </button>
           </div>
-          <StorageSettings transfer={transfer} />
+          <label className="check-row">“Remaining” skips watched episodes<input type="checkbox" checked={storage.skipWatched}
+            onChange={e => { setStorage(s => ({ ...s, skipWatched: e.target.checked })); post({ action: "skipWatched", enabled: e.target.checked }); }}/></label>
           <button className="btn" style={{marginTop: 16, width: "100%"}} onClick={() => post({ action: "update" })}>Check for updates</button>
         </Sheet>
       )}
@@ -306,25 +310,6 @@ export function App() {
   );
 }
 
-function StorageSettings({ transfer: t }: { transfer: Transfer }) {
-  const gib = 2 ** 30;
-  const [budget, setBudget] = useState(String((t.budget ?? 0)/gib));
-  const [reserve, setReserve] = useState(String((t.reserve ?? 128*2**20)/gib));
-  const used = (t.saved ?? []).reduce((n,f) => n + (f.id === t.active ? 0 : f.bytes),0) + (t.bytes ?? 0);
-  const changed = Math.round(+budget*gib) !== (t.budget ?? 0) || Math.round(+reserve*gib) !== (t.reserve ?? 128*2**20);
-  return <form className="storage" onSubmit={e => {
-    e.preventDefault();
-    post({action:"storage",budget:Math.round(+budget*gib), reserve:Math.round(+reserve*gib)});
-  }}>
-    <h3>Download storage</h3>
-    <p>{size(used)} downloaded · {size(t.free)} free</p>
-    <label>Budget (GiB) <input required type="number" step="any" min="0" max="100000" value={budget} onChange={e=>setBudget(e.target.value)}/></label>
-    <label>Keep free (GiB) <input required type="number" step="any" min="0" max="100000" value={reserve} onChange={e=>setReserve(e.target.value)}/></label>
-    <p>Zero budget means unlimited. Limits stop new downloads without deleting files.</p>
-    <button className="btn" disabled={!changed || !!t.active}>{t.active ? "Pause downloads to edit" : changed ? "Save limits" : "Saved"}</button>
-  </form>;
-}
-
 function CategoryPicker({ series, categories, save }: { series: Series; categories: string[]; save: (v: string) => void }) {
   const [name, setName] = useState("");
   const current = series.next;
@@ -356,8 +341,8 @@ function LibraryView(props: {
   const groups = sections(series, library.categories ?? [], s => s.next.category);
   const selected = groups.some(([name]) => name === props.category) ? props.category : "";
   const continueList = useMemo(
-    () => library.episodes.filter(ep => (!selected || ep.category === selected) && isInProgress(ep)).sort((a, b) => b.updated - a.updated).slice(0, 12),
-    [library.episodes, selected],
+    () => series.flatMap(s => s.episodes).filter(ep => (!selected || ep.category === selected) && isInProgress(ep)).sort((a, b) => b.updated - a.updated).slice(0, 12),
+    [series, selected],
   );
 
   let body;
@@ -405,12 +390,12 @@ function LibraryView(props: {
             <h2 className="section-title">Continue watching</h2>
             <div className="continue-row">
               {continueList.map((ep) => (
-                <button key={ep.id} className="continue-card" onClick={() => props.onPlay(ep)}>
+                <button key={ep.id} className={`continue-card${isAvailable(ep) ? "" : " unavailable"}`} onClick={() => props.onPlay(ep)}>
                   <Poster name={ep.series} art={ep.art} poster={ep.poster} small />
                   <div className="continue-info">
                     <span className="continue-series">{ep.series}</span>
                     <span className="continue-title">{ep.title}</span>
-                    <span className="muted small">{formatRemaining(ep)}</span>
+                    <span className="muted small">{isAvailable(ep) ? formatRemaining(ep) : "Drive not connected"}</span>
                   </div>
                   <Progress value={progressOf(ep)} />
                 </button>
@@ -425,12 +410,12 @@ function LibraryView(props: {
           </h2>
           <div className="series-grid">
             {list.map((s) => (
-              <button key={s.name} className="series-card" onClick={() => props.onOpenSeries(s.name)}>
+              <button key={s.name} className={`series-card${s.episodes.some(isAvailable) ? "" : " unavailable"}`} onClick={() => props.onOpenSeries(s.name)}>
                 <Poster name={s.name} art={s.next.art} poster={s.next.poster} />
                 <div className="series-meta">
                   <span className="series-name">{s.name}</span>
                   <span className="muted small">
-                    {s.watched === s.episodes.length ? "Watched" : `${s.watched}/${s.episodes.length} watched`}
+                    {!s.episodes.some(isAvailable) ? "Drive not connected" : s.watched === s.episodes.length ? "Watched" : `${s.watched}/${s.episodes.length} watched`}
                   </span>
                 </div>
                 <Progress value={s.episodes.length ? s.watched / s.episodes.length : 0} />
@@ -459,7 +444,7 @@ function LibraryView(props: {
               <IconRefresh />
             </button>
           )}
-          <button className="icon-btn" aria-label="Folders" onClick={props.onFolders}>
+          <button className="icon-btn" aria-label="Storage" onClick={props.onFolders}>
             <IconFolder />
           </button>
         </div>
@@ -506,17 +491,17 @@ function SeriesView({ settings, series, onBack, onPlay, edit, transfer, remove }
             const watched = isWatched(ep);
             const progress = progressOf(ep);
             return (
-              <li key={ep.id} className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}`}>
+              <li key={ep.id} className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}${isAvailable(ep) ? "" : " unavailable"}`}>
                 <button className="episode-play" onClick={() => onPlay(ep)}>
                   <span className="ep-num">{watched ? <IconCheck /> : ep.number ?? i + 1}</span>
                   <span className="ep-body">
                     <span className="ep-title">{ep.title}</span>
                     <span className="muted small">
-                      {watched ? "Watched" : isInProgress(ep) ? formatRemaining(ep) : ep.duration > 0 ? `${Math.round(ep.duration / 60)} min` : ""}
+                      {!isAvailable(ep) ? "Drive not connected" : watched ? "Watched" : isInProgress(ep) ? formatRemaining(ep) : ep.duration > 0 ? `${Math.round(ep.duration / 60)} min` : ""}
                     </span>
                   </span>
                 </button>
-                <button className="icon-btn danger" disabled={ep.id.startsWith("pc-") && !!transfer.active}
+                <button className="icon-btn danger" disabled={!isAvailable(ep) || (ep.id.startsWith("pc-") && !!transfer.active)}
                   aria-label={(ep.id.startsWith("pc-") ? "Remove download " : "Delete original ") + ep.title}
                   onClick={() => remove(ep.id)}><IconTrash /></button>
                 {progress > 0 && !watched && <Progress value={progress} />}
@@ -533,18 +518,6 @@ function Progress({ value }: { value: number }) {
   return (
     <div className="progress">
       <div style={{ width: `${Math.round(value * 100)}%` }} />
-    </div>
-  );
-}
-
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle" />
-        <h3 className="sheet-title">{title}</h3>
-        {children}
-      </div>
     </div>
   );
 }

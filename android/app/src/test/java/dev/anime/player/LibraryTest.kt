@@ -42,16 +42,19 @@ class LibraryTest {
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
                            args: Array<out String>?, sort: String?): MatrixCursor {
             if (!accessible) throw SecurityException()
-            return MatrixCursor(projection!!).apply {
+            val cursor = MatrixCursor(projection!!)
+            fun addRow(id: String, name: String, type: String?) = cursor.addRow(projection.map {
+                when (it) { "document_id" -> id; "_display_name" -> name; "mime_type" -> type; else -> 0 } })
+            return cursor.apply {
                 when {
-                    uri.lastPathSegment == "ep" -> addRow(arrayOf(documentName, "video/x-matroska"))
-                    uri.lastPathSegment != "children" -> addRow(arrayOf("Anime"))
+                    uri.lastPathSegment == "ep" -> addRow("ep", documentName, "video/x-matroska")
+                    uri.lastPathSegment != "children" -> addRow("root", "Anime", DocumentsContract.Document.MIME_TYPE_DIR)
                     DocumentsContract.getDocumentId(uri) == "root" ->
-                        addRow(arrayOf("show", "Frieren", DocumentsContract.Document.MIME_TYPE_DIR))
+                        addRow("show", "Frieren", DocumentsContract.Document.MIME_TYPE_DIR)
                     videoPresent -> {
-                        addRow(arrayOf("ep", "Frieren - 01.mkv", "video/x-matroska"))
-                        addRow(arrayOf("sub", "Frieren - 01.en.ass", "text/plain"))
-                        addRow(arrayOf("other", "Frieren - 02.ass", "text/plain"))
+                        addRow("ep", "Frieren - 01.mkv", "video/x-matroska")
+                        addRow("sub", "Frieren - 01.en.ass", "text/plain")
+                        addRow("other", "Frieren - 02.ass", "text/plain")
                     }
                 }
             }

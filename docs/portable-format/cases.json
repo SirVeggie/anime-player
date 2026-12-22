@@ -1,0 +1,99 @@
+{
+ "folder": [
+  [
+   "Frieren",
+   "Frieren"
+  ],
+  [
+   "Re:Zero",
+   "Re_Zero"
+  ],
+  [
+   "Fate/stay night: UBW?",
+   "Fate_stay night_ UBW_"
+  ],
+  [
+   " ...Hidden. . ",
+   "Hidden"
+  ],
+  [
+   "CON",
+   "_CON"
+  ],
+  [
+   "nul.txt",
+   "_nul.txt"
+  ],
+  [
+   "???",
+   "_"
+  ],
+  [
+   "...",
+   "Untitled"
+  ],
+  [
+   "éclair",
+   "éclair"
+  ],
+  [
+   "葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬",
+   "葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬葬"
+  ],
+  [
+   "a\tb",
+   "a_b"
+  ]
+ ],
+ "file": [
+  [
+   "Frieren - 01.mkv",
+   "Frieren - 01.mkv"
+  ],
+  [
+   "[Group] Show: 01 (1080p).mkv",
+   "[Group] Show_ 01 (1080p).mkv"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.mkv",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.mkv"
+  ],
+  [
+   "aux.mkv",
+   "_aux.mkv"
+  ],
+  [
+   ".hidden.mkv",
+   "hidden.mkv"
+  ]
+ ],
+ "suffix": {
+  "seriesId": "0f8b5f0e-3c1c-4c56-9a0e-5b7f6f2f9d11:12",
+  "folder": [
+   "Frieren",
+   "Frieren (774a6e)"
+  ],
+  "source": "812-abc",
+  "file": [
+   "Frieren - 01.mkv",
+   "Frieren - 01 [97c671].mkv"
+  ]
+ },
+ "episodeId": [
+  [
+   49,
+   "Show - 49.mkv",
+   "0f8b5f0e-3c1c-4c56-9a0e-5b7f6f2f9d11:12#49"
+  ],
+  [
+   12.5,
+   "Show - 12.5.mkv",
+   "0f8b5f0e-3c1c-4c56-9a0e-5b7f6f2f9d11:12#12.5"
+  ],
+  [
+   null,
+   "Movie.mkv",
+   "0f8b5f0e-3c1c-4c56-9a0e-5b7f6f2f9d11:12#~Movie"
+  ]
+ ]
+}

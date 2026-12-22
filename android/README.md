@@ -102,9 +102,21 @@ with SHA-256 over the pinned TLS connection before writing it. A changed
 file gets a different identifier, so its partial copy must be removed
 manually. Pending queue selections do not survive app restarts.
 
-Folders → Download storage sets a budget for managed downloads (zero
-means unlimited) and minimum free space (128 MiB by default). Limits
-stop transfers without automatically deleting files. Use the trash button inside an episode row to remove one file.
+Downloads go to private app storage or any folder added under Storage,
+including SD cards and USB drives. Pick a default there or another folder per
+download. A series otherwise stays on the drive it is already on. Folders get
+one subfolder per series in the [portable format](../docs/portable-format.md),
+readable on another device without the PC. External subtitle files are not
+downloaded yet. A missing drive stops its downloads and is never replaced by
+internal storage. Partial files stay on the drive and resume on request.
+
+Each location has a budget (zero means unlimited) and a minimum free space
+(128 MiB by default) shared by folders on the same drive. Limits stop
+transfers without automatically deleting files. All selects every episode
+missing from the destination. Remaining starts at the current episode.
+
+Plugging in a known drive rescans its folders. Unplugging keeps its episodes
+listed as not connected, with their progress and covers. Use the trash button inside an episode row to remove one file.
 For an imported video, the app requests write access to the same folder
 on first use. Granting access does not delete anything. Confirming Delete
 file deletes the original through the document provider, which may also
@@ -118,8 +130,8 @@ tracks travel with the video. External subtitle files are not copied.
 The server reads only indexed, present video files under registered roots.
 Uploads and watch-progress sync are not supported.
 
-Run `node --test android/pc-library.test.mjs` to check the HTTP routes
-against a temporary SQLite database and media fixtures.
+Run `node --test android/*.test.mjs` to check the HTTP routes against a
+temporary SQLite database and media fixtures, and the episode selection rules.
 
 ## Series settings and PC actions
 

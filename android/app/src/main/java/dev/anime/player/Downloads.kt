@@ -8,6 +8,8 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import javax.net.ssl.HttpsURLConnection
@@ -22,23 +24,45 @@ internal fun verifyChunk(bytes: ByteArray, sha: String) {
 
 // Only complete, verified chunks are durable resume points.
 internal fun downloadFile(file: File, size: Long, fetch: (Long, Int) -> ByteArray) {
+    RandomAccessFile(file, "rw").use { downloadTo(it.channel, it.channel, size, null, {}, fetch) }
+}
+
+/** [digest] covers the whole file, so a resumed copy first reads back what it already has. */
+internal fun downloadTo(input: FileChannel, out: FileChannel, size: Long, digest: MessageDigest?,
+                        check: () -> Unit, fetch: (Long, Int) -> ByteArray) {
     require(size > 0)
-    RandomAccessFile(file, "rw").use { out ->
-        var offset = out.length()
-        if (offset > size) offset = 0
-        if (offset != size) offset -= offset % CHUNK
-        out.setLength(offset)
-        out.seek(offset)
-        while (offset < size) {
-            val count = minOf(CHUNK.toLong(), size - offset).toInt()
-            val data = fetch(offset, count)
-            require(data.size == count)
-            out.write(data)
-            out.fd.sync()
-            offset += count
+    var offset = out.size()
+    if (offset > size) offset = 0
+    if (offset != size) offset -= offset % CHUNK
+    out.truncate(offset)
+    if (digest != null) {
+        val buffer = ByteBuffer.allocate(1024 * 1024)
+        var at = 0L
+        while (at < offset) {
+            check()
+            buffer.clear()
+            val n = input.read(buffer, at)
+            if (n <= 0) throw IOException("Cannot read back the partial file")
+            buffer.flip()
+            digest.update(buffer)
+            at += n
         }
     }
+    while (offset < size) {
+        val count = minOf(CHUNK.toLong(), size - offset).toInt()
+        val data = fetch(offset, count)
+        require(data.size == count)
+        val buffer = ByteBuffer.wrap(data)
+        var at = offset
+        while (buffer.hasRemaining()) at += out.write(buffer, at)
+        out.force(false)
+        digest?.update(data)
+        offset += count
+    }
 }
+
+internal fun available(free: Long, reserve: Long, used: Long, budget: Long): Long =
+    maxOf(0, minOf(free - reserve, if (budget == 0L) Long.MAX_VALUE else budget - used))
 
 internal class DownloadQueue {
     private val pending = linkedSetOf<String>()
@@ -73,7 +97,7 @@ internal fun <T> retryTransfer(
 }
 
 internal fun checkSpace(free: Long, used: Long, remaining: Long, budget: Long, reserve: Long) {
-    check(budget == 0L || remaining <= budget - used) { "Download budget reached. Adjust storage limits in Folders." }
+    check(budget == 0L || remaining <= budget - used) { "Download budget reached. Adjust the limits in Storage." }
     check(remaining <= free - reserve) { "Not enough free space. Remove downloads or adjust your reserve." }
 }
 
@@ -83,14 +107,23 @@ internal class Downloads(
     private val onBrowse: (JSONObject) -> Unit,
     private val restoreIndex: (List<Pair<JSONObject, File>>) -> Unit,
     private val index: (JSONObject, File?) -> Unit,
+    private val library: () -> Library,
+    private val poster: (String) -> ByteArray?,
+    private val indexSeries: (folder: String, docId: String, name: String) -> Unit,
+    private val source: ((path: String, size: Int?) -> ByteArray)? = null,
 ) {
     private val limits = context.getSharedPreferences("download-limits", Context.MODE_PRIVATE)
-    private val budget get() = limits.getLong("budget", 0L)
-    private val reserve get() = limits.getLong("reserve", 128L*1024*1024)
+    // App storage keeps the original keys. Free space is a floor per physical volume, a budget is per folder.
+    private fun budget(location: String) = limits.getLong(if (location == APP) "budget" else "budget:$location", 0L)
+    private fun reserve(volume: String) = limits.getLong(if (volume == "primary") "reserve" else "reserve:$volume", 128L*1024*1024)
+    private val targets = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val seriesInfo = mutableMapOf<String, JSONObject>()
+    private val folders = mutableMapOf<String, String>()
     private val queue = DownloadQueue()
     private val dir = File(context.filesDir, "episodes")
     // A recreated activity must not race a finishing write from its predecessor.
     private companion object {
+        const val APP = "app"
         val worker = Executors.newSingleThreadExecutor()
     }
     private var catalog = emptyMap<String, JSONObject>()
@@ -99,8 +132,7 @@ internal class Downloads(
     @Volatile private var connection: HttpsURLConnection? = null
 
     private fun state(message: String = "") = JSONObject().put("type", "transfer")
-        .put("message", message).put("free", dir.usableSpace)
-        .put("budget", budget).put("reserve", reserve)
+        .put("message", message).put("targets", JSONObject(targets.toMap()))
         .put("queued", JSONArray(queue.snapshot().second))
 
     private fun saved(): List<JSONObject> = dir.listFiles().orEmpty().mapNotNull { metadata ->
@@ -114,6 +146,25 @@ internal class Downloads(
         }.getOrNull()
     }
 
+    private fun storage() {
+        if (closed) return
+        dir.mkdirs()
+        val app = JSONObject().put("id", APP).put("name", "App storage").put("volume", "primary").put("status", "ready")
+            .put("free", dir.usableSpace).put("total", dir.totalSpace).put("used", saved().sumOf { it.getLong("bytes") })
+        val folders = runCatching { library().locations() }.getOrDefault(emptyList())
+        val list = JSONArray()
+        for (item in listOf(app) + folders) list.put(item.put("budget", budget(item.getString("id")))
+            .put("reserve", reserve(item.getString("volume"))))
+        emit(JSONObject().put("type", "storage").put("locations", list)
+            .put("destination", limits.getString("destination", APP))
+            .put("skipWatched", limits.getBoolean("skipWatched", false)))
+    }
+
+    /** Capacity, connections and access may have changed outside the app. */
+    fun refreshStorage() {
+        if (!closed) worker.execute { storage() }
+    }
+
     private fun report(message: String = "") {
         emit(state(message).put("saved", JSONArray(saved())))
     }
@@ -124,11 +175,12 @@ internal class Downloads(
         if (closed) return@execute
         restoreIndex(items.filter { it.getBoolean("complete") }.map { it to File(dir, it.getString("id")) })
         emit(state().put("saved", JSONArray(items)))
+        storage()
     }
 
     private fun request(path: String, expected: Int? = null, retry: (Int) -> Unit = {}): ByteArray =
         retryTransfer({ closed || (expected != null && stop) }, notify = retry) {
-            requestOnce(path, expected)
+            source?.invoke(path, expected) ?: requestOnce(path, expected)
         }
 
     private fun requestOnce(path: String, expected: Int? = null, detect: Boolean = false, token: String? = null): ByteArray {
@@ -185,6 +237,9 @@ internal class Downloads(
         }
         if (action == "download") synchronized(queue) {
             val ids = message.getJSONArray("ids")
+            val pending = queue.snapshot().second
+            val target = message.optString("location").ifEmpty { limits.getString("destination", APP)!! }
+            for (i in 0 until ids.length()) if (ids.getString(i) !in pending) targets[ids.getString(i)] = target
             queue.add((0 until ids.length()).map { ids.getString(it) })
             if (running) return
             running = true
@@ -213,6 +268,9 @@ internal class Downloads(
                         val list = response.getJSONArray("files")
                         catalog = (0 until list.length()).map { list.getJSONObject(it) }
                             .associateBy { it.getString("id").also { id -> require(pcId.matches(id)) } }
+                        val info = response.getJSONArray("series")
+                        seriesInfo.clear()
+                        for (i in 0 until info.length()) info.getJSONObject(i).let { seriesInfo[it.getString("series")] = it }
                         onBrowse(response)
                         emit(state().put("catalog", list).put("series", response.getJSONArray("series"))
                             .put("categories", response.getJSONArray("categories")))
@@ -223,22 +281,39 @@ internal class Downloads(
                                 queue.first() ?: run { running = false; null }
                             } ?: break
                             val item = catalog[id] ?: error("Episode unavailable. Clear the queue and refresh the PC list.")
-                            transfer(item)
+                            val target = targets[id] ?: APP
+                            if (target == APP) transfer(item) else transferTo(item, target)
                             queue.finish(id)
+                            targets.remove(id)
+                            storage()
                         }
                         if (stop || closed) synchronized(queue) { running = false }
                         report(if (stop) "Paused" else "Saved to Library")
                     }
                     "clearQueue" -> {
                         queue.clear()
+                        targets.clear()
                         report("Queue cleared. Partial downloads kept.")
                     }
                     "storage" -> {
                         val max = message.getLong("budget")
                         val min = message.getLong("reserve")
                         require(max >= 0 && min >= 0)
-                        limits.edit().putLong("budget",max).putLong("reserve",min).apply()
-                        report("Storage settings saved")
+                        val id = message.getString("id")
+                        val volume = if (id == APP) "primary" else library().tree(id)?.volume ?: error("Folder not found")
+                        limits.edit().putLong(if (id == APP) "budget" else "budget:$id", max)
+                            .putLong(if (volume == "primary") "reserve" else "reserve:$volume", min).apply()
+                        storage()
+                    }
+                    "destination" -> {
+                        val id = message.getString("id")
+                        require(id == APP || library().tree(id) != null)
+                        limits.edit().putString("destination", id).apply()
+                        storage()
+                    }
+                    "skipWatched" -> {
+                        limits.edit().putBoolean("skipWatched", message.getBoolean("enabled")).apply()
+                        storage()
                     }
                     "removeDownload" -> {
                         val ids = message.getJSONArray("ids")
@@ -255,6 +330,7 @@ internal class Downloads(
                         val kept = saved().filter { it.getBoolean("complete") }
                         restoreIndex(kept.map { it to File(dir, it.getString("id")) })
                         report("Removed from this device")
+                        storage()
                     }
                 }
             } catch (e: Exception) {
@@ -298,7 +374,7 @@ internal class Downloads(
         }
         val partial = File(dir, "$id.part")
         val used = saved().sumOf { it.getLong("bytes") }
-        checkSpace(dir.usableSpace, used, size - partial.length(), budget, reserve)
+        checkSpace(dir.usableSpace, used, size - partial.length(), budget(APP), reserve("primary"))
         val metadata = File(dir, "$id.json")
         if (!metadata.exists()) {
             val tmp = File(dir, "$id.tmp")
@@ -317,6 +393,88 @@ internal class Downloads(
         val (done, pending) = queue.snapshot()
         emit(state().put("saved", JSONArray(saved())).put("active", id).put("bytes", size)
             .put("number", done + 1).put("total", done + pending.size))
+    }
+
+    /** Finds or makes the series folder. A folder keeps its identity when the user renames it. */
+    private fun seriesFolder(tree: Tree, info: JSONObject): Pair<Tree.Doc, JSONObject?> {
+        val id = info.getString("id")
+        val name = Portable.folder(info.getString("series"))
+        val dirs = tree.children(tree.root).filter { it.dir && !it.name.startsWith(".") }
+        fun text(d: Tree.Doc) = tree.manifestText(tree.children(d.id))
+        fun mine(d: Tree.Doc) = text(d)?.let(Portable::parse)?.takeIf { it.seriesId == id }?.json
+        val cached = folders[tree.uri.toString() + id]
+        val likely = dirs.filter { it.id == cached || Portable.same(it.name, name) || Portable.same(it.name, Portable.taken(name, id)) }
+        for (d in likely + (dirs - likely.toSet())) mine(d)?.let { return d to it }
+        val clash = dirs.find { Portable.same(it.name, name) }
+        if (clash != null && text(clash) == null) return clash to null
+        return tree.create(tree.root, if (clash == null) name else Portable.taken(name, id), dir = true) to null
+    }
+
+    /** Writes the shared disk format, so a drive filled here reads the same as one filled by the PC. */
+    private fun transferTo(item: JSONObject, location: String) {
+        val tree = library().tree(location) ?: error("That folder is no longer in the app. Clear the queue and pick another.")
+        fun ready() = when (tree.status()) {
+            Tree.Status.READY -> Unit
+            Tree.Status.DISCONNECTED -> error("The drive for this download is not connected. Reconnect it, then resume.")
+            else -> error("Allow changes to this folder in Storage, then resume.")
+        }
+        ready()
+        try {
+            copyTo(tree, item, location)
+        } catch (e: Exception) {
+            if (!stop && !closed) ready()
+            throw e
+        }
+    }
+
+    private fun copyTo(tree: Tree, item: JSONObject, location: String) {
+        val id = item.getString("id")
+        val size = item.getLong("size")
+        val info = seriesInfo[item.getString("series")]?.takeIf { it.has("id") }
+            ?: error("Refresh the PC library, then resume.")
+        val (folder, manifest) = seriesFolder(tree, info)
+        folders[tree.uri.toString() + info.getString("id")] = folder.id
+        val kids = tree.children(folder.id)
+        val name = Portable.file(item.getString("name"))
+        val other = Portable.otherRelease(name, id)
+        val clash = kids.find { Portable.same(it.name, name) }
+        var file = kids.find { !it.dir && it.size == size && (Portable.same(it.name, name) || Portable.same(it.name, other)) }
+        var sha: String? = null
+        if (file == null) {
+            var partial = kids.find { !it.dir && it.name == Portable.partial(id) }
+            // Unknown capacity still downloads. A full drive then fails on write and keeps the partial.
+            tree.space()?.let {
+                val used = library().locations().find { l -> l.getString("id") == location }?.getLong("used") ?: 0
+                checkSpace(it.free, used, size - (partial?.size ?: 0), budget(location), reserve(tree.volume))
+            }
+            partial = partial ?: tree.create(folder.id, Portable.partial(id))
+            val digest = MessageDigest.getInstance("SHA-256")
+            fun paused() { if (stop || closed) throw IOException("Paused") }
+            tree.open(partial.id, "rw").use { fd ->
+                val input = java.io.FileInputStream(fd.fileDescriptor)
+                val output = java.io.FileOutputStream(fd.fileDescriptor)
+                downloadTo(input.channel, output.channel, size, digest, ::paused) { offset, count ->
+                    paused()
+                    progress(id, offset)
+                    request("/pc/episode/$id/$offset", count) { attempt -> progress(id, offset, "Retrying chunk · $attempt/3") }
+                }
+            }
+            check(tree.find(partial.id)?.size == size) { "The drive didn’t keep the whole file. Try again." }
+            sha = Portable.hex(digest.digest())
+            file = tree.rename(partial.id, if (clash == null) name else other)
+        }
+        val next = Portable.merge(manifest, info, item, file.name, sha)
+        val art = info.optString("poster")
+        if (art.isNotEmpty() && (next.optString("coverId") != art || kids.none { it.name == Portable.COVER })) runCatching {
+            poster(art)?.let {
+                tree.replace(folder.id, Portable.COVER, ".cover.tmp", it)
+                next.put("cover", Portable.COVER).put("coverId", art)
+            }
+        }.onFailure { Log.w("Downloads", "Cannot save cover", it) }
+        tree.replace(folder.id, Portable.MANIFEST, Portable.STAGED, next.toString(1).toByteArray())
+        indexSeries(location, folder.id, folder.name)
+        val (done, pending) = queue.snapshot()
+        emit(state().put("active", id).put("bytes", size).put("number", done + 1).put("total", done + pending.size))
     }
 
     fun close() {

@@ -1,5 +1,5 @@
 import { post, type Analysis, type Removal, type Transfer } from "./bridge";
-import { type Series } from "./format";
+import { isAvailable, type Series } from "./format";
 import { IconTrash } from "./Icons";
 
 export type SeriesMenu = "settings" | "device" | "both";
@@ -16,7 +16,10 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
   review?: Removal; check: (id: string) => void; confirm: (targets: LocalFiles, remote?: Removal) => void; busy: boolean;
   autoSkip: boolean; setAutoSkip: (on: boolean) => void;
 }) {
-  const episodes = series.episodes;
+  // Removal covers every copy, not only the one shown.
+  const all = series.episodes.flatMap(ep => ep.copies ?? [ep]);
+  const episodes = all.filter(isAvailable);
+  const away = all.length - episodes.length;
   const originals = episodes.filter(ep => !ep.id.startsWith("pc-"));
   const grant = originals.find(ep => !ep.writable);
   const downloads = new Set(episodes.filter(ep => ep.id.startsWith("pc-")).map(ep => ep.id.slice(3)));
@@ -28,12 +31,13 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
   const waiting = !!transfer.active || !!transfer.loading || !!transfer.queued?.length;
   const job = analysis?.id === id ? analysis : undefined;
   const running = analysis?.state === "waiting" || analysis?.state === "running";
-  const marked = episodes.filter(ep => ep.segments?.length).length;
+  const marked = series.episodes.filter(ep => ep.segments?.length).length;
   const both = menu === "both";
   if (menu !== "settings") return <div className="series-settings">
     <strong>{series.name}</strong>
     <p>{[downloads.size && `${downloads.size} download${downloads.size === 1 ? "" : "s"} (including partial files)`,
       originals.length && `${originals.length} original video${originals.length === 1 ? "" : "s"}`].filter(Boolean).join(" and ")} will be removed from this device.</p>
+    {away > 0 && <p>{away} file{away === 1 ? "" : "s"} on a disconnected drive will stay.</p>}
     {!!originals.length && <details>
       <summary>Review original files ({originals.length})</summary>
       {originals.map(ep => <p key={ep.id}>{ep.filePath ?? ep.name}</p>)}
@@ -57,7 +61,7 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
     <strong>Openings &amp; endings</strong>
     <label>Auto-skip in every series<input type="checkbox" checked={autoSkip}
       onChange={e => setAutoSkip(e.target.checked)}/></label>
-    <p>{marked} of {episodes.length} episodes have OP/ED markers.</p>
+    <p>{marked} of {series.episodes.length} episodes have OP/ED markers.</p>
     {job && <p role="status">{job.message}</p>}
     {id && titles.size === 1 && !titles.has(series.name) && <p>Matched PC series · {[...titles][0]}</p>}
     {titles.size > 1 ? <p>Multiple PC series match these files. Remote actions are unavailable.</p> : !id && <p>Refresh the PC library to match this series by filename. Detection needs at least two episodes on the PC.</p>}

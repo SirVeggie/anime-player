@@ -141,7 +141,9 @@ class Playback(
         val wasPaused = paused
         paused = read("pause") == "yes"
         duration = seconds("duration") ?: duration
-        val ended = read("eof-reached") == "yes" && duration > 0 && read("seeking") != "yes"
+        var ended = read("eof-reached") == "yes" && duration > 0 && read("seeking") != "yes"
+        // Losing the drive also looks like the end of the file. Never record that as watched.
+        if (ended && position < duration - 10 && !library.reachable(id)) ended = false
         val current = if (ended) duration else seconds("time-pos")
         if (current != null && current != position) {
             position = current

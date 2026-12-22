@@ -9,6 +9,10 @@ export function formatTime(seconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
+export function size(bytes: number) {
+  return bytes >= 2 ** 30 ? (bytes / 2 ** 30).toFixed(1) + " GiB" : Math.ceil(bytes / 2 ** 20) + " MiB";
+}
+
 export function formatRemaining(ep: Episode): string {
   const left = Math.max(0, ep.duration - ep.position);
   const min = Math.ceil(left / 60);
@@ -58,7 +62,8 @@ export function groupSeries(episodes: Episode[]): Series[] {
     if (list) list.push(ep);
     else map.set(ep.series, [ep]);
   }
-  return [...map.entries()].map(([name, list]) => {
+  return [...map.entries()].map(([name, all]) => {
+    const list = mergeCopies(all);
     list.sort((a, b) => naturalCompare(a.title, b.title));
     return {
       name,
@@ -68,6 +73,22 @@ export function groupSeries(episodes: Episode[]): Series[] {
       next: nextEpisode(list),
     };
   });
+}
+
+/** One row per logical episode. Prefer a copy that can play now. */
+function mergeCopies(all: Episode[]): Episode[] {
+  const byKey = new Map<string, Episode[]>();
+  for (const ep of all) {
+    const key = ep.key ?? ep.id;
+    const list = byKey.get(key);
+    if (list) list.push(ep); else byKey.set(key, [ep]);
+  }
+  return [...byKey.values()].map(copies => copies.length === 1 ? copies[0] :
+    { ...(copies.find(isAvailable) ?? copies[0]), copies });
+}
+
+export function isAvailable(ep: Episode): boolean {
+  return ep.available !== false;
 }
 
 function nextEpisode(sorted: Episode[]): Episode {

@@ -38,9 +38,17 @@ internal class Posters(context: Context) {
         }.getOrNull()
     }
 
+    /** Keeps a drive's cover for when the drive is unplugged. */
+    fun has(id: String) = key.matches(id) && File(dir, id).isFile
+    fun add(id: String, bytes: ByteArray) {
+        if (!key.matches(id)) return
+        synchronized(locks[id.hashCode() and 3]) {
+            if (!has(id)) runCatching { store(File(dir, id), bytes) }
+        }
+    }
+
     private fun fetch(file: File) {
         val client = URL(BuildConfig.UPDATE_URL + "/pc/poster/" + file.name).openConnection() as HttpsURLConnection
-        val tmp = File(dir, file.name + ".tmp")
         try {
             client.sslSocketFactory = PrivateServer.tls
             client.instanceFollowRedirects = false
@@ -50,6 +58,13 @@ internal class Posters(context: Context) {
             require(client.responseCode == 200 && client.contentLength in 1..4*1024*1024)
             val bytes = ByteArray(client.contentLength)
             java.io.DataInputStream(client.inputStream).use { it.readFully(bytes) }
+            store(file, bytes)
+        } finally { client.disconnect() }
+    }
+
+    private fun store(file: File, bytes: ByteArray) {
+        val tmp = File(dir, file.name + ".tmp")
+        try {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             require(opts.outWidth in 1..8192 && opts.outHeight in 1..8192)
@@ -61,9 +76,6 @@ internal class Posters(context: Context) {
                 tmp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 89, it)) }
                 check(tmp.renameTo(file))
             } finally { bitmap.recycle() }
-        } finally {
-            client.disconnect()
-            tmp.delete()
-        }
+        } finally { tmp.delete() }
     }
 }

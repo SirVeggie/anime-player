@@ -20,7 +20,7 @@ internal fun persistedPosition(position: Double, duration: Double): Double =
  * Progress lives in its own table keyed by a stable episode id (folder + relative path), so it
  * survives rescans and even forgetting and re-adding a folder.
  */
-class Library(private val context: Context) {
+class Library internal constructor(private val context: Context, private val posters: Posters? = null) {
     private val db = Db(context).writableDatabase
 
     private val categories = context.getSharedPreferences("categories", Context.MODE_PRIVATE)
@@ -50,7 +50,7 @@ class Library(private val context: Context) {
             val item = files.getJSONObject(i)
             val name = item.getString("name")
             byName[name] = if (byName.containsKey(name)) null else item
-            if (item.has("id")) byId["pc-" + item.getString("id")] = item
+            if (item.has("id")) byId[item.getString("id")] = item
             names.getOrPut(item.getString("name")) { mutableSetOf() }.add(item.getString("series"))
         }
         val matches = mutableMapOf<String, MutableSet<String>>()
@@ -61,13 +61,13 @@ class Library(private val context: Context) {
             }
         }
         val cache = timing.edit()
-        val local = mutableListOf<Pair<String,String>>()
-        db.rawQuery("SELECT id,path FROM episodes", null).use { c ->
-            while (c.moveToNext()) local.add(c.getString(0) to c.getString(1).substringAfterLast('/'))
+        val local = mutableListOf<Triple<String, String, String?>>()
+        db.rawQuery("SELECT id,path,source FROM episodes", null).use { c ->
+            while (c.moveToNext()) local.add(Triple(c.getString(0), c.getString(1).substringAfterLast('/'), c.getString(2)))
         }
         val counts = local.groupingBy { it.second }.eachCount()
-        for ((id, name) in local) {
-            val item = if (id.startsWith("pc-")) byId[id] else byName[name]?.takeIf { counts[name] == 1 }
+        for ((id, name, source) in local) {
+            val item = if (id.startsWith("pc-")) byId[id.removePrefix("pc-")] else byId[source] ?: byName[name]?.takeIf { counts[name] == 1 }
             if (item != null && item.has("id")) {
                 cache.putString("pc:$id", item.getString("id"))
                 cache.putString("title:$id", item.getString("series"))
@@ -93,6 +93,7 @@ class Library(private val context: Context) {
     /** Registers a tree URI (permission already taken by the caller) and scans it. Returns the folder id. */
     fun add(uri: Uri): String {
         val id = hash(uri.toString())
+        status.remove(id)
         val name = runCatching { rootName(uri) }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/') ?: "Folder"
         db.insertWithOnConflict("folders", null, ContentValues().apply {
             put("id", id); put("uri", uri.toString()); put("name", name)
@@ -109,6 +110,7 @@ class Library(private val context: Context) {
         val uri = db.rawQuery("SELECT uri FROM folders WHERE id=?", arrayOf(id)).use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
+        status.remove(id)
         db.beginTransaction()
         try {
             db.delete("subtitles", "episode IN (SELECT id FROM episodes WHERE folder=?)", arrayOf(id))
@@ -126,13 +128,49 @@ class Library(private val context: Context) {
 
     fun close() = db.close()
 
+    private val status = mutableMapOf<String, Tree.Status>()
+
+    internal fun tree(id: String): Tree? = folders().find { it.first == id }?.let { Tree(context, Uri.parse(it.second)) }
+
+    /** Checks every folder's connection and access. Returns the folders that became readable. */
+    fun reconnect(): Set<String> = folders().mapNotNullTo(mutableSetOf()) { (id, uri) ->
+        val now = Tree(context, Uri.parse(uri)).status()
+        val before = status.put(id, now)
+        id.takeIf { readable(now) && !readable(before) }
+    }
+
+    private fun readable(s: Tree.Status?) = s == Tree.Status.READY || s == Tree.Status.READONLY
+
+    /** False when an episode's folder is unplugged or no longer allowed. Private downloads are always here. */
+    fun reachable(id: String): Boolean {
+        val folder = db.rawQuery("SELECT folder FROM episodes WHERE id=?", arrayOf(id)).use {
+            if (it.moveToFirst()) it.getString(0) else return false
+        }
+        return folder == "pc" || tree(folder)?.let { readable(it.status()) } == true
+    }
+
+    /** {id,name,volume,volumeName,status,free,total,used} per folder. Unknown capacity is left out. */
+    internal fun locations(): List<JSONObject> = folders().map { (id, uri) ->
+        val tree = Tree(context, Uri.parse(uri))
+        val now = tree.status()
+        val space = if (readable(now)) tree.space() else null
+        db.rawQuery("SELECT f.name, SUM(e.size) FROM folders f LEFT JOIN episodes e ON e.folder=f.id WHERE f.id=?", arrayOf(id)).use { c ->
+            c.moveToFirst()
+            JSONObject().put("id", id).put("name", c.getString(0)).put("used", c.getLong(1)).put("volume", tree.volume)
+                .put("volumeName", tree.volumeName()).put("status", now.name.lowercase())
+                .put("free", space?.free).put("total", space?.total)
+        }
+    }
+
     /**
-     * Rescans every folder. A folder that can't be read (permission lost, storage gone) keeps its old
-     * rows; once all folders are done, failures are thrown together as one [ScanException].
+     * Rescans every folder, or only [ids]. An unplugged folder is skipped and keeps its rows. So does one
+     * that can't be read; once all folders are done, failures are thrown together as one [ScanException].
      */
-    fun scan() {
+    fun scan(ids: Set<String>? = null) {
+        reconnect()
         val failed = ArrayList<Pair<String, Exception>>()
         for ((id, uri) in folders()) {
+            if ((ids != null && id !in ids) || status[id] == Tree.Status.DISCONNECTED) continue
             try { scanFolder(id, Uri.parse(uri)) } catch (e: Exception) { failed += id to e }
         }
         if (failed.isNotEmpty()) throw ScanException(failed)
@@ -148,19 +186,21 @@ class Library(private val context: Context) {
         val first = mutableMapOf<String, Pair<String, Uri>>()
         val writable = context.contentResolver.persistedUriPermissions.filter { it.isWritePermission }
             .mapTo(hashSetOf()) { hash(it.uri.toString()) }
+        if (folders().any { it.first !in status }) reconnect()
         val roots = mutableMapOf<String, String>()
         val folders = JSONArray()
         db.rawQuery("SELECT id, name FROM folders ORDER BY name COLLATE NOCASE", null).use { c ->
             while (c.moveToNext()) {
                 roots[c.getString(0)] = c.getString(1)
-                folders.put(JSONObject().put("id", c.getString(0)).put("name", c.getString(1)))
+                folders.put(JSONObject().put("id", c.getString(0)).put("name", c.getString(1))
+                    .put("connected", readable(status[c.getString(0)])))
             }
         }
         val episodes = JSONArray()
         val metadata = mutableMapOf<String, JSONObject>()
         db.rawQuery(
-            """SELECT e.id, e.title, e.series, IFNULL(p.position,0), IFNULL(p.duration,0), IFNULL(p.updated,0), e.uri, e.number, e.path, e.folder
-               FROM episodes e LEFT JOIN progress p ON p.id = e.id
+            """SELECT e.id, e.title, e.series, IFNULL(p.position,0), IFNULL(p.duration,0), IFNULL(p.updated,0), e.uri, e.number, e.path, e.folder, e.key
+               FROM episodes e LEFT JOIN progress p ON p.id = IFNULL(e.key, e.id)
                ORDER BY e.series COLLATE NOCASE, IFNULL(e.season,0), IFNULL(e.number,1e9), e.path COLLATE NOCASE""",
             null
         ).use { c ->
@@ -170,7 +210,8 @@ class Library(private val context: Context) {
                 val details = metadata.getOrPut(series) {
                     val alias = categories.getString("alias:$series", null)
                     JSONObject(categories.getString("meta:$series", null)
-                        ?: alias?.let { categories.getString("meta:$it", null) } ?: "{}")
+                        ?: alias?.let { categories.getString("meta:$it", null) }
+                        ?: categories.getString("drive:$series", null) ?: "{}")
                 }
                 val number = if (c.isNull(7)) null else c.getDouble(7)
                 val offset = details.optInt("offset")
@@ -185,6 +226,8 @@ class Library(private val context: Context) {
                     .put("pcId", if (id.startsWith("pc-")) id.removePrefix("pc-") else timing.getString("pc:$id", null))
                     .put("pcSeries", if (id.startsWith("pc-")) series else timing.getString("title:$id", null))
                     .put("segments", JSONArray(timing.getString("segments:$id", "[]")))
+                    .put("folder", c.getString(9)).put("key", c.getString(10))
+                    .put("available", c.getString(9) == "pc" || readable(status[c.getString(9)]))
                     .put("filePath", roots[c.getString(9)]?.let { "$it/${c.getString(8)}" })
                     .put("writable", c.getString(9) in writable)
                     .put("number", display).put("name", c.getString(8).substringAfterLast('/'))
@@ -230,6 +273,9 @@ class Library(private val context: Context) {
             put("uri", Uri.fromFile(file).toString())
             put("title", title)
             put("series", item.getString("series"))
+            put("size", item.optLong("size"))
+            if (item.has("seriesId")) put("key", Portable.episodeId(item.getString("seriesId"),
+                number.takeIf { it.isFinite() }, item.getString("name")).also { share("pc-" + item.getString("id"), it) })
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
@@ -284,9 +330,16 @@ class Library(private val context: Context) {
             if (c.moveToFirst()) Uri.parse(c.getString(0)) else throw IllegalArgumentException("Unknown episode $id")
         }
 
+    /** Copies of one logical episode share progress. Carry over what was saved before it had a key. */
+    private fun share(id: String, key: String) = db.execSQL(
+        "INSERT OR IGNORE INTO progress SELECT ?, position, duration, updated FROM progress WHERE id=?", arrayOf(key, id))
+
+    private fun progressId(id: String): String =
+        db.rawQuery("SELECT IFNULL(key,id) FROM episodes WHERE id=?", arrayOf(id)).use { if (it.moveToFirst()) it.getString(0) else id }
+
     /** Saved position in seconds, or 0. Returns 0 when the episode was effectively finished. */
     fun resume(id: String): Double =
-        db.rawQuery("SELECT position, duration FROM progress WHERE id=?", arrayOf(id)).use { c ->
+        db.rawQuery("SELECT position, duration FROM progress WHERE id=?", arrayOf(progressId(id))).use { c ->
             if (!c.moveToFirst()) 0.0 else {
                 val pos = c.getDouble(0); val dur = c.getDouble(1)
                 if (dur > 0 && pos >= dur - 5) 0.0 else persistedPosition(pos, dur)
@@ -295,7 +348,7 @@ class Library(private val context: Context) {
 
     fun save(id: String, position: Double, duration: Double) {
         db.insertWithOnConflict("progress", null, ContentValues().apply {
-            put("id", id); put("position", persistedPosition(position, duration)); put("duration", duration); put("updated", System.currentTimeMillis())
+            put("id", progressId(id)); put("position", persistedPosition(position, duration)); put("duration", duration); put("updated", System.currentTimeMillis())
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
@@ -307,8 +360,8 @@ class Library(private val context: Context) {
 
     // ---- scanning ----
 
-    private class Doc(val id: String, val name: String, val dir: Boolean)
-    private class Found(val path: String, val docId: String, val name: String, val parent: String, val subs: List<Doc>)
+    private class Found(val path: String, val doc: Tree.Doc, val parent: String, val subs: List<Tree.Doc>,
+        val manifest: Portable.Manifest?)
 
     private fun folders(): List<Pair<String, String>> =
         db.rawQuery("SELECT id, uri FROM folders", null).use { c ->
@@ -321,65 +374,83 @@ class Library(private val context: Context) {
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
     }
 
-    private fun children(tree: Uri, docId: String): List<Doc> {
-        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
-        val cols = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-        )
-        val c = context.contentResolver.query(uri, cols, null, null, null) ?: error("Cannot list $uri")
-        return c.use {
-            buildList {
-                while (it.moveToNext()) {
-                    val name = it.getString(1) ?: continue
-                    add(Doc(it.getString(0), name, it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR))
-                }
-            }
-        }
-    }
-
-    private fun walk(tree: Uri): List<Found> {
+    private fun walk(tree: Tree, start: String, rel: String, name: String): List<Found> {
         val out = ArrayList<Found>()
         val seen = HashSet<String>()
         fun visit(docId: String, rel: String, dirName: String, depth: Int) {
             if (depth > 16 || !seen.add(docId)) return
-            val kids = children(tree, docId)
+            val kids = tree.children(docId)
+            val manifest = tree.manifestText(kids)?.let(Portable::parse)?.also { adopt(tree, it, kids) }
             val subs = kids.filter { !it.dir && EpisodeName.isSubtitle(it.name) }
             for (k in kids) {
                 if (k.name.startsWith(".")) continue
                 if (k.dir) visit(k.id, "$rel${k.name}/", k.name, depth + 1)
                 else if (EpisodeName.isVideo(k.name))
-                    out += Found(rel + k.name, k.id, k.name, dirName, subs.filter { EpisodeName.isSidecar(k.name, it.name) })
+                    out += Found(rel + k.name, k, dirName, subs.filter { EpisodeName.isSidecar(k.name, it.name) }, manifest)
             }
         }
-        val root = DocumentsContract.getTreeDocumentId(tree)
-        visit(root, "", rootName(tree) ?: "", 0)
+        visit(start, rel, name, 0)
         return out
     }
 
-    private fun scanFolder(folderId: String, tree: Uri) {
-        val found = walk(tree)
+    /** Keeps a drive's series details locally. Details fetched from the PC still win. */
+    private fun adopt(tree: Tree, manifest: Portable.Manifest, kids: List<Tree.Doc>) {
+        categories.edit().putString("drive:" + manifest.title, manifest.details().toString()).apply()
+        val id = manifest.coverId ?: return
+        val cache = posters ?: return
+        if (cache.has(id)) return
+        val cover = kids.find { !it.dir && it.name == manifest.cover } ?: return
+        runCatching { tree.read(cover, Portable.MAX_COVER)?.let { cache.add(id, it) } }
+    }
+
+    private fun scanFolder(folderId: String, uri: Uri) {
+        val tree = Tree(context, uri)
+        val found = walk(tree, tree.root, "", rootName(uri) ?: "")
+        // An unplugged drive can list as empty. Only a folder that is still there may drop rows.
+        status[folderId] = tree.status()
+        if (!readable(status[folderId])) throw java.io.IOException("Folder disconnected during the scan")
+        store(folderId, tree, found, true)
+    }
+
+    /** Indexes one series folder after a download. */
+    fun scanSeries(folderId: String, docId: String, name: String) {
+        val tree = tree(folderId) ?: return
+        store(folderId, tree, walk(tree, docId, "$name/", name), false)
+    }
+
+    private fun store(folderId: String, tree: Tree, found: List<Found>, prune: Boolean) {
         db.beginTransaction()
         try {
+            val markers = timing.edit()
             val keep = HashSet<String>()
             for (f in found) {
                 val id = hash("$folderId/${f.path}")
                 keep += id
-                val parsed = EpisodeName.parse(f.name, f.parent)
+                val parsed = EpisodeName.parse(f.doc.name, f.parent)
+                val entry = f.manifest?.files?.get(f.doc.name)
+                val number = if (entry != null) entry.number else parsed.episode
+                if (entry != null) {
+                    share(id, entry.id)
+                    if (entry.segments.length() > 0 && timing.getString("segments:$id", "[]") == "[]")
+                        markers.putString("segments:$id", entry.segments.toString())
+                }
                 db.insertWithOnConflict("episodes", null, ContentValues().apply {
                     put("id", id); put("folder", folderId); put("path", f.path)
-                    put("uri", DocumentsContract.buildDocumentUriUsingTree(tree, f.docId).toString())
-                    put("title", parsed.title); put("series", parsed.series)
-                    put("season", parsed.season); put("number", parsed.episode)
+                    put("uri", tree.document(f.doc.id).toString())
+                    put("title", if (entry == null) parsed.title else if (number == null) EpisodeName.stem(f.doc.name)
+                        else "Episode " + number.toString().removeSuffix(".0"))
+                    put("series", f.manifest?.title ?: parsed.series)
+                    put("season", if (entry == null) parsed.season else null); put("number", number)
+                    put("size", f.doc.size); put("key", entry?.id); put("source", entry?.source)
                 }, SQLiteDatabase.CONFLICT_REPLACE)
                 db.delete("subtitles", "episode=?", arrayOf(id))
                 for (s in f.subs) db.insert("subtitles", null, ContentValues().apply {
                     put("episode", id); put("name", s.name)
-                    put("uri", DocumentsContract.buildDocumentUriUsingTree(tree, s.id).toString())
+                    put("uri", tree.document(s.id).toString())
                 })
             }
-            db.rawQuery("SELECT id FROM episodes WHERE folder=?", arrayOf(folderId)).use { c ->
+            markers.apply()
+            if (prune) db.rawQuery("SELECT id FROM episodes WHERE folder=?", arrayOf(folderId)).use { c ->
                 val gone = buildList { while (c.moveToNext()) c.getString(0).let { if (it !in keep) add(it) } }
                 for (id in gone) {
                     db.delete("subtitles", "episode=?", arrayOf(id))
@@ -392,12 +463,12 @@ class Library(private val context: Context) {
         }
     }
 
-    private class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, 1) {
+    private class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE folders (id TEXT PRIMARY KEY, uri TEXT NOT NULL UNIQUE, name TEXT NOT NULL)")
             db.execSQL(
                 """CREATE TABLE episodes (id TEXT PRIMARY KEY, folder TEXT NOT NULL, path TEXT NOT NULL, uri TEXT NOT NULL,
-                   title TEXT NOT NULL, series TEXT NOT NULL, season INTEGER, number REAL)"""
+                   title TEXT NOT NULL, series TEXT NOT NULL, season INTEGER, number REAL, size INTEGER, key TEXT, source TEXT)"""
             )
             db.execSQL("CREATE INDEX episodes_folder ON episodes(folder)")
             db.execSQL("CREATE TABLE subtitles (episode TEXT NOT NULL, name TEXT NOT NULL, uri TEXT NOT NULL)")
@@ -405,7 +476,9 @@ class Library(private val context: Context) {
             db.execSQL("CREATE TABLE progress (id TEXT PRIMARY KEY, position REAL NOT NULL, duration REAL NOT NULL, updated INTEGER NOT NULL)")
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+            for (column in listOf("size INTEGER", "key TEXT", "source TEXT")) db.execSQL("ALTER TABLE episodes ADD COLUMN $column")
+        }
     }
 
     private companion object {

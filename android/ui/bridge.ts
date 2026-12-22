@@ -3,7 +3,24 @@ import type { Details } from "./Collection";
 export interface Folder {
   id: string;
   name: string;
+  connected?: boolean;
 }
+
+/** A place videos can live. "app" is private storage, the rest are folders the user picked. */
+export interface Location {
+  id: string;
+  name: string;
+  volume: string;
+  volumeName?: string;
+  status: "ready" | "readonly" | "no_access" | "disconnected";
+  /** Missing when the storage provider doesn't say. */
+  free?: number;
+  total?: number;
+  used: number;
+  budget: number;
+  reserve: number;
+}
+export interface StorageEvent { type: "storage"; locations: Location[]; destination: string; skipWatched: boolean }
 
 export interface Segment { kind: "op" | "ed"; start: number; end: number }
 export interface Removal { type: "removal"; id: string; message?: string; title?: string; count?: number; moved?: number; token?: string }
@@ -19,6 +36,13 @@ export interface Episode extends Details {
   name?: string;
   filePath?: string;
   writable?: boolean;
+  folder?: string;
+  /** Same for every copy of one logical episode. */
+  key?: string;
+  /** False while its drive is unplugged. */
+  available?: boolean;
+  /** Every copy including this one, when there are several. */
+  copies?: Episode[];
   id: string;
   title: string;
   position: number;
@@ -67,10 +91,9 @@ export interface RemoteFile {
 }
 export interface Transfer {
   type: "transfer";
-  free: number;
   queued?: string[];
-  budget?: number;
-  reserve?: number;
+  /** Destination of each queued id. */
+  targets?: Record<string, string>;
   message: string;
   catalog?: RemoteFile[];
   categories?: string[];
@@ -87,6 +110,7 @@ export type NativeEvent =
   | Removal
   | Analysis
   | Transfer
+  | StorageEvent
   | LibraryEvent
   | PlayerEvent
   | { type: "closed" }
@@ -99,11 +123,14 @@ export type NativeAction =
   | { action: "autoSkip"; enabled: boolean }
   | { action: "analysis"; id: string; start: boolean }
   | { action: "pc" | "stopDownloads" }
-  | { action: "download"; ids: string[] }
+  | { action: "download"; ids: string[]; location: string }
   | { action: "grantFolder" | "deleteOriginal"; id: string }
+  | { action: "grantFolder"; folder: string }
   | { action: "removeDownload"; ids: string[] }
   | { action: "clearQueue" }
-  | { action: "storage"; budget: number; reserve: number }
+  | { action: "storage"; id: string; budget: number; reserve: number }
+  | { action: "destination"; id: string }
+  | { action: "skipWatched"; enabled: boolean }
   | { action: "assignCategory"; series: string; category: string }
   | { action: "ready" }
   | { action: "update" }

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "seriesId": "0f8b5f0e-3c1c-4c56-9a0e-5b7f6f2f9d11:12",
+  "title": "Kusuriya no Hitorigoto Season 2",
+  "episodeOffset": 48,
+  "category": "Ongoing",
+  "anilistId": 176301,
+  "cover": ".cover.jpg",
+  "coverId": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "episodes": [
+    {
+      "episodeId": "0f8b5f0e-3c1c-4c56-9a0e-5b7f6f2f9d11:12#49",
+      "file": "Kusuriya - 49.mkv",
+      "number": 49,
+      "size": 734003200,
+      "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+      "source": "812-fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+      "duration": 1440,
+      "segments": [
+        {"kind": "op", "start": 92.4, "end": 182.3},
+        {"kind": "ed", "start": 1320.1, "end": 1410.2}
+      ]
+    }
+  ]
+}
