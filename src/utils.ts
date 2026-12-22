@@ -246,7 +246,7 @@ export function shortenForOsTitle(text: string, maxChars = 42): string {
   return `${t.slice(0, Math.max(1, maxChars - 1))}…`;
 }
 
-export const APP_WINDOW_TITLE = "Anime Player";
+export const APP_WINDOW_TITLE = "Kinokoi";
 
 /** True when the event target is typing in a field that should keep window shortcuts from firing. */
 export function isTextInputTarget(target: EventTarget | null): boolean {

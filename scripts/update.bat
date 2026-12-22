@@ -4,7 +4,7 @@ cd /d "%~dp0"
 
 tasklist /FI "IMAGENAME eq anime-player.exe" 2>nul | find /I "anime-player.exe" >nul
 if not errorlevel 1 (
-  echo Close Anime Player before updating.
+  echo Close Kinokoi before updating.
   pause
   exit /b 1
 )

@@ -135,7 +135,7 @@ export function SettingsScreen(props: {
             disabled={busy}
             onChange={onLaunchAtStartup}
             label="Launch at startup"
-            tooltip="Start Anime Player when you sign in to Windows (or the equivalent on other desktops)."
+            tooltip="Start Kinokoi when you sign in to Windows (or the equivalent on other desktops)."
           />
         </div>
         <div className="settings-item settings-item--stacked">

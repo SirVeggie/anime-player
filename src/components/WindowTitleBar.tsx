@@ -76,7 +76,7 @@ export function WindowTitleBar(props: { playerOpen: boolean; playerControlsChrom
     >
       <div className="window-titlebar-title">
         <img className="window-titlebar-icon" src={appIconUrl} alt="" aria-hidden />
-        <span>Anime Player</span>
+        <span>Kinokoi</span>
       </div>
       <div className="window-controls">
         {floating === null ? (

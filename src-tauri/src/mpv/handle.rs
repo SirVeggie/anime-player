@@ -90,7 +90,7 @@ impl MpvHandle {
             // the frame; the display fps comes from measured swaps (event loop).
             set_option(ctx, "video-sync", "display-resample")?;
             set_option(ctx, "ao", "pipewire,pulse,alsa")?;
-            set_option(ctx, "audio-client-name", "Anime Player")?;
+            set_option(ctx, "audio-client-name", "Kinokoi")?;
             // Dev switch: keep test runs silent.
             if std::env::var("ANIME_PLAYER_MUTE").as_deref() == Ok("1") {
                 set_option(ctx, "mute", "yes")?;

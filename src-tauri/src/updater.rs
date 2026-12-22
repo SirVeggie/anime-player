@@ -813,7 +813,7 @@ fn relaunch_exe(exe: &Path, install: &Path) -> Result<(), String> {
     }
     command
         .spawn()
-        .map_err(|e| format!("failed to relaunch Anime Player: {e}"))?;
+        .map_err(|e| format!("failed to relaunch Kinokoi: {e}"))?;
     Ok(())
 }
 

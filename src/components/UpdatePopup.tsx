@@ -50,7 +50,7 @@ export function UpdatePopup(props: {
             <h2 id="update-popup-title">{pendingApply ? "Restart to finish update" : "Update available"}</h2>
             <p className="muted" id="update-popup-description">
               {pendingApply
-                ? `Version ${latest} is downloaded. Restart Anime Player to apply it.`
+                ? `Version ${latest} is downloaded. Restart Kinokoi to apply it.`
                 : `A new version is available: ${current} → ${latest}.`}
             </p>
           </div>

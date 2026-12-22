@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Anime Player",
+        "title": "Kinokoi",
         "width": 1280,
         "height": 800,
         "minWidth": 800,

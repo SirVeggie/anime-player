@@ -202,7 +202,7 @@ view components. Per-screen UI lives in `src/components/`:
   library/settings views it stays visible when not fullscreen; **in the video player** it
   shows and hides with the player chrome (see `onControlsVisibilityChange`
   in `PlayerView`), uses no extra top gradient (the player UI already
-  shades the top/bottom), and the **“Anime Player”** label stays hidden
+  shades the top/bottom), and the **“Kinokoi”** label stays hidden
   so only the system buttons appear. **F11** (globally, unless typing in a
   field) toggles Tauri window fullscreen like a browser. Fullscreen entered
   only during a player session (F11, F, or double-click on the video) is
@@ -233,12 +233,12 @@ view components. Per-screen UI lives in `src/components/`:
   Search Escape still clears a non-empty query first. Those actions
   require explicit `core:window:allow-*` entries in
   `src-tauri/capabilities/default.json` (Tauri v2 ACL).
-  Even though the custom title bar hides the **Anime Player** label in the
+  Even though the custom title bar hides the **Kinokoi** label in the
   player, **`App.tsx` updates the native OS window title** via Tauri
   `set_title` when the player view is visible: `Playing - [shortened anime
-  title] - Anime Player` while playback is unpaused and `Paused - …`
+  title] - Kinokoi` while playback is unpaused and `Paused - …`
   while paused (shortening uses `shortenForOsTitle` in `src/utils.ts`);
-  otherwise the title is reset to `Anime Player`. This needs
+  otherwise the title is reset to `Kinokoi`. This needs
   **`core:window:allow-set-title`** in the default capability file.
   The title bar uses the generated app icon at `src-tauri/icons/icon.png`,
   matching the Tauri-generated executable icons.
@@ -711,6 +711,8 @@ view components. Per-screen UI lives in `src/components/`:
   `anime-player://anilist-auth` OAuth callback (single-instance also restores a
   tray-hidden window).
 - Window: `productName = "Anime Player"`, 1280x800 default, min 800x600.
+  The app is shown as **Kinokoi**. `productName`, the identifier, binary name, deep-link
+  scheme and data paths keep the old name, because installs, autostart and updates depend on them.
 
 ## Video architecture: in-process libmpv via FFI
 

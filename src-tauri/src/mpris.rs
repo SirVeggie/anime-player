@@ -87,7 +87,7 @@ impl Root {
 
     #[zbus(property)]
     fn identity(&self) -> &str {
-        "Anime Player"
+        "Kinokoi"
     }
 
     #[zbus(property)]

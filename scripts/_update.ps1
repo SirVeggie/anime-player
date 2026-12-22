@@ -49,7 +49,7 @@ function Get-FileSha256Lower([string]$Path) {
 
 $running = Get-Process -Name 'anime-player' -ErrorAction SilentlyContinue
 if ($running) {
-  Write-Err 'Anime Player is still running. Close it and run update.bat again.'
+  Write-Err 'Kinokoi is still running. Close it and run update.bat again.'
   exit 1
 }
 

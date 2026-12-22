@@ -140,7 +140,7 @@ fn build_tray(app: &AppHandle) -> Result<TrayIcon, String> {
 
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
-        .tooltip("Anime Player")
+        .tooltip("Kinokoi")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -172,7 +172,7 @@ impl ksni::Tray for LinuxTray {
     }
 
     fn title(&self) -> String {
-        "Anime Player".into()
+        "Kinokoi".into()
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {

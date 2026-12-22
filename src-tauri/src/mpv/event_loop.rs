@@ -281,7 +281,7 @@ mod linux {
             .build()?;
         let proxy =
             zbus::blocking::Proxy::new(&bus, SERVICE, "/org/freedesktop/ScreenSaver", SERVICE)?;
-        let cookie: u32 = proxy.call("Inhibit", &("Anime Player", "Playing video"))?;
+        let cookie: u32 = proxy.call("Inhibit", &("Kinokoi", "Playing video"))?;
         let _ = rx.recv();
         proxy.call("UnInhibit", &(cookie,))
     }
