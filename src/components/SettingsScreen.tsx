@@ -11,6 +11,8 @@ import type {
 } from "../types";
 import { formatSize } from "../utils";
 import { CustomCheckbox } from "./CustomCheckbox";
+import { PhoneAccess } from "./PhoneAccess";
+import type { Toast } from "./ToastStack";
 import { ViewHeader } from "./ViewHeader";
 
 const EMPTY_RULE: RegexRuleInput = {
@@ -56,6 +58,8 @@ export function SettingsScreen(props: {
   onAutomaticFileDiscovery: (enabled: boolean) => void;
   onLaunchAtStartup: (enabled: boolean) => void;
   onCloseIntoTray: (enabled: boolean) => void;
+  onKeepRunning: () => Promise<void>;
+  onToast: (kind: Toast["kind"], message: string) => void;
   onCheckForUpdates: (enabled: boolean) => void;
   onCleanLocalData: () => void;
   updateStatus: UpdateStatus | null;
@@ -98,6 +102,8 @@ export function SettingsScreen(props: {
     onAutomaticFileDiscovery,
     onLaunchAtStartup,
     onCloseIntoTray,
+    onKeepRunning,
+    onToast,
     onCheckForUpdates,
     onCleanLocalData,
     updateStatus,
@@ -157,6 +163,8 @@ export function SettingsScreen(props: {
           />
         </div>
       </section>
+
+      <PhoneAccess library={library} onKeepRunning={onKeepRunning} onToast={onToast} />
 
       <section className="panel">
         <div className="panel-heading">

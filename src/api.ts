@@ -14,6 +14,8 @@ import type {
   ExportPlan,
   ExportSettings,
   ExportStatus,
+  PhonePairing,
+  PhoneState,
   LibraryState,
   LibraryOperationRecord,
   LibraryOpsSnapshot,
@@ -602,4 +604,32 @@ export function exportCancel(): Promise<void> {
 
 export function exportGetStatus(): Promise<ExportStatus> {
   return invoke("export_get_status");
+}
+
+export function phoneGetState(): Promise<PhoneState> {
+  return invoke("phone_get_state");
+}
+
+export function phoneSetEnabled(enabled: boolean): Promise<PhoneState> {
+  return invoke("phone_set_enabled", { enabled });
+}
+
+export function phoneCreatePairing(): Promise<PhonePairing> {
+  return invoke("phone_create_pairing");
+}
+
+export function phoneSetDeviceManage(id: string, manage: boolean): Promise<PhoneState> {
+  return invoke("phone_set_device_manage", { id, manage });
+}
+
+export function phoneRemoveDevice(id: string): Promise<PhoneState> {
+  return invoke("phone_remove_device", { id });
+}
+
+export function phoneConnectRelay(invite: string): Promise<PhoneState> {
+  return invoke("phone_connect_relay", { invite });
+}
+
+export function phoneDisconnectRelay(): Promise<PhoneState> {
+  return invoke("phone_disconnect_relay");
 }

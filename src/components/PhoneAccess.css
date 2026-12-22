@@ -1,0 +1,64 @@
+.phone-hint {
+  margin-top: 12px;
+}
+
+.phone-hint p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.phone-hint button,
+.phone-relay > button {
+  flex-shrink: 0;
+}
+
+.phone-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 18px 0 8px;
+}
+
+.phone-heading,
+.phone-heading h3 {
+  font-size: 13px;
+}
+
+.phone-heading h3 {
+  margin: 0;
+}
+
+.phone-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.phone-text strong {
+  font-size: 13px;
+}
+
+.phone-text p {
+  margin: 3px 0 0;
+}
+
+.phone-relay .form-row {
+  flex: 0 1 300px;
+  margin: 0;
+}
+
+.phone-device-actions {
+  gap: 14px;
+}
+
+.modal.phone-pair-modal {
+  width: min(460px, 100%);
+}
+
+.phone-qr {
+  display: block;
+  width: min(340px, 100%, calc(100vh - 290px));
+  margin: 0 auto 14px;
+  border-radius: var(--radius-md);
+}
