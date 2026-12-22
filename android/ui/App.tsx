@@ -341,9 +341,9 @@ function visible(ep: Episode, source: Source, hideAway: boolean): boolean {
 function Pie({ value, label }: { value: number; label: string }) {
   return <span className="slot" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(100 * value)}>
     <svg className="pie" viewBox="0 0 24 24" aria-hidden>
-      <circle cx="12" cy="12" r="10.5" />
+      <circle cx="12" cy="12" r="10" />
       {/* A stroke as wide as its radius draws a solid wedge. */}
-      <circle cx="12" cy="12" r="4" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - 100 * Math.min(1, Math.max(0, value))} />
+      <circle cx="12" cy="12" r="5" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - 100 * Math.min(1, Math.max(0, value))} />
     </svg>
   </span>;
 }

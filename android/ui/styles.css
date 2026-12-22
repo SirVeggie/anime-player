@@ -780,8 +780,8 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .slot { width: 48px; display: grid; place-items: center; color: var(--focus-color); flex: none; }
 .slot svg { width: 20px; height: 20px; }
 .slot .pie { width: 24px; height: 24px; transform: rotate(-90deg); fill: none; }
-.pie circle { stroke: var(--progress-color); stroke-width: 1.5; }
-.pie circle + circle { stroke-width: 8; transition: stroke-dashoffset .4s linear; }
+.pie circle:first-child { fill: #58a6ff33; }
+.pie circle + circle { stroke: var(--progress-color); stroke-width: 10; transition: stroke-dashoffset .4s linear; }
 @media (prefers-reduced-motion: reduce) { .pie circle + circle { transition: none; } }
 .icon-btn.get { color: var(--focus-color); }
 .icon-btn.quiet { color: var(--text-muted); }
