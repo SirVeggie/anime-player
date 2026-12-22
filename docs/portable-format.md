@@ -1,6 +1,6 @@
 # Portable library format, version 1
 
-The on-disk contract shared by Android downloads and the coming desktop Export.
+The on-disk contract shared by Android downloads and the desktop Export.
 Both writers must pass [the shared cases](portable-format/cases.json).
 [example.series.json](portable-format/example.series.json) is a complete manifest.
 

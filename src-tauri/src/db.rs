@@ -11,7 +11,10 @@ pub struct AppDatabase {
 
 impl AppDatabase {
     pub fn open_portable() -> Result<Self, String> {
-        let data_dir = crate::paths::app_data_dir()?;
+        Self::open_in(crate::paths::app_data_dir()?)
+    }
+
+    pub fn open_in(data_dir: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&data_dir)
             .map_err(|e| format!("failed to create data directory {data_dir:?}: {e}"))?;
 

@@ -10,6 +10,10 @@ import type {
   DeleteAnimeFilesSummary,
   ClearAnimeLocalDataSummary,
   Episode,
+  ExportPick,
+  ExportPlan,
+  ExportSettings,
+  ExportStatus,
   LibraryState,
   LibraryOperationRecord,
   LibraryOpsSnapshot,
@@ -566,4 +570,36 @@ export function applyAnilistProgressToLocal(animeId: number): Promise<AnilistLoc
 
 export function setAnilistMediaScore(animeId: number, score: number | null): Promise<AnilistMediaStatus> {
   return invoke("set_anilist_media_score", { animeId, score });
+}
+
+export function exportGetSettings(): Promise<ExportSettings> {
+  return invoke("export_get_settings");
+}
+
+export function exportSetDestination(path: string): Promise<void> {
+  return invoke("export_set_destination", { path });
+}
+
+export function exportSetSkipWatched(enabled: boolean): Promise<void> {
+  return invoke("export_set_skip_watched", { enabled });
+}
+
+export function exportPlan(path: string, picks: ExportPick[], skipWatched: boolean): Promise<ExportPlan> {
+  return invoke("export_plan", { path, picks, skipWatched });
+}
+
+export function exportStart(path: string, picks: ExportPick[], skipWatched: boolean): Promise<void> {
+  return invoke("export_start", { path, picks, skipWatched });
+}
+
+export function exportRetry(): Promise<void> {
+  return invoke("export_retry");
+}
+
+export function exportCancel(): Promise<void> {
+  return invoke("export_cancel");
+}
+
+export function exportGetStatus(): Promise<ExportStatus> {
+  return invoke("export_get_status");
 }

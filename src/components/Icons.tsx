@@ -54,6 +54,14 @@ export function SettingsIcon() {
   );
 }
 
+export function ExportIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M11 3h2v8.2l2.6-2.6L17 10l-5 5-5-5 1.4-1.4 2.6 2.6V3zM4 14h2v5h12v-5h2v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z" />
+    </svg>
+  );
+}
+
 export function RescanIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>

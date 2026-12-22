@@ -41,6 +41,7 @@ export function AnimeGrid(props: {
   onMoveAnime: (anime: AnimeSummary, categoryId: number) => void;
   onOpenAnimeFolder: (anime: AnimeSummary) => void;
   onSetAnimeThumbnail: (anime: AnimeSummary) => void;
+  onExportAnime: (anime: AnimeSummary) => void;
   anilistFeaturesEnabled: boolean;
   onSearchAnilist: (query: string) => Promise<AnilistSearchResult[]>;
   onLinkAnilist: (animeId: number, anilistId: number) => void;
@@ -58,6 +59,7 @@ export function AnimeGrid(props: {
     onMoveAnime,
     onOpenAnimeFolder,
     onSetAnimeThumbnail,
+    onExportAnime,
     anilistFeaturesEnabled,
     onSearchAnilist,
     onLinkAnilist,
@@ -139,6 +141,7 @@ export function AnimeGrid(props: {
             onMoveAnime,
             onOpenAnimeFolder,
             onSetAnimeThumbnail,
+            onExportAnime,
             anilistFeaturesEnabled,
             onSearchAnilist,
             onLinkAnilist,
