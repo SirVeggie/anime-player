@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connect, post, type Episode, type Folder, type NativeEvent } from "./bridge";
 import { formatRemaining, groupSeries, isAvailable, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
 import { IconBack, IconCheck, IconClock, IconClose, IconDownload, IconFolder, IconPlay, IconPlus, IconRefresh, IconSearch, IconSort, IconTrash } from "./Icons";
-import { DataPage, DownloadStatus, Nav, SettingsPage, type Tab } from "./Pages";
+import { DataPage, DownloadStatus, Nav, SettingsPage, Check, type Tab } from "./Pages";
 import { DownloadSheet, placeNames, targetFor } from "./DownloadSheet";
 import { isRemoteOnly, unify } from "./unify";
 import { latestOfEach, sortSeries, SORTS, type Sort } from "./sort";
@@ -25,6 +25,7 @@ interface Library {
   autoSkip?: boolean;
   dimAway?: boolean;
   sort?: Sort;
+  flat?: Sort[];
   version?: string;
 }
 
@@ -113,7 +114,7 @@ export function App() {
         setUpdate(event);
         break;
       case "library":
-        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, sort: event.sort, version: event.version });
+        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, sort: event.sort, flat: event.flat, version: event.version });
         break;
       case "player":
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
@@ -187,6 +188,7 @@ export function App() {
   }, [transfer.online]);
 
   const sort = library.sort ?? "watched";
+  const flat = !!library.flat?.includes(sort);
   const grouped = useMemo(() => groupSeries(unify(library.episodes, transfer.catalog ?? [], transfer.series ?? [])),
     [library.episodes, transfer.catalog, transfer.series]);
   const series = useMemo(() => sortSeries(grouped, sort), [grouped, sort]);
@@ -273,6 +275,7 @@ export function App() {
           library={library}
           series={series}
           titles={titles}
+          flat={flat}
           onSort={() => setSorting(true)}
           onOpenSeries={setSeriesName}
           onPlay={play}
@@ -332,8 +335,11 @@ export function App() {
         {SORTS.map(([value, label]) => <button className="track-row" key={value} aria-pressed={value === sort} onClick={() => {
           setLibrary(l => ({ ...l, sort: value }));
           post({ action: "sort", value });
-          setSorting(false);
         }}><span className="track-check">{value === sort && <IconCheck />}</span>{label}</button>)}
+        <div className="sort-flat"><Check label="Mix categories" note="Shows everything in one grid on the All tab. Remembered for each sorting." on={flat} change={enabled => {
+          setLibrary(l => ({ ...l, flat: [...(l.flat ?? []).filter(s => s !== sort), ...(enabled ? [sort] : [])] }));
+          post({ action: "flat", sort, enabled });
+        }}/></div>
       </Sheet>}
 
       {editing && current && <Sheet title="Category on this device" onClose={() => setEditing(false)}>
@@ -460,6 +466,8 @@ function LibraryView(props: {
   library: Library;
   series: Series[];
   titles: Map<string, string>;
+  /** Mix the categories on the All tab. */
+  flat: boolean;
   onSort: () => void;
   onOpenSeries: (name: string) => void;
   onPlay: (ep: Episode) => void;
@@ -530,7 +538,7 @@ function LibraryView(props: {
             </div>
           </section>
         )}
-        {groups.filter(([name]) => !selected || name === selected).map(([name, list]) => (
+        {(props.flat && !selected ? [["All series", series] as const] : groups.filter(([name]) => !selected || name === selected)).map(([name, list]) => (
         <section className="section" key={name}>
           <h2 className="section-title">
             {name} <span className="count">{list.length}</span>

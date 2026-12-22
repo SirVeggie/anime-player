@@ -75,6 +75,8 @@ export interface LibraryEvent {
   /** Fade what cannot play from this device. On unless turned off. */
   dimAway?: boolean;
   sort?: Sort;
+  /** Sorts that mix all categories on the All tab. */
+  flat?: Sort[];
   /** Installed app version. */
   version?: string;
 }
@@ -155,6 +157,7 @@ export type NativeAction =
   | { action: "deleteOriginals"; ids: string[] }
   | { action: "autoSkip" | "dimAway"; enabled: boolean }
   | { action: "sort"; value: Sort }
+  | { action: "flat"; sort: Sort; enabled: boolean }
   | { action: "analysis"; id: string; start: boolean }
   | { action: "pc" | "stopDownloads" }
   | { action: "download"; ids: string[]; location: string }

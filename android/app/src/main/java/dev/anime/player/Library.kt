@@ -49,6 +49,12 @@ class Library internal constructor(private val context: Context, private val pos
         categories.edit().putString("sort", value).apply()
     }
 
+    /** Whether the All tab mixes every category while sorted like this. */
+    fun setFlat(sort: String, enabled: Boolean) {
+        val flat = categories.getStringSet("flat", null).orEmpty()
+        categories.edit().putStringSet("flat", if (enabled) flat + sort else flat - sort).apply()
+    }
+
     // Only match imported videos by unambiguous filenames in both libraries.
     fun updateCategories(data: JSONObject) {
         val titles = data.getJSONArray("series")
@@ -259,7 +265,7 @@ class Library internal constructor(private val context: Context, private val pos
         overrides.all.values.distinct().sortedBy { it.toString() }.forEach { order.put(it) }
         return JSONObject().put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
             .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true))
-            .put("sort", categories.getString("sort", null)).put("folders", folders).put("episodes", episodes)
+            .put("sort", categories.getString("sort", null)).put("flat", JSONArray(categories.getStringSet("flat", null).orEmpty())).put("folders", folders).put("episodes", episodes)
     }
 
     // Private downloads have no SAF folder. Rescans only touch user-selected trees.

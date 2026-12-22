@@ -725,6 +725,7 @@ html.playing { color-scheme: normal; }
 .capacity div { height: 100%; background: var(--progress-color); }
 .sheet-note { margin: 12px 0; }
 .check-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-top: 8px; }
+.sort-flat { margin-top: 8px; padding: 0 12px; border-top: 1px solid #ffffff20; }
 input[role=switch] {
   appearance: none; position: relative; flex: none; width: 48px; height: 28px; margin: 0; padding: 0;
   border-radius: 14px; background: #ffffff26; transition: background-color .22s ease;

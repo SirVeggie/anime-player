@@ -123,6 +123,18 @@ class LibraryTest {
         library.close()
     }
 
+    @Test fun sortingAndItsMixedCategoriesSurviveARestart() {
+        val library = Library(context)
+        library.setSort("recent")
+        library.setFlat("watched", true)
+        library.setFlat("title", true)
+        library.setFlat("title", false)
+        library.close()
+        val reopened = Library(context).snapshot()
+        assertEquals("recent", reopened.getString("sort"))
+        assertEquals("[\"watched\"]", reopened.getJSONArray("flat").toString())
+    }
+
     @Test fun offlineLifecycle() {
         provider.attachInfo(context, android.content.pm.ProviderInfo().apply { authority = "test.media" })
         ShadowContentResolver.registerProviderInternal("test.media", provider)
