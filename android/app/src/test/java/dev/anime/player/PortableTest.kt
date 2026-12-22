@@ -202,6 +202,26 @@ class PortableTest {
         assertEquals(listOf("Renamed"), anime.list()!!.toList())
     }
 
+    @Test fun pcLibraryStaysBrowsableWhileThePcIsAway() {
+        downloads.handle(JSONObject().put("action", "pc").put("quiet", true))
+        assertTrue(event { it.has("catalog") }.getBoolean("online"))
+        downloads.handle(JSONObject().put("action", "skipWatched").put("enabled", true))
+        event { it.optString("type") == "storage" }
+        val seen = mutableListOf<JSONObject>()
+        val away = Downloads(context, { events.add(it) }, { seen.add(it) }, {}, { _, _ -> }, { library }, { null },
+            { _, _, _ -> }) { _, _ -> throw IOException("away") }
+        away.restore()
+        val cached = event { it.has("catalog") }
+        assertFalse(cached.has("online"))
+        assertEquals("Show - 49.mkv", cached.getJSONArray("catalog").getJSONObject(0).getString("name"))
+        away.handle(JSONObject().put("action", "pc").put("quiet", true))
+        val offline = event { it.has("online") }
+        assertFalse(offline.getBoolean("online"))
+        assertEquals("", offline.getString("message"))
+        assertEquals(1, seen.size)
+        away.close()
+    }
+
     @Test fun clashesKeepBothAndUnknownManifestsAreLeftAlone() {
         val newer = """{"version":9,"seriesId":"lib:7","title":"Show: Two"}"""
         File(anime, "show_ two").mkdir()

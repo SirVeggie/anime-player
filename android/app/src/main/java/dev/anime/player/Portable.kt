@@ -64,6 +64,11 @@ internal object Portable {
     fun episodeId(seriesId: String, number: Double?, name: String) = "$seriesId#" +
         (number?.toBigDecimal()?.stripTrailingZeros()?.toPlainString() ?: ("~" + EpisodeName.stem(name)))
 
+    /** The PC names the episode itself, since only it knows whether a number is unique in the series. */
+    fun episodeId(seriesId: String, item: JSONObject, name: String): String =
+        item.optString("episodeId").takeIf { it.startsWith("$seriesId#") && it.length <= 500 }
+            ?: episodeId(seriesId, item.optDouble("number").takeIf { it.isFinite() }, name)
+
     class Entry(val id: String, val number: Double?, val source: String?, val duration: Double, val segments: JSONArray)
     class Manifest(val json: JSONObject, val seriesId: String, val title: String, val files: Map<String, Entry>) {
         val cover = json.optString("cover").takeIf { it.startsWith(".cover") && !it.contains('/') }
@@ -86,7 +91,7 @@ internal object Portable {
             val name = item.optString("file")
             if (name.isEmpty() || name.contains('/') || name.contains('\\')) continue
             val number = item.optDouble("number").takeIf { it.isFinite() }
-            files[name] = Entry(episodeId(id, number, name), number,
+            files[name] = Entry(episodeId(id, item, name), number,
                 item.optString("source").takeIf { it.length in 1..100 },
                 item.optDouble("duration").takeIf { it.isFinite() && it > 0 } ?: 0.0,
                 segments(item.optJSONArray("segments")))
@@ -122,7 +127,7 @@ internal object Portable {
             val e = old.optJSONObject(i)
             if (e != null && e.optString("file") == file) entry = e else list.put(old.get(i))
         }
-        entry.put("episodeId", episodeId(id, number, file)).put("file", file).put("number", number)
+        entry.put("episodeId", episodeId(id, item, item.getString("name"))).put("file", file).put("number", number)
             .put("size", item.getLong("size")).put("source", item.getString("id"))
         if (sha != null) entry.put("sha256", sha)
         if (item.optDouble("duration") > 0) entry.put("duration", item.getDouble("duration"))

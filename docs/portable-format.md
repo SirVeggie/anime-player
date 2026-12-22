@@ -18,7 +18,7 @@ Anime/                          the folder the user picked
 | Field | Value | Why |
 |---|---|---|
 | `seriesId` | `<library id>:<anime row id>` | Survives renames and AniList changes. The library id is a random UUID in `library-id` beside the PC database. Row ids are never reused. |
-| `episodeId` | `<seriesId>#<raw number>`, or `<seriesId>#~<file stem>` without a number | One logical episode. Copies and releases of it share watch progress. |
+| `episodeId` | `<seriesId>#<raw number>`, or `<seriesId>#~<file stem>` without a number or when several PC files in the series share it. Readers use the stored value | One logical episode. Copies and releases of it share watch progress. |
 | `sha256` | Digest of the complete file | Identifies the exact video. Computed while copying, so no extra pass. |
 | `source` | The PC's current file version id | A hint for matching the PC catalog. It changes when the PC file is touched. Never an identity. |
 

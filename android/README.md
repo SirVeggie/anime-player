@@ -1,6 +1,12 @@
-# Anime Player for Android
+# Kinokoi for Android
 
-Private ARM64 playback prototype. Open a local folder through Android's picker.
+Private ARM64 playback prototype of Anime Player, shown as Kinokoi on the device.
+The app ID and data paths keep their original names. Library merges local
+folders, drives, private downloads and the PC catalog into one list. Data &
+Storage holds transfers, the PC connection and folders. Settings holds
+preferences and updates. Tablets show these in a sidebar, phones in a bottom bar.
+
+Add a local folder through Android's picker.
 The app reads the selected tree and stores the index and progress in its own
 SQLite database. Rescan after adding files. Forgetting a folder releases access
 and removes its index entries. It leaves files and progress intact. A move or
@@ -78,8 +84,8 @@ with the IP in subjectAltName. Only the server uses key.pem. Debug builds
 embed the origin and public certificate at build time. Changing the IP or
 trust anchor requires a manual upgrade or a transition build via the old feed.
 
-On the tablet enable Tailscale, open Folders and tap Check for updates.
-Allow installs from Anime Player when prompted and repeat the check. Android
+On the tablet enable Tailscale, open Settings and tap Check for updates.
+Allow installs from Kinokoi when prompted and repeat the check. Android
 asks for confirmation the first time. From 0.6.1 the app updates itself
 through a PackageInstaller session, which Android 12 and later may install
 without a prompt. Play Protect can still step in. The app closes to update.
@@ -96,16 +102,22 @@ changes. Missing or empty denies all library requests. This trusts the
 entire allowed device. Remove retired addresses and keep the Tailscale
 policy restrictive. Bind directly without a reverse proxy.
 
-The PC button opens the searchable catalog. Select one or more episodes
-in a series. Opening PC refreshes season offsets and shows desktop watch
-status alongside local progress. Keep the app open during transfers.
-Add more episodes while downloading, or pause and resume from PC on the
-tablet. After restarting the app, select incomplete episodes again. The app verifies each 8 MiB chunk
+Library shows PC series beside local ones. All shows everything, Local shows
+copies on this device or its drives, and PC shows items with a PC copy. Hide
+unavailable leaves only local episodes that can play now. The download button
+beside an episode queues that file. Download on the series page picks a
+destination and several episodes. PC-only episodes must be downloaded before
+they play. The last catalog is saved, so PC entries stay listed while the PC
+is away. The app refreshes it at startup and with Refresh. An episode
+downloaded from the PC resumes from the PC position when the device has none
+of its own. Keep the app open during transfers. Add more episodes while
+downloading, or pause from the status bar or Data & Storage.
+After restarting the app, select incomplete episodes again. The app verifies each 8 MiB chunk
 with SHA-256 over the pinned TLS connection before writing it. A changed
 file gets a different identifier, so its partial copy must be removed
 manually. Pending queue selections do not survive app restarts.
 
-Downloads go to private app storage or any folder added under Storage,
+Downloads go to private app storage or any folder added under Data & Storage,
 including SD cards and USB drives. Pick a default there or another folder per
 download. A series otherwise stays on the drive it is already on. Folders get
 one subfolder per series in the [portable format](../docs/portable-format.md),
@@ -125,8 +137,8 @@ on first use. Granting access does not delete anything. Confirming Delete
 file deletes the original through the document provider, which may also
 affect synced copies. The app preserves progress and external subtitles.
 
-Completed files appear in Library and are playable offline. On device
-lists only PC downloads, including incomplete copies. Removing one keeps
+Completed files appear in Library and are playable offline. Data & Storage
+lists private PC downloads, including incomplete copies. Removing one keeps
 progress and never deletes the PC original or an imported SAF file.
 Uninstalling or clearing app data removes private downloads. Embedded
 tracks travel with the video. External subtitle files are not copied.
@@ -169,7 +181,7 @@ The actions do not delete sidecars or folders.
 
 ## Categories and artwork
 
-Open PC or refresh From PC to pull category names, ordering, assignments
+Refresh the library to pull category names, ordering, assignments
 and poster references. The device caches artwork as it is viewed and preloads
 covers for local matches. Library reads the cache offline, falling back to
 video frames. Matches prefer the series title, then an unambiguous exact

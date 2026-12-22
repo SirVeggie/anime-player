@@ -1,4 +1,5 @@
 import { post, type Analysis, type Removal, type Transfer } from "./bridge";
+import { isRemoteOnly } from "./unify";
 import { isAvailable, type Series } from "./format";
 import { IconTrash } from "./Icons";
 
@@ -17,7 +18,7 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
   autoSkip: boolean; setAutoSkip: (on: boolean) => void;
 }) {
   // Removal covers every copy, not only the one shown.
-  const all = series.episodes.flatMap(ep => ep.copies ?? [ep]);
+  const all = series.episodes.flatMap(ep => ep.copies ?? [ep]).filter(ep => !isRemoteOnly(ep));
   const episodes = all.filter(isAvailable);
   const away = all.length - episodes.length;
   const originals = episodes.filter(ep => !ep.id.startsWith("pc-"));
@@ -25,8 +26,8 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
   const downloads = new Set(episodes.filter(ep => ep.id.startsWith("pc-")).map(ep => ep.id.slice(3)));
   for (const f of transfer.saved ?? []) if (f.series === series.name) downloads.add(f.id);
   const targets = { originals: originals.map(ep => ep.id), downloads: [...downloads] };
-  const titles = new Set(episodes.map(ep => ep.pcSeries).filter(Boolean));
-  const links = episodes.filter(ep => ep.pcId && (!transfer.catalog || transfer.catalog.some(f => f.id === ep.pcId)));
+  const titles = new Set(series.episodes.map(ep => ep.pcSeries).filter(Boolean));
+  const links = series.episodes.filter(ep => ep.pcId && (!transfer.catalog || transfer.catalog.some(f => f.id === ep.pcId)));
   const id = titles.size > 1 ? undefined : (links.find(ep => ep.id.startsWith("pc-")) ?? links[0])?.pcId;
   const waiting = !!transfer.active || !!transfer.loading || !!transfer.queued?.length;
   const job = analysis?.id === id ? analysis : undefined;
@@ -70,7 +71,7 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
     {transfer.message && <p>{transfer.message}</p>}
     <hr/>
     {waiting && <p>Finish or clear pending transfers before managing this series.</p>}
-    <button className="btn" disabled={waiting} onClick={() => change("device")}>Remove from device</button>
+    <button className="btn" disabled={waiting || (!originals.length && !downloads.size)} onClick={() => change("device")}>Remove from device</button>
     <button className="btn danger" disabled={waiting || !id || running} onClick={() => {
       if (id) { change("both"); check(id); }
     }}><IconTrash/> Delete series</button>

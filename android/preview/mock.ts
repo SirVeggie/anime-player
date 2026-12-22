@@ -28,12 +28,16 @@ async function start() {
   const catalog: RemoteFile[] = series.flatMap((s, i) =>
     Array.from({length: s.category === "Movies" ? 1 : 12}, (_, n) => {
       const number = (i === 0 ? 49 : 1) + n;
-      return {id: i + "-" + n, series: s.series, number, name: s.series + " - " + String(number).padStart(2, "0") + " (1080p).mkv",
+      return {id: i + "-" + n, episodeId: i + "-" + n, seriesId: String(i), duration: s.category === "Movies" ? 7200 : 1440, series: s.series, number, name: s.series + " - " + String(number).padStart(2, "0") + " (1080p).mkv",
         size: (s.category === "Movies" ? 3600 : 625 + (i*73 + n*113) % 850) * 1024 ** 2};
     }));
   const files = new Map(catalog.map(f => [f.id, f]));
   const details = new Map(series.map(s => [s.series,s]));
   const overrides = new Map<string,string>();
+  // Watched on the PC, never on this device.
+  for (const f of catalog) if (f.id.startsWith("4-") && +f.id.slice(2) < 7) { f.watched = true; f.played = 20 + +f.id.slice(2); }
+  Object.assign(catalog.find(f => f.id === "4-7")!, {position: 640, played: 40});
+  const online = screen !== "offline";
   const saved = new Map<string, NonNullable<Transfer["saved"]>[number]>();
   let autoSkip = false;
   const detected = new Set<string>([series[0].series]);
@@ -57,7 +61,7 @@ async function start() {
       const [i,n] = f.id.split("-").map(Number);
       if (i === 0 && n === 4) saved.set(f.id,{...f,complete:false,bytes:Math.floor(f.size*.38)});
       if (i < 3 && n < 4) saved.set(f.id,{...f,complete:true,bytes:f.size});
-      if (i >= 3 && i < 16 && n < 6) imported.add(f.id);
+      if (i >= 3 && i < 16 && i !== 4 && i !== 7 && n < 6) imported.add(f.id);
       if (i === 1 && n < 8 || i === 5) usb.add(f.id);
       if (i < 3 && n < 2 || i >= 9 && i < 12) progress.set(f.id,duration(f));
       if (i < 3 && n === 2) progress.set(f.id,[472,871,123][i]);
@@ -79,7 +83,7 @@ async function start() {
   let paused = false;
   const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
-  const transfer = (message = "") => send({ type:"transfer", message, catalog, categories, series,
+  const transfer = (message = "") => send({ type:"transfer", message, online, catalog, categories, series,
     saved:[...saved.values()], targets:{...targets}, queued:[...queue],active:paused ? undefined : queue[0], number: total - queue.length + 1, total, bytes:written.get(queue[0]) ?? saved.get(queue[0])?.bytes ?? 0 });
   const updatePlayer = () => {
     if (!player) return;
@@ -190,16 +194,13 @@ async function start() {
       }
       console.warn("Missing preview control", selector);
     }
-    if (["pc","episodes","device","downloading"].includes(screen)) {
-      await click(".pc-open");
-      if (screen === "device") await click(".pc-tabs button:last-child");
-      if (screen === "episodes") await click(".pc .series-card");
-    }
-    if (["series","category"].includes(screen)) {
+    if (["series","category","episodes"].includes(screen)) {
       await click(".series-card");
       if (screen === "category") await click(".category-edit");
+      if (screen === "episodes") await click(".hero-actions .btn:last-child");
     }
-    if (screen === "folders") await click('[aria-label="Storage"]');
+    if (["data","downloading"].includes(screen)) await click('[aria-label="Data & Storage"]');
+    if (screen === "settings") await click('[aria-label="Settings"]');
     if (screen === "player") await click(".continue-card");
     if (screen === "wide") {
       const wait = () => {

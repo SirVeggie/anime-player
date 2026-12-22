@@ -97,7 +97,7 @@ internal fun <T> retryTransfer(
 }
 
 internal fun checkSpace(free: Long, used: Long, remaining: Long, budget: Long, reserve: Long) {
-    check(budget == 0L || remaining <= budget - used) { "Download budget reached. Adjust the limits in Storage." }
+    check(budget == 0L || remaining <= budget - used) { "Download budget reached. Adjust the limits in Data & Storage." }
     check(remaining <= free - reserve) { "Not enough free space. Remove downloads or adjust your reserve." }
 }
 
@@ -126,13 +126,16 @@ internal class Downloads(
         const val APP = "app"
         val worker = Executors.newSingleThreadExecutor()
     }
+    /** Whether the last contact with the PC worked. Null before the first try. */
+    private var online: Boolean? = null
+    private val cache = File(context.filesDir, "pc-library.json")
     private var catalog = emptyMap<String, JSONObject>()
     @Volatile private var stop = false
     @Volatile private var closed = false
     @Volatile private var connection: HttpsURLConnection? = null
 
     private fun state(message: String = "") = JSONObject().put("type", "transfer")
-        .put("message", message).put("targets", JSONObject(targets.toMap()))
+        .put("message", message).put("online", online).put("targets", JSONObject(targets.toMap()))
         .put("queued", JSONArray(queue.snapshot().second))
 
     private fun saved(): List<JSONObject> = dir.listFiles().orEmpty().mapNotNull { metadata ->
@@ -175,7 +178,21 @@ internal class Downloads(
         if (closed) return@execute
         restoreIndex(items.filter { it.getBoolean("complete") }.map { it to File(dir, it.getString("id")) })
         emit(state().put("saved", JSONArray(items)))
+        // Browse the last known PC library while the PC is away.
+        if (cache.isFile) runCatching { browse(JSONObject(cache.readText())) }
+            .onFailure { Log.w("Downloads", "Cannot read cached PC library", it) }
         storage()
+    }
+
+    private fun browse(response: JSONObject) {
+        val list = response.getJSONArray("files")
+        catalog = (0 until list.length()).map { list.getJSONObject(it) }
+            .associateBy { it.getString("id").also { id -> require(pcId.matches(id)) } }
+        val info = response.getJSONArray("series")
+        seriesInfo.clear()
+        for (i in 0 until info.length()) info.getJSONObject(i).let { seriesInfo[it.getString("series")] = it }
+        onBrowse(response)
+        emit(state().put("catalog", list).put("series", info).put("categories", response.getJSONArray("categories")))
     }
 
     private fun request(path: String, expected: Int? = null, retry: (Int) -> Unit = {}): ByteArray =
@@ -264,16 +281,14 @@ internal class Downloads(
                         emit(response.put("type","analysis").put("id",id))
                     }
                     "pc" -> {
-                        val response = JSONObject(String(request("/pc/browse"), Charsets.UTF_8))
-                        val list = response.getJSONArray("files")
-                        catalog = (0 until list.length()).map { list.getJSONObject(it) }
-                            .associateBy { it.getString("id").also { id -> require(pcId.matches(id)) } }
-                        val info = response.getJSONArray("series")
-                        seriesInfo.clear()
-                        for (i in 0 until info.length()) info.getJSONObject(i).let { seriesInfo[it.getString("series")] = it }
-                        onBrowse(response)
-                        emit(state().put("catalog", list).put("series", response.getJSONArray("series"))
-                            .put("categories", response.getJSONArray("categories")))
+                        // The check at startup shouldn't hold up downloads while the PC is away.
+                        val text = String(if (message.optBoolean("quiet")) source?.invoke("/pc/browse", null) ?: requestOnce("/pc/browse")
+                            else request("/pc/browse"), Charsets.UTF_8)
+                        online = true
+                        browse(JSONObject(text))
+                        val tmp = File(cache.path + ".tmp")
+                        tmp.writeText(text)
+                        tmp.renameTo(cache)
                     }
                     "download" -> {
                         while (!closed && !stop) {
@@ -345,6 +360,10 @@ internal class Downloads(
                     emit(JSONObject().put("type","error").put("message","Some downloads could not be removed. Check On device."))
                 }
                 Log.w("Downloads", "Transfer failed", e)
+                if (action == "pc") {
+                    online = false
+                    if (message.optBoolean("quiet")) { report(); return@execute }
+                }
                 report(when {
                     stop && action == "download" -> "Paused. Select unfinished episodes to resume."
                     e is IllegalStateException -> e.message ?: "Transfer failed"
@@ -369,7 +388,7 @@ internal class Downloads(
         val size = item.getLong("size")
         val destination = File(dir, id)
         if (destination.exists()) {
-            check(destination.length() == size) { "Damaged download. Remove it from On device and retry." }
+            check(destination.length() == size) { "Damaged download. Remove it in Data & Storage and retry." }
             return
         }
         val partial = File(dir, "$id.part")
@@ -416,7 +435,7 @@ internal class Downloads(
         fun ready() = when (tree.status()) {
             Tree.Status.READY -> Unit
             Tree.Status.DISCONNECTED -> error("The drive for this download is not connected. Reconnect it, then resume.")
-            else -> error("Allow changes to this folder in Storage, then resume.")
+            else -> error("Allow changes to this folder in Data & Storage, then resume.")
         }
         ready()
         try {

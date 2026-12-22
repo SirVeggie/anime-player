@@ -116,9 +116,9 @@ internal class TestUpdater(private val activity: Activity) {
             TestBuild(json.getInt("code"), json.getString("version"), json.getInt("size"), json.getString("sha256"))
         }) { build ->
             if (build.code <= BuildConfig.VERSION_CODE) {
-                message("Anime Player ${BuildConfig.VERSION_NAME} is up to date.")
+                message("Kinokoi ${BuildConfig.VERSION_NAME} is up to date.")
             } else {
-                AlertDialog.Builder(activity).setTitle("Update Anime Player?")
+                AlertDialog.Builder(activity).setTitle("Update Kinokoi?")
                     .setMessage("${BuildConfig.VERSION_NAME} → ${build.version}  ·  ${(build.size + 1048575) / 1048576} MiB\n\nThe app closes to update. Open it again afterwards.")
                     .setNegativeButton("Later", null)
                     .setPositiveButton("Update") { _, _ -> download(build) }.show()
@@ -130,7 +130,7 @@ internal class TestUpdater(private val activity: Activity) {
     private fun download(build: TestBuild) {
         val pm = activity.packageManager
         if (!pm.canRequestPackageInstalls()) {
-            AlertDialog.Builder(activity).setMessage("Allow installs from Anime Player, then return and tap Check for updates again.")
+            AlertDialog.Builder(activity).setMessage("Allow installs from Kinokoi, then return and tap Check for updates again.")
                 .setPositiveButton("Settings") { _, _ ->
                     launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
                 }.setNegativeButton("Cancel", null).show()

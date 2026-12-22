@@ -16,12 +16,13 @@ export function currentIndex(list: Choice[]): number {
     if (!list[recent].watched) return recent;
     // Matches the series page's Play button.
     const next = list.findIndex((e, i) => i > recent && !e.watched);
-    return next >= 0 ? next : Math.min(recent + 1, list.length - 1);
+    return next >= 0 ? next : recent + 1 < list.length ? recent + 1 : 0;
   }
   const started = list.findIndex(e => !e.watched && e.position > 0);
   if (started >= 0) return started;
   const seen = list.reduce((last, e, i) => e.watched ? i : last, -1);
-  return Math.min(seen + 1, Math.max(0, list.length - 1));
+  // A finished series starts over.
+  return seen + 1 < list.length ? seen + 1 : 0;
 }
 
 /** From the current episode on, whatever its own watched mark says. Skipping applies only to later ones. */

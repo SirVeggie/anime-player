@@ -40,6 +40,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var width = 0
     private var height = 0
     private var requested: String? = null
+    private var requestedStart: Double? = null
+    private var pcLibrary: JSONObject? = null
     private var playback: Playback? = null
     private var startPaused = false
 
@@ -192,6 +194,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         emit(library.snapshot(artwork).put("scanning", true))
         try {
             action()
+            pcLibrary?.let(library::updateCategories)
         } catch (e: LinkageError) {
             // A failed Kotlin static initializer bypasses Exception and would
             // otherwise disappear in the executor's unobserved Future.
@@ -232,6 +235,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private val transfers = lazy {
         Downloads(applicationContext, ::emit, onBrowse = { data ->
             enqueue {
+                pcLibrary = data
                 library.updateCategories(data)
                 snapshot(cachePosters = true)
             }
@@ -250,6 +254,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         indexSeries = { folder, doc, name ->
             enqueue {
                 library.scanSeries(folder, doc, name)
+                pcLibrary?.let(library::updateCategories)
                 snapshot(cachePosters = true)
             }
         })
@@ -269,6 +274,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 transfers.value.restore()
                 ready = true
                 drivesChanged()
+                if (BuildConfig.UPDATE_URL.isNotEmpty())
+                    transfers.value.handle(JSONObject().put("action", "pc").put("quiet", true))
             }
             "removal", "analysis", "pc", "download", "stopDownloads", "removeDownload", "storage", "destination", "skipWatched", "clearQueue" -> transfers.value.handle(message)
             "autoSkip" -> enqueue {
@@ -323,6 +330,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 enqueue {
                     stopPlayback()
                     requested = message.getString("id")
+                    // Continues from the PC's position when that is newer than this device's.
+                    requestedStart = message.optDouble("start").takeIf { it.isFinite() && it >= 0 }
                     startPaused = !granted
                     attach()
                 }
@@ -398,7 +407,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val current = playback
         if (current != null) current.resize(width, height)
         else {
-            val session = Playback(applicationContext, library, id, ::emit)
+            val session = Playback(applicationContext, library, id, requestedStart, ::emit)
+            requestedStart = null
             playback = session
             try {
                 session.open(surface, width, height, startPaused)

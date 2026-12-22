@@ -5,10 +5,10 @@ import { IconCheck, IconTrash } from "./Icons";
 
 const GIB = 2 ** 30;
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ title, onClose, children, tall }: { title: string; onClose: () => void; tall?: boolean; children: React.ReactNode }) {
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div className={`sheet${tall ? " tall" : ""}`} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" />
         <h3 className="sheet-title">{title}</h3>
         {children}
@@ -49,7 +49,7 @@ export function LocationPicker({ locations, value, change, close }: {
         <small>{l.status === "readonly" ? "Tap to allow downloads here" : stateOf(l)}</small></span>
     </button>)}
     <button className="btn" onClick={() => post({ action: "addFolder" })}>Add another folder</button>
-    <p className="sheet-note">This choice applies to these downloads. Change the default in Storage.</p>
+    <p className="sheet-note">This choice applies to these downloads. Change the default in Data & Storage.</p>
   </Sheet>;
 }
 

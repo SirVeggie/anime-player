@@ -24,6 +24,7 @@ class Playback(
     private val context: Context,
     private val library: Library,
     val id: String,
+    private val start: Double?,
     private val emit: (JSONObject) -> Unit
 ) : AutoCloseable {
     private var handle = 0L
@@ -60,7 +61,7 @@ class Playback(
     private fun seconds(key: String) = read(key)?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
 
     fun open(surface: Surface, width: Int, height: Int, startPaused: Boolean) {
-        val resume = library.resume(id)
+        val resume = start ?: library.resume(id)
         paused = startPaused
         val video = descriptor(library.uri(id))
         handle = Engine.create(context.applicationContext, surface)

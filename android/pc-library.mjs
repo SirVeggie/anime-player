@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 const digest = data => createHash('sha256').update(data).digest('hex')
 const video = /\.(mkv|mp4|m4v|avi|webm|mov|wmv|flv|ts|m2ts|ogm|mpg|mpeg)$/i
 const query = `SELECT a.id animeId,e.id,e.path,r.path root,a.title series,e.episode_number number,
-  e.watched,e.position_seconds position,e.duration_seconds duration
+  e.watched,e.position_seconds position,e.duration_seconds duration,strftime('%s',e.last_watched_at) played
   FROM episodes e JOIN anime a ON a.id=e.anime_id JOIN root_folders r ON r.id=e.root_folder_id
   WHERE e.missing=0 AND e.pending_delete=0 AND a.pending_delete=0`
 
@@ -31,7 +31,8 @@ function entry(row, info) {
   const version = digest(JSON.stringify([row.path, info.dev, info.ino, info.size, info.mtimeMs]))
   return {id: row.id + '-' + version, series: row.series, name: basename(row.path), number: row.number, size: info.size,
     ...(row.duration > 0 ? {duration:row.duration} : {}),
-    ...(row.watched ? {watched:true} : row.position >= 60 ? {position:row.position} : {})}
+    ...(row.watched ? {watched:true} : row.position >= 60 ? {position:row.position} : {}),
+    ...(row.played && (row.watched || row.position >= 60) ? {played:Number(row.played) * 1000} : {})}
 }
 
 export async function catalog(database, first = new Map()) {
@@ -118,7 +119,15 @@ export async function browse(database) {
       segments.get(row.episode_id).push({kind:row.kind, start:row.start, end:row.end})
     }
   } finally { results.close() }
-  for (const file of files) file.seriesId = ids.get(file.series)
+  // Two files may share a number, such as an OVA. Their names then tell the episodes apart.
+  const numbered = file => file.series + '\0' + file.number
+  const counts = new Map()
+  for (const file of files) counts.set(numbered(file), (counts.get(numbered(file)) ?? 0) + 1)
+  for (const file of files) {
+    file.seriesId = ids.get(file.series)
+    file.episodeId = file.seriesId + '#' + (file.number != null && counts.get(numbered(file)) === 1 ? file.number
+      : '~' + file.name.replace(/\.[^.]*$/, ''))
+  }
   for (const file of files) file.segments = segments.get(Number(file.id.split('-')[0]))
   return {images, payload:{categories, series:metadata, files}}
 }

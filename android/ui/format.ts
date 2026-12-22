@@ -1,4 +1,6 @@
 import type { Episode } from "./bridge";
+import { currentIndex } from "./select";
+import { isRemoteOnly, mergeCopies } from "./unify";
 
 export function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) seconds = 0;
@@ -51,8 +53,15 @@ export interface Series {
   episodes: Episode[];
   updated: number;
   watched: number;
+  /** Episodes that play right now, and those with any copy on this device or its drives. */
+  playable: number;
+  local: number;
   /** Episode to resume or start next. */
   next: Episode;
+}
+
+export function isAvailable(ep: Episode): boolean {
+  return ep.available !== false;
 }
 
 export function groupSeries(episodes: Episode[]): Series[] {
@@ -63,41 +72,17 @@ export function groupSeries(episodes: Episode[]): Series[] {
     else map.set(ep.series, [ep]);
   }
   return [...map.entries()].map(([name, all]) => {
-    const list = mergeCopies(all);
-    list.sort((a, b) => naturalCompare(a.title, b.title));
+    const list = mergeCopies(all).sort((a, b) => naturalCompare(a.title, b.title));
+    const current = currentIndex(list.map(ep => ({ id: ep.id, watched: isWatched(ep),
+      position: isInProgress(ep) ? ep.position : 0, updated: ep.updated })));
     return {
       name,
       episodes: list,
       updated: Math.max(...list.map((e) => e.updated || 0)),
       watched: list.filter(isWatched).length,
-      next: nextEpisode(list),
+      playable: list.filter(isAvailable).length,
+      local: list.filter(ep => !isRemoteOnly(ep)).length,
+      next: list[current],
     };
   });
-}
-
-/** One row per logical episode. Prefer a copy that can play now. */
-function mergeCopies(all: Episode[]): Episode[] {
-  const byKey = new Map<string, Episode[]>();
-  for (const ep of all) {
-    const key = ep.key ?? ep.id;
-    const list = byKey.get(key);
-    if (list) list.push(ep); else byKey.set(key, [ep]);
-  }
-  return [...byKey.values()].map(copies => copies.length === 1 ? copies[0] :
-    { ...(copies.find(isAvailable) ?? copies[0]), copies });
-}
-
-export function isAvailable(ep: Episode): boolean {
-  return ep.available !== false;
-}
-
-function nextEpisode(sorted: Episode[]): Episode {
-  const recent = [...sorted].sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
-  if (recent && recent.updated) {
-    if (!isWatched(recent)) return recent;
-    const i = sorted.indexOf(recent);
-    const next = sorted.slice(i + 1).find((e) => !isWatched(e));
-    if (next) return next;
-  }
-  return sorted.find((e) => !isWatched(e)) ?? sorted[0];
 }

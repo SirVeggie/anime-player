@@ -29,10 +29,10 @@ test('private catalog, chunk integrity, resume and stale files', async t => {
     CREATE TABLE anime(id INTEGER,title TEXT,pending_delete INTEGER,category_id INTEGER,
       anilist_cover_path TEXT, custom_thumbnail_path TEXT, tracker_offset INTEGER, anilist_id INTEGER);
     CREATE TABLE episodes(id INTEGER,path TEXT,anime_id INTEGER,root_folder_id INTEGER,
-      file_name TEXT,episode_number INTEGER,missing INTEGER,pending_delete INTEGER,watched INTEGER,position_seconds REAL,duration_seconds REAL);
+      file_name TEXT,episode_number INTEGER,missing INTEGER,pending_delete INTEGER,watched INTEGER,position_seconds REAL,duration_seconds REAL,last_watched_at TEXT);
     INSERT INTO anime VALUES(1,'Show',0,2,'anilist-covers/1.png',NULL,48,77);`)
   db.prepare('INSERT INTO root_folders VALUES(1,?)').run(root)
-  const add = db.prepare("INSERT INTO episodes VALUES(?,?,1,1,'file',49,?,?,0,82,1440)")
+  const add = db.prepare("INSERT INTO episodes VALUES(?,?,1,1,'file',49,?,?,0,82,1440,'2026-05-02 00:25:07')")
   add.run(1,source,0,0)
   add.run(2,outside,0,0)
   add.run(3,join(root,'link.mkv'),0,0)
@@ -67,6 +67,8 @@ test('private catalog, chunk integrity, resume and stale files', async t => {
   assert.equal(browse.series[0].anilist,77)
   assert.equal(browse.files[0].seriesId,browse.series[0].id)
   assert.equal(browse.files[0].duration,1440)
+  assert.equal(browse.files[0].played,Date.UTC(2026,4,2,0,25,7))
+  assert.equal(browse.files[0].episodeId,browse.series[0].id+'#49')
   assert.equal((await (await get('browse')).json()).series[0].id,browse.series[0].id)
   const job = 'op-ed/' + browse.files[0].id
   const post = {method:'POST',headers:{'X-Anime-Action':'detect'}}

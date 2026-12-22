@@ -41,6 +41,12 @@ export interface Episode extends Details {
   key?: string;
   /** False while its drive is unplugged. */
   available?: boolean;
+  /** The PC file for this episode. */
+  remote?: RemoteFile;
+  /** Name parsed from local files, when the PC title replaced it. */
+  localSeries?: string;
+  /** Resume point from another copy or the PC, when newer than this copy's own. */
+  start?: number;
   /** Every copy including this one, when there are several. */
   copies?: Episode[];
   id: string;
@@ -84,6 +90,10 @@ export interface RemoteFile {
   name: string;
   series: string;
   number?: number | null;
+  seriesId?: string;
+  episodeId?: string;
+  /** When the PC last played it. */
+  played?: number;
   size: number;
   watched?: boolean;
   position?: number;
@@ -104,6 +114,8 @@ export interface Transfer {
   number?: number;
   total?: number;
   loading?: boolean;
+  /** Whether the last contact with the PC worked. */
+  online?: boolean;
 }
 
 export type NativeEvent =
@@ -137,7 +149,7 @@ export type NativeAction =
   | { action: "exit" }
   | { action: "addFolder" }
   | { action: "scan" }
-  | { action: "play"; id: string }
+  | { action: "play"; id: string; start?: number }
   | { action: "close" }
   | { action: "toggle" }
   | { action: "fit" }

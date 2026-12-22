@@ -1,0 +1,129 @@
+import { useState } from "react";
+import { post, type Folder, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
+import { size } from "./format";
+import { IconPlus, IconRefresh, IconTrash, IconLibrary, IconStorage, IconSettings } from "./Icons";
+import { StorageLocation } from "./Storage";
+
+export type Tab = "library" | "data" | "settings";
+
+export function Nav({ tab, change, busy }: { tab: Tab; change: (t: Tab) => void; busy: boolean }) {
+  const items = [["library", "Library", <IconLibrary/>], ["data", "Data & Storage", <IconStorage/>], ["settings", "Settings", <IconSettings/>]] as const;
+  return <nav className="nav" aria-label="Main">
+    {items.map(([id, label, icon]) => <button key={id} aria-current={tab === id ? "page" : undefined} aria-label={label} onClick={() => change(id)}>
+      <span className="nav-icon">{icon}{id === "data" && busy && <i className="dot"/>}</span><small>{label}</small>
+    </button>)}
+  </nav>;
+}
+
+export function DownloadStatus({ t, open }: { t: Transfer; open?: () => void }) {
+  const item = t.catalog?.find(f => f.id === t.active) ?? t.saved?.find(f => f.id === t.active);
+  if (!item) return null;
+  const bytes = t.bytes ?? 0;
+  const content = <>
+    <strong className="ellipsis">Downloading {t.number}/{t.total} · {item.series}</strong>
+    <progress value={bytes} max={item.size}/>
+    <small>{t.message || `${size(bytes)} of ${size(item.size)} · Keep app open`}</small>
+  </>;
+  return <div className="pc-status">
+    {open ? <button className="status-open" onClick={open}>{content}</button> : <div>{content}</div>}
+    <button className="btn" onClick={() => post({ action: "stopDownloads" })}>Pause</button>
+  </div>;
+}
+
+export function DataPage({ transfer: t, storage, folders, scanning, refresh, resume, forget }: {
+  transfer: Transfer; storage: StorageEvent; folders: Folder[]; scanning: boolean;
+  refresh: () => void; resume: (ids: string[]) => void; forget: (f: Folder) => void;
+}) {
+  const [remove, setRemove] = useState<RemoteFile | null>(null);
+  const files = new Map(t.catalog?.map(f => [f.id, f]));
+  const queue = (t.queued ?? []).filter(id => id !== t.active);
+  const offset = new Map(t.series?.map(s => [s.series, s.offset ?? 0]));
+  const label = (f: RemoteFile) => f.number == null ? f.name : `${f.series} · Episode ${f.number - (offset.get(f.series) ?? 0)}`;
+  const place = (id: string) => storage.locations.find(l => l.id === (t.targets?.[id] ?? "app"))?.name;
+  const connected = t.online === true;
+  return <div className="view">
+    <header className="topbar"><h1>Data &amp; Storage</h1></header>
+    <main className="scroll page">
+      <section>
+        <h2 className="section-title">Transfers</h2>
+        <DownloadStatus t={t}/>
+        {!t.active && <p className="muted">{t.message || (queue.length ? `${queue.length} waiting` : "Nothing downloading")}</p>}
+        {!!queue.length && <>
+          <ul className="queue">{queue.slice(0, 20).map(id => <li key={id} className="ellipsis">{files.has(id) ? label(files.get(id)!) : "Episode"}
+            <small className="muted"> to {place(id)}</small></li>)}{queue.length > 20 && <li className="muted">and {queue.length - 20} more</li>}</ul>
+          <div className="sheet-actions">
+            {!t.active && <button className="btn primary" onClick={() => resume(queue)}>Resume</button>}
+            <button className="btn" onClick={() => post({ action: "clearQueue" })}>Clear queue</button>
+          </div>
+        </>}
+      </section>
+      <section>
+        <h2 className="section-title">PC library</h2>
+        <div className="folder-row pc-link">
+          <span className="location-text"><span><i className={connected ? "light on" : "light"}/>{t.loading ? "Connecting…" : connected ? "Connected" : "Not connected"}</span>
+            <small>{t.catalog ? `${t.series?.length ?? 0} series${connected ? "" : " from the last visit"}` : "Turn on Tailscale and the PC, then refresh."}</small></span>
+          <button className="icon-btn" aria-label="Refresh PC library" disabled={!!t.active || !!t.loading} onClick={refresh}><IconRefresh/></button>
+        </div>
+      </section>
+      <section>
+        <h2 className="section-title">Storage</h2>
+        <ul className="folder-list">
+          {storage.locations.map(l => {
+            const folder = folders.find(f => f.id === l.id);
+            return <StorageLocation key={l.id} l={l} isDefault={l.id === storage.destination} busy={!!t.active}
+              forget={folder && (() => forget(folder))}/>;
+          })}
+        </ul>
+        <p className="sheet-note">Add a folder on this device, an SD card or a USB drive. It plays from there and can receive downloads.</p>
+        <div className="sheet-actions">
+          <button className="btn" disabled={scanning || !folders.length} onClick={() => post({ action: "scan" })}><IconRefresh/> {scanning ? "Scanning…" : "Rescan"}</button>
+          <button className="btn primary" onClick={() => post({ action: "addFolder" })}><IconPlus/> Add folder</button>
+        </div>
+      </section>
+      {!!t.saved?.length && <section>
+        <h2 className="section-title">In app storage <span className="count">{t.saved.length}</span></h2>
+        <ul className="queue">{t.saved.map(f => <li key={f.id} className="saved-row">
+          <span className="location-text"><span className="ellipsis">{label(f)}</span>
+            <small>{f.complete ? size(f.size) : `${size(f.bytes)} of ${size(f.size)} downloaded`}</small></span>
+          <button className="icon-btn" disabled={!!t.active} aria-label={"Remove " + f.name} onClick={() => setRemove(f)}><IconTrash/></button>
+        </li>)}</ul>
+      </section>}
+    </main>
+    {remove && <div className="dialog-backdrop" onClick={() => setRemove(null)}>
+      <div className="dialog" role="alertdialog" onClick={e => e.stopPropagation()}>
+        <h3>Remove from this device?</h3><p>{remove.name}</p><p>The PC copy and watch progress will stay.</p>
+        <div className="dialog-actions">
+          <button className="btn" onClick={() => setRemove(null)}>Cancel</button>
+          <button className="btn danger" onClick={() => { post({ action: "removeDownload", ids: [remove.id] }); setRemove(null); }}>Remove</button>
+        </div>
+      </div>
+    </div>}
+  </div>;
+}
+
+export function SettingsPage({ autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
+  autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
+}) {
+  return <div className="view">
+    <header className="topbar"><h1>Settings</h1></header>
+    <main className="scroll page">
+      <section>
+        <h2 className="section-title">Playback</h2>
+        <Check label="Auto-skip openings and endings" note="Also in the player. Applies to every series." on={autoSkip} change={setAutoSkip}/>
+      </section>
+      <section>
+        <h2 className="section-title">Downloads</h2>
+        <Check label="“Remaining” skips watched episodes" note="The episode you’re on is always included." on={skipWatched} change={setSkipWatched}/>
+      </section>
+      <section>
+        <h2 className="section-title">App</h2>
+        <button className="btn" onClick={() => post({ action: "update" })}>Check for updates</button>
+      </section>
+    </main>
+  </div>;
+}
+
+function Check({ label, note, on, change }: { label: string; note: string; on: boolean; change: (on: boolean) => void }) {
+  return <label className="check-row"><span className="location-text"><span>{label}</span><small>{note}</small></span>
+    <input type="checkbox" checked={on} onChange={e => change(e.target.checked)}/></label>;
+}

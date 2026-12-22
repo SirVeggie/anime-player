@@ -275,7 +275,7 @@ class Library internal constructor(private val context: Context, private val pos
             put("series", item.getString("series"))
             put("size", item.optLong("size"))
             if (item.has("seriesId")) put("key", Portable.episodeId(item.getString("seriesId"),
-                number.takeIf { it.isFinite() }, item.getString("name")).also { share("pc-" + item.getString("id"), it) })
+                item, item.getString("name")).also { share("pc-" + item.getString("id"), it) })
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
