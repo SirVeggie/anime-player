@@ -842,6 +842,22 @@ process.exit()
     });
 }
 
+/// HTTP/2 can't carry the Upgrade requests, and the public server would choose it if offered.
+#[test]
+fn the_relay_is_only_offered_http_1() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("https://{}/link/v1/host", listener.local_addr().unwrap());
+        let request = tokio::spawn(super::relay::client().unwrap().get(url).send());
+        let (stream, _) = listener.accept().await.unwrap();
+        let hello = tokio_rustls::LazyConfigAcceptor::new(Default::default(), stream);
+        let hello = timeout(Duration::from_secs(5), hello).await.unwrap().unwrap();
+        let offered: Vec<Vec<u8>> = hello.client_hello().alpn().unwrap().map(<[u8]>::to_vec).collect();
+        assert_eq!(offered, [b"http/1.1".to_vec()]);
+        request.abort();
+    });
+}
+
 /// Against the real relay: `server/` in this repository, or KINOKOI_TEST_SERVER.
 #[test]
 fn works_with_the_real_relay() {

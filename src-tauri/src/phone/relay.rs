@@ -49,6 +49,7 @@ impl Account {
 
 pub fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        // The public server also speaks HTTP/2, which has no Upgrade.
         .http1_only()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIME)
