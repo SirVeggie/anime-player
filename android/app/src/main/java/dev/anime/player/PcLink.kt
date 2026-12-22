@@ -157,7 +157,7 @@ internal class Dialer(peer: Peer, private val relayTls: SSLSocketFactory, privat
             wrong -> Unreachable("Another device answered instead of your PC. If you reinstalled Kinokoi on the PC, pair again.")
             failure is Unreachable -> failure
             relay != null -> Unreachable("Couldn’t reach your PC. Check your connection and that Kinokoi is open on the PC.")
-            else -> Unreachable("Couldn’t reach your PC. Check that Kinokoi is open on it and that both are on the same network.")
+            else -> Unreachable("Couldn’t reach your PC. Check that Kinokoi is open on it, that its firewall allows Kinokoi, and that both are on the same network.")
         }
         synchronized(this) { if (epoch == this.epoch) last = Search(error, System.nanoTime()) }
         routed(null)

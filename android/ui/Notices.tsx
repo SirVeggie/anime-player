@@ -33,6 +33,10 @@ export function Notices({ back }: { back: () => void }) {
         <p>The release the libraries were taken from: <Source path="mpv-android/mpv-android/releases/tag/2026-09-17"/></p>
         <p>The scripts that built them and the other libraries inside them: <Source path="mpv-android/mpv-android/tree/2026-09-17/buildscripts"/></p>
       </section>
+      <section>
+        <h2 className="section-title">QR code scanner</h2>
+        <p>Scanning uses Google Play services and its code scanner library, under Google’s own terms: <a href="https://developers.google.com/ml-kit/terms" target="_blank" rel="noreferrer">developers.google.com/ml-kit/terms</a></p>
+      </section>
     </main>
   </div>;
 }

@@ -29,12 +29,15 @@ export function PcSection({ link, transfer: t, refresh, backRef }: { link: LinkE
     return () => { backRef.current = null; };
   }, [asking, backRef]);
   const connected = t.online === true;
-  const paste = <button className="btn primary" onClick={() => post({ action: "pasteLink" })}>Paste link</button>;
+  const add = <>
+    <button className="btn" onClick={() => post({ action: "pasteLink" })}>Paste link</button>
+    <button className="btn primary" onClick={() => post({ action: "scanLink" })}>Scan QR code</button>
+  </>;
   if (link.state === "none") return <section>
     <h2 className="section-title">PC</h2>
     <p>Pair with Kinokoi on your PC to browse its library and download episodes.</p>
-    <p className="sheet-note">On the PC, open Settings, Phone access and choose Pair a phone. Scan the code with this device’s camera, or copy the link here and paste it.</p>
-    <div className="sheet-actions">{paste}</div>
+    <p className="sheet-note">On the PC, open Settings, Phone access and choose Pair a phone. Then scan the code, or copy the link here and paste it.</p>
+    <div className="sheet-actions">{add}</div>
   </section>;
   const paired = link.state === "paired";
   const way = link.route === "relay" ? "Connected through the relay" : link.route === "lan" ? "Connected on this network" : "Connected";
@@ -50,8 +53,9 @@ export function PcSection({ link, transfer: t, refresh, backRef }: { link: LinkE
       pair again, open Settings, Phone access on the PC and choose Pair a phone. Scan the code, or copy the link here and paste it.</p>}
     <div className="sheet-actions">
       <button className="btn" onClick={() => setAsking(true)}>{paired ? "Unpair" : "Forget PC"}</button>
-      {paired ? <button className="btn" onClick={() => post({ action: "pasteLink" })}>Paste new link</button> : paste}
+      {paired && <button className="btn" onClick={() => post({ action: "scanLink" })}>Scan new code</button>}
     </div>
+    {!paired && <div className="sheet-actions">{add}</div>}
     {asking && <div className="dialog-backdrop" onClick={() => setAsking(false)}>
       <div className="dialog" role="alertdialog" onClick={e => e.stopPropagation()}>
         <h3>{paired ? "Unpair from" : "Forget"} “{link.name}”?</h3>

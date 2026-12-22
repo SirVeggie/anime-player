@@ -11,6 +11,9 @@ import android.util.Log
 import android.view.*
 import android.webkit.*
 import android.widget.FrameLayout
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -131,6 +134,22 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         } catch (_: BadLink) {
             fileError("No valid pairing link on the clipboard. Copy the link from the PC and try again.")
         }
+    }
+
+    /** Google's scanner has its own screen, so the app needs no camera permission. */
+    private fun scanLink() {
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()
+        // Not tied to this activity: such listeners are dropped once the scanner covers it.
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { code ->
+                try {
+                    link.offer(code.rawValue.orEmpty())
+                } catch (e: BadLink) { fileError(e.message!!) }
+            }
+            .addOnFailureListener { e ->
+                Log.w("MainActivity", "Cannot scan: ${e.javaClass.simpleName}")
+                fileError("Couldn’t open the scanner. Scan the code with the camera app, or paste the link.")
+            }
     }
 
     private fun refreshPc() = transfers.value.handle(JSONObject().put("action", "pc").put("quiet", true))
@@ -374,6 +393,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 updater.checkQuietly()
             }
             "pasteLink" -> pasteLink()
+            "scanLink" -> scanLink()
             "pair" -> pair(message.getInt("id"))
             "dismissPair" -> link.dismiss(message.getInt("id"))
             "unpair" -> try {

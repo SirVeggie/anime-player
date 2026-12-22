@@ -75,6 +75,7 @@ After login, you can link local titles to AniList entries, import watched progre
 The Android app can watch and download this PC's library. Open Settings, turn on **Let paired phones use this library**, press **Pair a phone** and scan the code with the phone's camera. Nothing else has to be installed.
 
 - It is off by default and only works while Kinokoi is running, so consider closing into the tray and launching at startup.
+- On Linux, a firewall may block phones. With ufw, allow your own network: `sudo ufw allow from 192.168.1.0/24 to any port 47630 proto tcp` (use your network's range and the port shown under Phone access).
 - Windows may ask whether Kinokoi can use the network. Allow private networks.
 - Each phone can be removed at any time. A phone can only move files to the trash or start OP/ED detection if you allow it for that phone.
 - With an invite code, phones can also connect away from home. The connection stays encrypted between the phone and the PC.

@@ -124,8 +124,9 @@ Restart it after changing that file.
 ## Pairing and PC downloads
 
 The desktop app serves the library while it runs. On the PC, open Settings, Phone
-access and choose Pair a phone. Scan the code with the device's camera, or copy the
-link to the device and tap Paste link in Data & Storage. The app shows the PC's name
+access and choose Pair a phone. Tap Scan QR code in Data & Storage or use the device's
+camera app, or copy the link to the device and tap Paste link. The scanner comes from
+Google Play services, so the app needs no camera permission. The app shows the PC's name
 and asks before it contacts it. A new pairing replaces the old PC.
 
 [Wire.kt](app/src/main/java/dev/anime/player/Wire.kt) and

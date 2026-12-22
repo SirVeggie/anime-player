@@ -165,7 +165,7 @@ export type NativeAction =
   | { action: "assignCategory"; series: string; category: string }
   | { action: "ready" }
   | { action: "update" | "hideUpdate" }
-  | { action: "pasteLink" | "unpair" }
+  | { action: "scanLink" | "pasteLink" | "unpair" }
   | { action: "pair" | "dismissPair"; id: number }
   | { action: "exit" }
   | { action: "addFolder" }
