@@ -26,6 +26,10 @@ export function Player(props: {
   onPrevious?: () => void;
   onClose: () => void;
   onNext?: () => void;
+  /** The video ended with nothing to play after it. */
+  onEnd: () => void;
+  /** Whether the controls show, kept from one episode to the next. */
+  controls: MutableRefObject<boolean>;
   backRef: MutableRefObject<(() => boolean) | null>;
 }) {
   const { session, episode, autoSkip } = props;
@@ -34,7 +38,8 @@ export function Player(props: {
   const paused = st?.paused ?? true;
   const duration = st?.duration ?? episode?.duration ?? 0;
 
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(props.controls.current);
+  props.controls.current = visible;
   const [menu, setMenu] = useState<"audio" | "sub" | "info" | null>(null);
   const [scrub, setScrub] = useState<number | null>(null);
   /** A swipe on the video shows only the seek bar and the time. */
@@ -63,19 +68,23 @@ export function Player(props: {
 
   // Auto-hide.
   const hideTimer = useRef<number | undefined>(undefined);
-  const poke = useCallback(() => {
-    setVisible(true);
+  const hideSoon = useCallback(() => {
     window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => setVisible(false), HIDE_AFTER_MS);
   }, []);
-  const keepVisible = loading || !!session.error || paused || menu !== null || (scrub !== null && !swiping);
+  const poke = useCallback(() => {
+    setVisible(true);
+    hideSoon();
+  }, [hideSoon]);
+  // Loading and ending pass by themselves, so they don't bring up the controls.
+  const keepVisible = !!session.error || (!!st && paused && !st.ended) || menu !== null || (scrub !== null && !swiping);
   useEffect(() => {
     if (keepVisible) {
       window.clearTimeout(hideTimer.current);
       setVisible(true);
-    } else poke();
+    } else hideSoon();
     return () => window.clearTimeout(hideTimer.current);
-  }, [keepVisible, poke]);
+  }, [keepVisible, hideSoon]);
 
   useEffect(() => {
     props.backRef.current = () => {
@@ -129,10 +138,7 @@ export function Player(props: {
   const lastTap = useRef<{ t: number; x: number } | null>(null);
   const tapTimer = useRef<number | undefined>(undefined);
   const onSurfaceTap = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget || !st) {
-      if (!st) setVisible(true);
-      return;
-    }
+    if (e.target !== e.currentTarget) return;
     const now = performance.now();
     const w = e.currentTarget.clientWidth;
     const side = e.clientX < w * 0.4 ? "left" : e.clientX > w * 0.6 ? "right" : null;
@@ -163,11 +169,11 @@ export function Player(props: {
   const subs = tracks.filter((t) => t.type === "sub");
   const advanced = useRef(false);
   useEffect(() => {
-    if (st?.ended && !advanced.current && props.onNext && scrub === null && !pendingSeek && !session.error && !document.hidden) {
+    if (st?.ended && !advanced.current && scrub === null && !pendingSeek && !session.error && !document.hidden) {
       advanced.current = true;
-      props.onNext();
+      (props.onNext ?? props.onEnd)();
     }
-  }, [st, props.onNext, scrub, pendingSeek, session.error]);
+  }, [st, props.onNext, props.onEnd, scrub, pendingSeek, session.error]);
 
   const lastPreview = useRef(-Infinity);
   const original = useRef<number | null>(null);
@@ -199,7 +205,8 @@ export function Player(props: {
     <div className={`player${swiping ? " swiping" : visible ? " controls-on" : ""}`}>
       <div className="player-surface"
         onPointerDown={(e) => {
-          if (!e.isPrimary || !st || original.current !== null) return;
+          if (!st) return poke();
+          if (!e.isPrimary || original.current !== null) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           gesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: position, target: position };
         }}
@@ -279,7 +286,7 @@ export function Player(props: {
       </div>
 
       {loading && (
-        <div className="player-center">
+        <div className="player-center player-loading">
           <div className="spinner large" />
         </div>
       )}

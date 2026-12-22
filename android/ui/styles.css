@@ -476,6 +476,8 @@ h1, h2, h3, p { margin: 0; }
   z-index: 1;
 }
 .player-center > * { pointer-events: auto; }
+/* Most files start before this shows. */
+.player-loading { animation: fade 0.2s 0.6s both; }
 .transport { gap: clamp(28px, 9vw, 72px); }
 .round-btn {
   width: 60px;

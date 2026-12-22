@@ -17,7 +17,7 @@ private object Engine {
     external fun poll(handle: Long): Int
 }
 
-// A session belongs to one Surface. All methods run on the same worker,
+// A session belongs to one Surface, and can hand its engine to the next one there. All methods run on the same worker,
 // including teardown, so no native call can outlive the handle.
 class Playback(
     private val context: Context,
@@ -28,7 +28,10 @@ class Playback(
 ) : AutoCloseable {
     private var handle = 0L
     private val files = mutableListOf<DriveFile>()
-    private var loaded = false
+    /** Files of the session before, which mpv may read until the new one has loaded. */
+    private val retired = mutableListOf<DriveFile>()
+    var loaded = false
+        private set
     private var stats = JSONObject()
     private var lastStats = -1000L
     private var paused = true
@@ -43,6 +46,9 @@ class Playback(
     private var resumeAfterSeek = false
     private val preferences = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
     private var fill = preferences.getBoolean("fill", false)
+
+    /** True while a quick reaction matters: until the file plays, and right before it ends. */
+    val eager get() = !loaded || (!paused && duration > 0 && duration - position < 1)
 
     private fun applyFit() = command("set", "panscan", if (fill) "1" else "0")
 
@@ -59,11 +65,32 @@ class Playback(
     private fun read(key: String) = Engine.read(handle, key)?.toString(Charsets.UTF_8)
     private fun seconds(key: String) = read(key)?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
 
-    fun open(surface: Surface, width: Int, height: Int, startPaused: Boolean) {
+    /**
+     * Takes over a running engine, which keeps the last picture up and skips setting up video and audio again.
+     * Whatever a user can change for one file has to be reset here.
+     */
+    private fun take(previous: Playback) {
+        if (!previous.loaded || previous.files.firstOrNull()?.lost != false || Engine.poll(previous.handle) != 0) {
+            previous.close()
+            return
+        }
+        previous.command("set", "pause", "yes")
+        previous.save()
+        handle = previous.handle
+        previous.handle = 0
+        retired += previous.files
+        previous.files.clear()
+        command("set", "aid", "auto")
+        command("set", "sid", "auto")
+    }
+
+    /** Continues with the engine of a previous session on the same surface, if there is one. */
+    fun open(surface: Surface, width: Int, height: Int, startPaused: Boolean, previous: Playback? = null) {
+        previous?.let(::take)
         val resume = start ?: library.resume(id)
         paused = startPaused
         val video = descriptor(library.uri(id))
-        handle = Engine.create(context.applicationContext, surface)
+        if (handle == 0L) handle = Engine.create(context.applicationContext, surface)
         check(handle != 0L) { "Cannot initialize mpv" }
         resize(width, height)
         command("loadfile", video, "replace", "-1", "start=$resume")
@@ -127,6 +154,7 @@ class Playback(
             -1 -> error("Media failed to load")
             1 -> {
                 loaded = true
+                release(retired)
                 applyFit()
                 for ((i, uri) in library.subtitles(id).withIndex()) {
                     runCatching {
@@ -198,8 +226,13 @@ class Playback(
         } finally {
             if (handle != 0L) Engine.destroy(handle)
             handle = 0L
-            files.forEach { runCatching { it.close() } }
-            files.clear()
+            release(retired)
+            release(files)
         }
+    }
+
+    private fun release(list: MutableList<DriveFile>) {
+        list.forEach { runCatching { it.close() } }
+        list.clear()
     }
 }

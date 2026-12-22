@@ -98,12 +98,25 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         // A restored activity still carries the link it was once opened with.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) openLink(intent)
         web.loadUrl("https://appassets.androidplatform.net/index.html")
-        worker.scheduleWithFixedDelay({ guarded { playback?.tick() } }, 250, 300, TimeUnit.MILLISECONDS)
+        worker.scheduleWithFixedDelay({ guarded { playback?.let(::follow) } }, 250, 300, TimeUnit.MILLISECONDS)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openLink(intent)
+    }
+
+    private var following: Playback? = null
+
+    /** Updates a session, and keeps a closer eye on it while it starts or is about to end. */
+    private fun follow(session: Playback) {
+        session.tick()
+        if (!session.eager || following === session || worker.isShutdown) return
+        following = session
+        worker.schedule({
+            if (following === session) following = null
+            guarded { if (playback === session) follow(session) }
+        }, 40, TimeUnit.MILLISECONDS)
     }
 
     private val linkChanged: () -> Unit = { emit(link.state()) }
@@ -461,12 +474,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 immersive(true)
                 val granted = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
                 enqueue {
-                    stopPlayback()
+                    val previous = playback
+                    playback = null
                     requested = message.getString("id")
                     // Continues from the PC's position when that is newer than this device's.
                     requestedStart = message.optDouble("start").takeIf { it.isFinite() && it >= 0 }
                     startPaused = !granted
-                    attach()
+                    try { attach(previous) } finally { previous?.close() }
                 }
             }
             "close" -> {
@@ -534,7 +548,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun attach() {
+    private fun attach(previous: Playback? = null) {
         val surface = screen?.takeIf { it.isValid } ?: return
         val id = requested ?: return
         val current = playback
@@ -545,7 +559,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             playback = session
             marker.edit().putString("id", id).apply()
             try {
-                session.open(surface, width, height, startPaused)
+                session.open(surface, width, height, startPaused, previous)
+                follow(session)
             } catch (e: LinkageError) {
                 throw IllegalStateException("Cannot load ARM64 player libraries", e)
             }

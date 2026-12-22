@@ -94,6 +94,7 @@ async function start() {
   let paused = false;
   const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
+  let opened = 0;
   const transfer = (message = "") => send({ type:"transfer", message, online, ...(link.state === "none" ? { catalog: [], series: [] } : { catalog, categories, series }),
     saved:[...saved.values()], targets:{...targets}, queued:[...queue],active:paused ? undefined : queue[0], number: total - queue.length + 1, total, bytes:written.get(queue[0]) ?? saved.get(queue[0])?.bytes ?? 0 });
   const updatePlayer = () => {
@@ -105,7 +106,7 @@ async function start() {
   };
   const written = new Map<string, number>();
   setInterval(() => {
-    if (player && !player.paused) { player.position += .5; updatePlayer(); }
+    if (player && !player.paused && Date.now() > opened) { player.position += .5; updatePlayer(); }
     const f = files.get(queue[0]);
     if (!f || paused || screen === "downloading" && frozen) return;
     const at = targets[f.id] ?? "app";
@@ -205,11 +206,13 @@ async function start() {
         const f = files.get(m.id.replace(/^(pc|usb)-/, ""))!;
         const frame = frames[1]?.poster ?? details.get(f.series)?.poster;
         if (frame) document.documentElement.style.background = 'black url("/poster/' + frame + '") center / contain no-repeat';
-        player = {type:"player",id:m.id,position:progress.get(f.id) ?? 0,duration:duration(f),paused:true,ended:false,fill:false,
+        player = {type:"player",id:m.id,position:progress.get(f.id) ?? 0,duration:duration(f),paused:screen === "player",ended:false,fill:false,
           stats:{codec:"HEVC",decoder:"Preview",resolution:"1920 × 1080",dropped:"0",sync:0},
           tracks:[{id:1,type:"audio",title:"Japanese",selected:true},{id:2,type:"audio",title:"English",selected:false},
             {id:3,type:"sub",title:"English · ASS",selected:true}]};
-        updatePlayer(); break;
+        // Like a slow drive, so the loading state can be seen.
+        opened = Date.now() + (screen === "slow" ? 3000 : 250);
+        setTimeout(updatePlayer, opened - Date.now()); break;
       }
       case "close": player = undefined; document.documentElement.style.background = ""; send({type:"closed"}); library(); break;
       case "toggle": if (player) { player.paused = !player.paused; updatePlayer(); } break;

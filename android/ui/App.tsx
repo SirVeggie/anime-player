@@ -68,6 +68,7 @@ export function App() {
   const pageBack = useRef<(() => boolean) | null>(null);
   const sheetBack = useRef<(() => boolean) | null>(null);
 
+  const controls = useRef(false);
   const closePlayer = useCallback(() => {
     post({ action: "close" });
     setSession(null);
@@ -180,6 +181,7 @@ export function App() {
         : transfer.online === false ? "This episode is only on your PC, which can’t be reached right now." : "This episode is only on your PC. Download it to watch.");
       return;
     }
+    if (!state.current.session) controls.current = false;
     setSession({ id: ep.id, state: null, error: null, receivedAt: performance.now() });
     post({ action: "play", id: ep.id, start: ep.start });
   }, [transfer.online]);
@@ -235,6 +237,12 @@ export function App() {
         setAutoSkip={setAutoSkip}
         onPrevious={idx > 0 && isAvailable(list[idx - 1]) ? () => play(list[idx - 1]) : undefined}
         onClose={closePlayer}
+        onEnd={() => {
+          if (playing) setSeriesName(playing.name);
+          setTab("library");
+          closePlayer();
+        }}
+        controls={controls}
         onNext={next ? () => play(next) : undefined}
         backRef={playerBack}
       />
