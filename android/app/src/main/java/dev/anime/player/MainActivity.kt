@@ -282,6 +282,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 library.setAutoSkip(message.getBoolean("enabled"))
                 snapshot()
             }
+            "dimAway" -> enqueue {
+                library.setDimAway(message.getBoolean("enabled"))
+                snapshot()
+            }
             "assignCategory" -> enqueue {
                 library.assign(message.getString("series"), message.getString("category"))
                 snapshot()

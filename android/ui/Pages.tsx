@@ -132,12 +132,16 @@ export function DataPage({ transfer: t, storage, folders, scanning, refresh, res
   </div>;
 }
 
-export function SettingsPage({ version, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
-  version?: string; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
+export function SettingsPage({ version, dimAway, setDimAway, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
+  version?: string; dimAway: boolean; setDimAway: (on: boolean) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
 }) {
   return <div className="view">
     <header className="topbar"><h1>Settings</h1></header>
     <main className="scroll page">
+      <section>
+        <h2 className="section-title">Library</h2>
+        <Check label="Dim what isn’t on this device" note="Fades PC-only series and episodes, and those on unplugged drives." on={dimAway} change={setDimAway}/>
+      </section>
       <section>
         <h2 className="section-title">Playback</h2>
         <Check label="Auto-skip openings and endings" note="Also in the player. Applies to every series." on={autoSkip} change={setAutoSkip}/>

@@ -21,6 +21,7 @@ interface Library {
   scanning: boolean;
   scanError?: string;
   autoSkip?: boolean;
+  dimAway?: boolean;
   version?: string;
 }
 
@@ -95,7 +96,7 @@ export function App() {
         setStorage(event);
         break;
       case "library":
-        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, version: event.version });
+        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, version: event.version });
         break;
       case "player":
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
@@ -203,13 +204,14 @@ export function App() {
   }
 
   return (
-    <div className="app">
+    <div className={library.dimAway === false ? "app no-dim" : "app"}>
       <Nav tab={tab} busy={!!transfer.active} change={t => { if (t === tab && t === "library") setSeriesName(null); setTab(t); }}/>
       {tab === "data" ? (
         <DataPage transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
           refresh={refreshPc} resume={ids => download(ids, storage.destination)} forget={setConfirmForget}/>
       ) : tab === "settings" ? (
-        <SettingsPage version={library.version} autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
+        <SettingsPage version={library.version} dimAway={library.dimAway !== false}
+          setDimAway={enabled => { setLibrary(l => ({ ...l, dimAway: enabled })); post({ action: "dimAway", enabled }); }} autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
           setSkipWatched={enabled => { setStorage(s => ({ ...s, skipWatched: enabled })); post({ action: "skipWatched", enabled }); }}/>
       ) : current ? (
         <SeriesView settings={() => setMenu("settings")} transfer={transfer} storage={storage} remove={setRemove} edit={() => setEditing(true)}

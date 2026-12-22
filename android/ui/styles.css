@@ -755,8 +755,8 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .destination { width: 100%; justify-content: space-between; margin-bottom: 10px; height: auto; padding-block: 10px; }
 .presets { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 .track-row:disabled { opacity: .5; }
-.unavailable .poster, .unavailable .ep-num { opacity: .45; }
-.unavailable .ep-title { opacity: .7; }
+.app:not(.no-dim) .unavailable :is(.poster, .ep-num) { opacity: .45; }
+.app:not(.no-dim) .unavailable .ep-title { opacity: .7; }
 
 /* Navigation: bottom bar on phones, sidebar where there is width for it */
 .app > .view { flex: 1; min-height: 0; min-width: 0; }

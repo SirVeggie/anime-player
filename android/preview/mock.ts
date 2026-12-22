@@ -39,7 +39,7 @@ async function start() {
   Object.assign(catalog.find(f => f.id === "4-7")!, {position: 640, played: 40});
   const online = screen !== "offline";
   const saved = new Map<string, NonNullable<Transfer["saved"]>[number]>();
-  let autoSkip = false;
+  let autoSkip = false, dimAway = true;
   const detected = new Set<string>([series[0].series]);
   const demoSegments = [{kind:"op",start:35,end:125},{kind:"ed",start:1320,end:1410}] as const;
   let writable = false;
@@ -79,7 +79,7 @@ async function start() {
       category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
       updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
   });
-  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, autoSkip, version:"0.0.0" });
+  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, autoSkip, dimAway, version:"0.0.0" });
   let paused = false;
   const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
@@ -135,6 +135,7 @@ async function start() {
       case "skipWatched": skipWatched = m.enabled; storage(); break;
       case "clearQueue": queue=[]; transfer(); break;
       case "stopDownloads": paused = true; frozen = false; transfer("Paused"); break;
+      case "dimAway": dimAway = m.enabled; library(); break;
       case "autoSkip":
         autoSkip = m.enabled;
         library(); break;

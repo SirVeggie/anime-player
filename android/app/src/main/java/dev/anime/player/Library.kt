@@ -39,6 +39,11 @@ class Library internal constructor(private val context: Context, private val pos
         timing.edit().putBoolean("auto", enabled).apply()
     }
 
+    /** Whether the UI fades series and episodes that cannot play from this device. */
+    fun setDimAway(enabled: Boolean) {
+        categories.edit().putBoolean("dimAway", enabled).apply()
+    }
+
     // Only match imported videos by unambiguous filenames in both libraries.
     fun updateCategories(data: JSONObject) {
         val titles = data.getJSONArray("series")
@@ -246,7 +251,7 @@ class Library internal constructor(private val context: Context, private val pos
         val order = JSONArray(categories.getString("order", "[]"))
         overrides.all.values.distinct().sortedBy { it.toString() }.forEach { order.put(it) }
         return JSONObject().put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
-            .put("autoSkip", timing.getBoolean("auto", false)).put("folders", folders).put("episodes", episodes)
+            .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true)).put("folders", folders).put("episodes", episodes)
     }
 
     // Private downloads have no SAF folder. Rescans only touch user-selected trees.
