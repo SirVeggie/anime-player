@@ -115,7 +115,7 @@ internal class Downloads(
     private val limits = context.getSharedPreferences("download-limits", Context.MODE_PRIVATE)
     // App storage keeps the original keys. Free space is a floor per physical volume, a budget is per folder.
     private fun budget(location: String) = limits.getLong(if (location == APP) "budget" else "budget:$location", 0L)
-    private fun reserve(volume: String) = limits.getLong(if (volume == "primary") "reserve" else "reserve:$volume", 128L*1024*1024)
+    private fun reserve(volume: String) = limits.getLong(if (volume == "primary") "reserve" else "reserve:$volume", 1L shl 30)
     private val targets = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val seriesInfo = mutableMapOf<String, JSONObject>()
     private val folders = mutableMapOf<String, String>()

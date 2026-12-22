@@ -45,10 +45,10 @@ async function start() {
   let writable = false;
   const GB = 1e9;
   const locations: Location[] = [
-    {id:"app",name:"App storage",volume:"primary",status:"ready",free:42*GB,total:256*GB,used:8*GB,budget:0,reserve:128*1024**2},
+    {id:"app",name:"App storage",volume:"primary",status:"ready",free:42*GB,total:256*GB,used:8*GB,budget:0,reserve:1024**3},
     {id:"demo",name:"Series",volume:"SD",volumeName:"SD card",status:"ready",free:124.8*GB,total:256*GB,used:64*GB,budget:0,reserve:5*GB},
     {id:"usb",name:"Anime",volume:"USB",volumeName:"USB drive",status:screen === "unplugged" ? "disconnected" : "ready",
-      ...(screen === "unplugged" ? {} : {free:782*GB,total:1000*GB}),used:180*GB,budget:0,reserve:128*1024**2},
+      ...(screen === "unplugged" ? {} : {free:782*GB,total:1000*GB}),used:180*GB,budget:0,reserve:1024**3},
   ];
   let destination = "app", skipWatched = false;
   const usb = new Set<string>();

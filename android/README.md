@@ -126,7 +126,7 @@ downloaded yet. A missing drive stops its downloads and is never replaced by
 internal storage. Partial files stay on the drive and resume on request.
 
 Each location has a budget (zero means unlimited) and a minimum free space
-(128 MiB by default) shared by folders on the same drive. Limits stop
+(1 GiB by default) shared by folders on the same drive. Limits stop
 transfers without automatically deleting files. All selects every episode
 missing from the destination. Remaining starts at the current episode.
 
