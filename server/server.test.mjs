@@ -1,0 +1,250 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, randomBytes } from 'node:crypto'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
+import { once } from 'node:events'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createKinokoi } from './server.mjs'
+
+const wait = ms => new Promise(done => setTimeout(done, ms))
+const sha = data => createHash('sha256').update(data).digest('hex')
+const command = join(import.meta.dirname, 'cli.mjs')
+
+async function setup(t, limits) {
+  const dir = mkdtempSync(join(tmpdir(), 'kinokoi-'))
+  const server = createKinokoi(dir, limits)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => { await server.stop(); rmSync(dir, {recursive: true}) })
+  const {port} = server.address()
+  const env = {...process.env, KINOKOI_STATE: dir}
+  const cli = (...args) => execFileSync(process.execPath, [command, ...args], {env, encoding: 'utf8', stdio: 'pipe'}).trim()
+  const url = `http://127.0.0.1:${port}`
+  const register = invite => fetch(url + '/link/v1/hosts', {method: 'POST', body: JSON.stringify({invite})})
+  const host = async () => {
+    const {hostId, hostKey} = await (await register(cli('invite', 'PC'))).json()
+    return {hostId, auth: `${hostId}.${hostKey}`}
+  }
+  // Resolves with the status and a paused socket. [early] is sent along with the request.
+  const upgrade = (path, auth, early = '') => new Promise((done, fail) => {
+    const socket = connect({port, host: '127.0.0.1', allowHalfOpen: true})
+    let data = Buffer.alloc(0)
+    socket.on('error', fail)
+    socket.write(`GET /link/v1/${path} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: kinokoi-link\r\n`
+      + (auth ? `Authorization: Bearer ${auth}\r\n` : '') + '\r\n' + early)
+    const read = part => {
+      data = Buffer.concat([data, part])
+      const end = data.indexOf('\r\n\r\n')
+      if (end < 0) return
+      socket.off('data', read)
+      socket.pause()
+      if (data.length > end + 4) socket.unshift(data.subarray(end + 4))
+      socket.off('error', fail)
+      socket.on('error', () => {})
+      done({status: Number(data.toString('latin1', 9, 12)), socket})
+    }
+    socket.on('data', read)
+    t.after(() => socket.destroy())
+  })
+  const lines = socket => {
+    const found = [], readers = []
+    let text = ''
+    socket.on('data', data => {
+      const parts = (text + data).split('\n')
+      text = parts.pop()
+      for (const part of parts) {
+        const value = JSON.parse(part)
+        if (readers.length) readers.shift()(value)
+        else found.push(value)
+      }
+    })
+    socket.resume()
+    return () => found.length ? Promise.resolve(found.shift()) : new Promise(done => readers.push(done))
+  }
+  const pair = async (early, acceptEarly) => {
+    const pc = await host()
+    const next = lines((await upgrade('control', pc.auth)).socket)
+    const phone = upgrade('connect/' + pc.hostId, null, early)
+    const {stream} = await next()
+    const desktop = await upgrade('accept/' + stream, pc.auth, acceptEarly)
+    return {pc, next, phone: await phone, desktop}
+  }
+  return {dir, env, url, port, cli, register, host, upgrade, lines, pair}
+}
+
+// Iterating the socket would destroy it at the end, along with what it still has to send.
+function collect(socket) {
+  return new Promise((done, fail) => {
+    const parts = []
+    socket.on('data', part => parts.push(part)).on('end', () => done(Buffer.concat(parts))).on('error', fail).resume()
+  })
+}
+
+function watchEnd(socket) {
+  const state = {ended: false}
+  const end = () => { state.ended = true; socket.destroy() }
+  socket.on('end', end).on('close', end).resume()
+  return state
+}
+
+test('an invite works once and secrets are stored as digests', async t => {
+  const {cli, register, dir} = await setup(t)
+  const invite = cli('invite', 'Friend')
+  const first = await register(invite)
+  assert.equal(first.status, 200)
+  const {hostId, hostKey} = await first.json()
+  assert.match(hostId, /^[0-9a-f]{32}$/)
+  assert.equal((await register(invite)).status, 403)
+  assert.equal((await register('nope')).status, 403)
+  const state = readFileSync(join(dir, 'state.json'), 'utf8')
+  assert(!state.includes(hostKey) && !state.includes(invite))
+  assert.match(cli('hosts'), new RegExp(hostId + '.*Friend'))
+})
+
+test('registration attempts are limited per address', async t => {
+  const {register} = await setup(t, {registrations: 3})
+  for (let i = 0; i < 3; i++) assert.equal((await register('nope')).status, 403)
+  assert.equal((await register('nope')).status, 429)
+})
+
+test('wrong credentials and unknown or offline hosts are refused', async t => {
+  const {host, upgrade} = await setup(t)
+  const pc = await host()
+  assert.equal((await upgrade('control', pc.hostId + '.' + '0'.repeat(64))).status, 401)
+  assert.equal((await upgrade('control')).status, 401)
+  assert.equal((await upgrade('connect/' + pc.hostId)).status, 404)
+  assert.equal((await upgrade('connect/' + '0'.repeat(32))).status, 404)
+  assert.equal((await upgrade('accept/' + '0'.repeat(32), pc.auth)).status, 404)
+  assert.equal((await upgrade('other')).status, 404)
+})
+
+test('a stream belongs to its host and is accepted once', async t => {
+  const {host, upgrade, lines} = await setup(t)
+  const a = await host(), b = await host()
+  const next = lines((await upgrade('control', a.auth)).socket)
+  const phone = upgrade('connect/' + a.hostId)
+  const {stream} = await next()
+  assert.equal((await upgrade('accept/' + stream, b.auth)).status, 404)
+  assert.equal((await upgrade('accept/' + stream, a.auth)).status, 101)
+  assert.equal((await phone).status, 101)
+  assert.equal((await upgrade('accept/' + stream, a.auth)).status, 404)
+})
+
+test('relays megabytes both ways, including bytes sent with the request', async t => {
+  const {pair} = await setup(t)
+  const up = randomBytes(12e6), down = randomBytes(9e6)
+  const {phone, desktop} = await pair('hello', 'world')
+  assert.equal(phone.status, 101)
+  assert.equal(desktop.status, 101)
+  phone.socket.end(up)
+  desktop.socket.end(down)
+  const [atDesktop, atPhone] = await Promise.all([collect(desktop.socket), collect(phone.socket)])
+  assert.deepEqual([atDesktop.length, atPhone.length], [up.length + 5, down.length + 5])
+  assert.equal(sha(atDesktop), sha(Buffer.concat([Buffer.from('hello'), up])))
+  assert.equal(sha(atPhone), sha(Buffer.concat([Buffer.from('world'), down])))
+})
+
+test('a slow reader holds the sender back', async t => {
+  const {pair} = await setup(t)
+  const {phone, desktop} = await pair()
+  const data = randomBytes(64e6)
+  let sent = false
+  desktop.socket.end(data, () => { sent = true })
+  await wait(600)
+  assert.equal(sent, false, 'the relay buffered everything')
+  assert.equal(sha(await collect(phone.socket)), sha(data))
+})
+
+test('closing one side closes the other and frees the slot', async t => {
+  const {pair, upgrade} = await setup(t, {streams: 1})
+  const {pc, next, phone, desktop} = await pair()
+  assert.equal((await upgrade('connect/' + pc.hostId)).status, 503)
+  const other = watchEnd(desktop.socket)
+  phone.socket.destroy()
+  await wait(100)
+  assert.equal(other.ended, true)
+  const again = upgrade('connect/' + pc.hostId)
+  assert.equal((await upgrade('accept/' + (await next()).stream, pc.auth)).status, 101)
+  assert.equal((await again).status, 101)
+})
+
+test('a host that never accepts times out and frees the slot', async t => {
+  const {host, upgrade} = await setup(t, {accept: 150, streams: 1})
+  const pc = await host()
+  ;(await upgrade('control', pc.auth)).socket.resume()
+  for (let i = 0; i < 2; i++) assert.equal((await upgrade('connect/' + pc.hostId)).status, 404)
+})
+
+test('idle streams end, busy ones stay', async t => {
+  const {pair} = await setup(t, {idle: 300})
+  const {phone, desktop} = await pair()
+  const a = watchEnd(phone.socket), b = watchEnd(desktop.socket)
+  for (let i = 0; i < 8; i++) { desktop.socket.write('x'); await wait(100) }
+  assert.equal(a.ended || b.ended, false)
+  await wait(700)
+  assert.equal(a.ended && b.ended, true)
+})
+
+test('control connections: ping, replacement, silence and revocation', async t => {
+  const {host, upgrade, lines, cli} = await setup(t, {ping: 60, silence: 400})
+  const pc = await host()
+  const first = (await upgrade('control', pc.auth)).socket
+  assert.deepEqual(await lines(first)(), {type: 'ping'})
+  const replaced = watchEnd(first)
+  const second = (await upgrade('control', pc.auth)).socket
+  const state = watchEnd(second)
+  const pong = setInterval(() => second.write('{"type":"pong"}\n'), 50)
+  t.after(() => clearInterval(pong))
+  await wait(700)
+  assert.equal(replaced.ended, true, 'replaced')
+  assert.equal(state.ended, false, 'answering keeps it open')
+  cli('revoke', pc.hostId)
+  await wait(200)
+  assert.equal(state.ended, true, 'revoked')
+  const quiet = watchEnd((await upgrade('control', (await host()).auth)).socket)
+  await wait(800)
+  assert.equal(quiet.ended, true, 'silent')
+})
+
+test('malformed and oversized requests are refused', async t => {
+  const {url, port} = await setup(t)
+  assert.equal((await fetch(url + '/link/v1/hosts', {method: 'POST', body: '{'})).status, 400)
+  assert.equal((await fetch(url + '/link/v1/hosts', {method: 'POST', body: 'x'.repeat(5000)})).status, 413)
+  assert.equal((await fetch(url + '/', {headers: {big: 'x'.repeat(9000)}})).status, 431)
+  assert.equal((await fetch(url + '/state.json')).status, 404)
+  assert.equal((await fetch(url + '/', {method: 'DELETE'})).status, 405)
+  const socket = connect(port, '127.0.0.1')
+  socket.write('GET /link/v1/control HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n')
+  assert.match(String((await once(socket, 'data'))[0]), /^HTTP\/1.1 400/)
+  socket.destroy()
+})
+
+test('publishes releases atomically and only upwards', async t => {
+  const {dir, env, url, cli} = await setup(t)
+  assert.equal((await fetch(url + '/android/latest.json')).status, 404)
+  assert.match(await (await fetch(url)).text(), /no Android version/)
+  const apk = join(dir, 'test.apk')
+  const build = size => {
+    const data = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), randomBytes(size)])
+    writeFileSync(apk, data)
+    return data
+  }
+  const first = build(30e6)
+  cli('publish', apk, '0.7.0', '21')
+  assert.deepEqual(await (await fetch(url + '/android/latest.json')).json(),
+    {version: '0.7.0', code: 21, size: first.length, sha256: sha(first)})
+  const download = await fetch(url + '/android/latest.apk')
+  const second = build(4e6)
+  cli('publish', apk, '0.7.1', '22')
+  assert.equal(sha(Buffer.from(await download.arrayBuffer())), sha(first))
+  assert.equal(sha(Buffer.from(await (await fetch(url + '/android/latest.apk')).arrayBuffer())), sha(second))
+  const again = spawnSync(process.execPath, [command, 'publish', apk, '0.7.1', '22'], {env, encoding: 'utf8'})
+  assert.equal(again.status, 1)
+  assert.match(again.stderr, /not higher/)
+  const html = await fetch(url + '/pair')
+  assert.match(html.headers.get('content-security-policy'), /default-src 'none'/)
+  assert.match(await html.text(), /Version 0\.7\.1/)
+})

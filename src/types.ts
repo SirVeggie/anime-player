@@ -70,6 +70,62 @@ export type MissingAnimeSummary = AnimeSummary & {
   total_episode_count: number;
 };
 
+export type ExportMode = "all" | "remaining";
+
+export type ExportPick = { animeId: number; mode: ExportMode };
+
+export type ExportDestination = {
+  path: string;
+  free: number;
+  total: number;
+  /** Why nothing can be copied here. */
+  problem: string | null;
+};
+
+export type ExportSettings = { destination: ExportDestination | null; skipWatched: boolean };
+
+export type ExportSeriesPlan = {
+  animeId: number;
+  copy: number;
+  present: number;
+  bytes: number;
+  /** First selected episode, for Remaining. */
+  from: string | null;
+  problems: string[];
+};
+
+export type ExportPlan = {
+  destination: ExportDestination;
+  series: ExportSeriesPlan[];
+  copy: number;
+  present: number;
+  bytes: number;
+  /** What the drive can take, with some space kept free. */
+  available: number;
+  fits: boolean;
+};
+
+export type ExportStatus = {
+  /** Counts runs in this session. */
+  run: number;
+  state: "idle" | "running" | "done" | "canceled" | "failed";
+  canceling: boolean;
+  destination: string;
+  series: string;
+  file: string;
+  copied: number;
+  total: number;
+  present: number;
+  bytes: number;
+  totalBytes: number;
+  /** Bytes per second, 0 until known. */
+  speed: number;
+  failures: { series: string; file: string; error: string }[];
+  error: string | null;
+  /** Everything is written out, so the drive can be ejected. */
+  safe: boolean;
+};
+
 export type Episode = {
   id: number;
   anime_id: number;

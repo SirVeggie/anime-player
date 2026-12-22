@@ -28,6 +28,7 @@ mod track_prefs;
 mod watcher;
 
 mod disk_volume;
+mod export;
 mod jobs;
 mod mpv;
 #[cfg(target_os = "linux")]
@@ -35,6 +36,7 @@ mod mpris;
 mod op_ed;
 mod paths;
 mod phone;
+mod portable;
 mod scrub_preview;
 mod thumbnails;
 mod updater;
@@ -581,6 +583,7 @@ pub fn run() {
             app.manage(updater::UpdaterState::new());
             phone::init(app.handle());
             app.manage(watcher::LibraryWatcherState::new());
+            app.manage(export::ExportState::default());
             if let Err(error) = watcher::start(app.handle()) {
                 crash_log::log("ERROR", &format!("library watcher start failed: {error}"));
             }
@@ -777,6 +780,14 @@ pub fn run() {
         op_ed::probe_video_fps_cmd,
         op_ed::probe_video_duration_cmd,
         jobs::prepare_manual_op_ed_rematch_cmd,
+        export::export_get_settings,
+        export::export_set_destination,
+        export::export_set_skip_watched,
+        export::export_plan,
+        export::export_start,
+        export::export_retry,
+        export::export_cancel,
+        export::export_get_status,
     ]);
 
     let result = builder.build(tauri::generate_context!()).map(|app| {

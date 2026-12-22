@@ -95,7 +95,7 @@ class PortableTest {
         ShadowContentResolver.registerProviderInternal("test.drive", drive)
         context.contentResolver.takePersistableUriPermission(drive.tree,
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        downloads = Downloads(context, { events.add(it) }, {}, {}, { _, _ -> }, { library }, { byteArrayOf(1, 2) },
+        downloads = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, {}, {}, { _, _ -> }, { library }, { byteArrayOf(1, 2) },
             { folder, doc, name -> library.scanSeries(folder, doc, name) }) { path, size ->
             if (path == "/pc/browse") JSONObject().put("files", JSONArray().put(item)).put("categories", JSONArray())
                 .put("series", JSONArray().put(JSONObject("""{"id":"lib:7","series":"Show: Two","offset":48,"category":"Ongoing","poster":"${"b".repeat(64)}"}""")))
@@ -235,7 +235,7 @@ class PortableTest {
         downloads.handle(JSONObject().put("action", "skipWatched").put("enabled", true))
         event { it.optString("type") == "storage" }
         val seen = mutableListOf<JSONObject>()
-        val away = Downloads(context, { events.add(it) }, { seen.add(it) }, {}, { _, _ -> }, { library }, { null },
+        val away = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, { seen.add(it) }, {}, { _, _ -> }, { library }, { null },
             { _, _, _ -> }) { _, _ -> throw IOException("away") }
         away.restore()
         val cached = event { it.has("catalog") }

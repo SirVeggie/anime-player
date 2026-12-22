@@ -50,7 +50,7 @@ its name and dates.
 
 `POST /pc/pair` with `{"code": 32 hex, "name": string}` returns `{"device": string,
 "token": 64 hex, "name": string}`. Codes last 10 minutes, work once, and all outstanding
-codes are dropped after 5 failures. Failure is `403`.
+codes are dropped after 5 failures. Failure is `403`. The returned `name` is the PC's.
 
 Every other request needs `Authorization: Bearer <token>`. Failure is `401`, which means
 the device was removed and has to pair again.
@@ -60,6 +60,11 @@ the device was removed and has to pair again.
 | `GET /pc/hello` | `{"name": string, "addresses": ["ip:port"], "manage": bool}`. Phones refresh their saved addresses from it. |
 | `GET /pc/browse`, `/pc/poster/…`, `/pc/episode/…`, `/pc/library` | As in `android/pc-library.mjs`, with the same payloads, ids, headers and status codes. |
 | `GET` and `POST /pc/op-ed/…`, `/pc/removal/…` | The same. `POST` op-ed and all of removal need the device's **manage** permission, off for new devices. Otherwise `403`. |
+
+Addresses are numeric, `ipv4:port` or `[ipv6]:port` without a zone, at most 16, and never
+loopback. The service ignores the `Host` header, since clients may send any value.
+Unpairing on the phone only forgets the PC. The PC's list still shows the device until
+someone removes it there.
 
 Reject requests with an `Origin` header. Bound request heads (16 KiB), bodies (4 KiB),
 connections and time to first byte.
@@ -81,7 +86,8 @@ kinokoi://pair#<payload>       opens the app
 ```
 
 `relay` is absent without one. The part after `#` never reaches the server. The app shows
-the PC's name and asks before pairing. It accepts only an `https` relay.
+the PC's name and asks before pairing. It accepts only an `https` relay, and only links from
+its own `SITE`.
 A new pairing replaces the old PC.
 
 Phones try the saved addresses first, all at once with a 1.5 s limit, then the relay.

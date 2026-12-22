@@ -1,0 +1,231 @@
+// Relay, releases and install page. The contract is docs/phone-link.md.
+import { createServer } from 'node:http'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { readState, changeState } from './state.mjs'
+import { page, CSP } from './page.mjs'
+
+const hash = text => createHash('sha256').update(text).digest()
+const secret = bytes => randomBytes(bytes).toString('hex')
+const LIMITS = {accept: 10_000, ping: 25_000, silence: 60_000, idle: 120_000, ending: 10_000,
+  streams: 16, streamsTotal: 512, attempts: 300, registrations: 10}
+const HEAD = 'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: kinokoi-link\r\n\r\n'
+
+export function createKinokoi(dir, options = {}) {
+  const limits = {...LIMITS, ...options}
+  const controls = new Map()   // host id -> socket
+  const waiting = new Map()    // stream id -> {host, take}
+  const active = new Map()     // host id -> number of streams, open or waiting
+  let total = 0
+  let attempts = new Map()
+  const reset = setInterval(() => { attempts = new Map() }, 60_000)
+
+  // The local proxy appends the real address last.
+  const address = req => (req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim() || req.socket.remoteAddress
+  function allowed(req, kind, limit) {
+    const key = kind + address(req)
+    const count = (attempts.get(key) ?? 0) + 1
+    attempts.set(key, count)
+    return count <= limit
+  }
+
+  function authenticate(req) {
+    const [, id, key] = /^Bearer ([0-9a-f]{32})\.([0-9a-f]{64})$/.exec(req.headers.authorization ?? '') ?? []
+    const known = id && readState(dir).hosts[id]
+    return known && timingSafeEqual(Buffer.from(known.key, 'hex'), hash(key)) ? id : null
+  }
+
+  function refuse(socket, status) {
+    socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+    // A client that never closes would keep the socket.
+    setTimeout(() => socket.destroy(), 2000).unref()
+  }
+
+  function release(host) {
+    const left = active.get(host) - 1
+    if (left) active.set(host, left)
+    else active.delete(host)
+    total--
+  }
+
+  function control(socket, head, host) {
+    controls.get(host)?.destroy()
+    controls.set(host, socket)
+    socket.write(HEAD)
+    const ping = setInterval(() => {
+      // Also ends the connection of a revoked host.
+      if (readState(dir).hosts[host]) socket.write('{"type":"ping"}\n')
+      else socket.destroy()
+    }, limits.ping)
+    let heard = Date.now()
+    const watch = setInterval(() => { if (Date.now() - heard > limits.silence) socket.destroy() }, limits.silence / 4)
+    // Any line counts as a sign of life. An endless one doesn't.
+    let size = 0
+    const read = data => {
+      heard = Date.now()
+      const end = data.lastIndexOf(10)
+      size = end < 0 ? size + data.length : data.length - end - 1
+      if (size > 4096) socket.destroy()
+    }
+    if (head.length) read(head)
+    socket.on('data', read)
+    socket.on('end', () => socket.destroy())
+    socket.on('close', () => {
+      clearInterval(ping)
+      clearInterval(watch)
+      if (controls.get(host) === socket) controls.delete(host)
+    })
+  }
+
+  function connect(socket, head, host) {
+    const target = controls.get(host)
+    if (!target) return refuse(socket, 404)
+    if ((active.get(host) ?? 0) >= limits.streams || total >= limits.streamsTotal) return refuse(socket, 503)
+    active.set(host, (active.get(host) ?? 0) + 1)
+    total++
+    const id = secret(16)
+    const settle = () => {
+      clearTimeout(timer)
+      waiting.delete(id)
+      socket.off('close', gone)
+    }
+    const gone = () => { settle(); release(host) }
+    const timer = setTimeout(() => { gone(); refuse(socket, 404) }, limits.accept)
+    socket.on('close', gone)
+    waiting.set(id, {host, take(other, otherHead) {
+      settle()
+      splice(socket, head, other, otherHead, () => release(host))
+    }})
+    target.write(JSON.stringify({type: 'open', stream: id}) + '\n')
+  }
+
+  function splice(a, aHead, b, bHead, done) {
+    let open = 2
+    let idle = limits.idle
+    const closed = () => {
+      a.destroy()
+      b.destroy()
+      if (--open === 0) done()
+    }
+    const touch = () => { a.setTimeout(idle); b.setTimeout(idle) }
+    for (const [from, to, head] of [[a, b, aHead], [b, a, bHead]]) {
+      from.write(HEAD)
+      if (head.length) from.unshift(head)
+      from.on('timeout', () => from.destroy())
+      from.on('close', closed)
+      from.on('data', touch)
+      // Once one side is done, the other only gets time to finish.
+      from.on('end', () => { idle = Math.min(idle, limits.ending); touch() })
+      // pipe() applies backpressure, and ends the other side after everything is written.
+      from.pipe(to)
+    }
+    touch()
+  }
+
+  async function register(req, res) {
+    if (!allowed(req, 'register ', limits.registrations)) return res.writeHead(429).end()
+    let body = ''
+    for await (const part of req) {
+      body += part
+      if (body.length > 1024) return res.writeHead(413, {Connection: 'close'}).end()
+    }
+    let invite
+    try { invite = JSON.parse(body).invite } catch { /* Refused below. */ }
+    if (typeof invite !== 'string') return res.writeHead(400).end()
+    const wanted = hash(invite.trim()).toString('hex')
+    const hostId = secret(16), hostKey = secret(32)
+    const ok = changeState(dir, state => {
+      const found = state.invites[wanted]
+      if (!found) return false
+      delete state.invites[wanted]
+      state.hosts[hostId] = {label: found.label, key: hash(hostKey).toString('hex'), created: new Date().toISOString()}
+      return true
+    })
+    if (!ok) return res.writeHead(403).end()
+    res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify({hostId, hostKey}))
+  }
+
+  function latest() {
+    try { return JSON.parse(readFileSync(join(dir, 'android', 'latest.json'), 'utf8')) } catch { return null }
+  }
+
+  async function apk(req, res) {
+    const info = latest()
+    // Each version has its own file, so a publish never changes a running download.
+    const file = info && await open(join(dir, 'android', info.code + '.apk')).catch(() => null)
+    if (!file) return res.writeHead(404).end()
+    res.writeHead(200, {'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': info.size,
+      'Content-Disposition': `attachment; filename="Kinokoi-${info.version}.apk"`})
+    if (req.method === 'HEAD') { await file.close(); return res.end() }
+    const stream = file.createReadStream()
+    res.on('close', () => stream.destroy())
+    stream.on('error', () => res.destroy()).pipe(res)
+  }
+
+  const server = createServer({maxHeaderSize: 8192, requestTimeout: 15_000, headersTimeout: 10_000, keepAliveTimeout: 5000}, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    try {
+      const path = req.url.split('?')[0]
+      if (req.method === 'POST' && path === '/link/v1/hosts') return await register(req, res)
+      if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end()
+      if (path === '/' || path === '/pair') {
+        return res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP,
+          'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'X-Frame-Options': 'DENY'}).end(page(latest()))
+      }
+      if (path === '/android/latest.json') {
+        const info = latest()
+        return info ? res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(info)) : res.writeHead(404).end()
+      }
+      if (path === '/android/latest.apk') return await apk(req, res)
+      if (path === '/robots.txt') return res.writeHead(200, {'Content-Type': 'text/plain'}).end('User-agent: *\nDisallow: /\n')
+      res.writeHead(404).end()
+    } catch (error) {
+      console.error('Request failed:', error.code ?? error.name)
+      if (res.headersSent) res.destroy()
+      else res.writeHead(500).end()
+    }
+  })
+
+  const sockets = new Set()
+  server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)) })
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => socket.destroy())
+    socket.setTimeout(0)
+    socket.setNoDelay(true)
+    try {
+      if (req.method !== 'GET' || req.headers.upgrade?.toLowerCase() !== 'kinokoi-link') return refuse(socket, 400)
+      if (!allowed(req, 'link ', limits.attempts)) return refuse(socket, 429)
+      const [, kind, id] = /^\/link\/v1\/(control|connect|accept)(?:\/([0-9a-f]{32}))?$/.exec(req.url) ?? []
+      if (kind === 'connect' && id) return connect(socket, head, id)
+      if (!(kind === 'control' && !id) && !(kind === 'accept' && id)) return refuse(socket, 404)
+      const host = authenticate(req)
+      if (!host) return refuse(socket, 401)
+      if (kind === 'control') return control(socket, head, host)
+      const stream = waiting.get(id)
+      if (stream?.host !== host) return refuse(socket, 404)
+      stream.take(socket, head)
+    } catch (error) {
+      console.error('Upgrade failed:', error.code ?? error.name)
+      socket.destroy()
+    }
+  })
+  server.on('close', () => clearInterval(reset))
+  server.stop = () => {
+    for (const socket of sockets) socket.destroy()
+    return new Promise(done => server.close(done))
+  }
+  return server
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const dir = process.env.KINOKOI_STATE ?? process.env.STATE_DIRECTORY
+  if (!dir) throw Error('Set KINOKOI_STATE')
+  const server = createKinokoi(dir)
+  const port = Number(process.env.PORT ?? 47640), host = process.env.HOST ?? '127.0.0.1'
+  server.listen(port, host, () => console.log(`Kinokoi server on ${host}:${port}`))
+  for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => server.stop().then(() => process.exit(0)))
+}

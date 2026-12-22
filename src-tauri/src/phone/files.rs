@@ -1,4 +1,4 @@
-//! File identity, opening files safely inside a library folder, and private files.
+//! Opening files safely inside a library folder, and private files.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -6,9 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
+pub use crate::portable::hex;
 
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     Sha256::digest(data).into()
@@ -23,72 +21,6 @@ pub fn random_hex(n: usize) -> io::Result<String> {
 
 pub fn is_hex(text: &str, length: usize) -> bool {
     text.len() == length && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// What identifies one version of a file.
-#[derive(Clone, Copy)]
-pub struct Info {
-    dev: f64,
-    ino: f64,
-    pub size: u64,
-    mtime_ms: f64,
-    pub is_file: bool,
-}
-
-impl Info {
-    /// Node's `fs.stat` numbers, which are doubles there too.
-    #[cfg(not(windows))]
-    pub fn of(meta: &fs::Metadata) -> Self {
-        use std::os::unix::fs::MetadataExt;
-        Self {
-            dev: meta.dev() as f64,
-            ino: meta.ino() as f64,
-            size: meta.len(),
-            mtime_ms: meta.mtime() as f64 * 1000.0 + meta.mtime_nsec() as f64 / 1_000_000.0,
-            is_file: meta.is_file(),
-        }
-    }
-
-    /// Windows has no device and inode pair that stays the same on every volume: FAT file
-    /// indexes move, and network drives may not have any. Path, size and the 100 ns write
-    /// time identify a version, so the other two are always 0.
-    #[cfg(windows)]
-    pub fn of(meta: &fs::Metadata) -> Self {
-        use std::os::windows::fs::MetadataExt;
-        const UNIX_EPOCH: i64 = 116_444_736_000_000_000;
-        let ticks = meta.last_write_time() as i64 - UNIX_EPOCH;
-        let seconds = ticks.div_euclid(10_000_000) as f64;
-        let rest = ticks.rem_euclid(10_000_000) as f64;
-        Self {
-            dev: 0.0,
-            ino: 0.0,
-            size: meta.len(),
-            mtime_ms: seconds * 1000.0 + rest / 10_000.0,
-            is_file: meta.is_file(),
-        }
-    }
-
-    /// SHA-256 of `JSON.stringify([path, dev, ino, size, mtimeMs])`.
-    pub fn version(&self, path: &str) -> String {
-        let Self { dev, ino, size, mtime_ms, .. } = *self;
-        let (path, dev, ino, time) = (json(path), number(dev), number(ino), number(mtime_ms));
-        hex(&sha256(format!("[{path},{dev},{ino},{size},{time}]").as_bytes()))
-    }
-
-    /// SHA-256 of `JSON.stringify([path, size, mtimeMs])`.
-    pub fn image_key(&self, path: &str) -> String {
-        let (path, time) = (json(path), number(self.mtime_ms));
-        hex(&sha256(format!("[{path},{},{time}]", self.size).as_bytes()))
-    }
-}
-
-pub fn json(text: &str) -> String {
-    serde_json::Value::from(text).to_string()
-}
-
-/// A number as JavaScript writes it, for the sizes that file numbers and episodes have.
-pub fn number(value: f64) -> String {
-    if value == 0.0 { "0".into() } else { value.to_string() }
 }
 
 pub fn is_video(path: &str) -> bool {

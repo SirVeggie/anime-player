@@ -3,7 +3,7 @@
 //! connection, so a phone never holds the one the window uses.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -11,7 +11,8 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Serialize, Serializer};
 
-use super::files::{hex, inside, is_video, json, number, open, open_inside, sha256, Info};
+use super::files::{hex, inside, is_video, open, open_inside, sha256};
+use crate::portable;
 
 pub const CHUNK: u64 = 8 * 1024 * 1024;
 const MAX_IMAGE: u64 = 4 * 1024 * 1024;
@@ -94,12 +95,12 @@ pub fn is_id(id: &str) -> bool {
     })
 }
 
-fn version(row: &Row, info: &Info) -> Option<String> {
-    let usable = info.is_file
-        && info.size > 0
+fn version(row: &Row, meta: &Metadata) -> Option<String> {
+    let usable = meta.is_file()
+        && meta.len() > 0
         && is_video(&row.path)
         && inside(Path::new(&row.root), Path::new(&row.path));
-    usable.then(|| format!("{}-{}", row.id, info.version(&row.path)))
+    usable.then(|| portable::source_id(row.id, &row.path, meta))
 }
 
 /// Whole numbers without a decimal point, as JavaScript writes them.
@@ -147,14 +148,14 @@ pub struct Entry {
     segments: Option<Vec<Segment>>,
 }
 
-fn entry(row: &Row, info: &Info) -> Option<Entry> {
+fn entry(row: &Row, meta: &Metadata) -> Option<Entry> {
     let started = !row.watched && row.position >= 60.0;
     Some(Entry {
-        id: version(row, info)?,
+        id: version(row, meta)?,
         series: row.series.clone(),
         name: Path::new(&row.path).file_name()?.to_string_lossy().into_owned(),
         number: row.number.map(Number),
-        size: info.size,
+        size: meta.len(),
         duration: (row.duration > 0.0).then_some(Number(row.duration)),
         watched: row.watched.then_some(true),
         position: started.then_some(Number(row.position)),
@@ -184,7 +185,7 @@ fn available(database: &Path) -> Result<Vec<(Row, Entry)>> {
         if !inside(root, &path) || !is_video(&path.to_string_lossy()) {
             return None;
         }
-        entry(row, &Info::of(&fs::metadata(&path).ok()?))
+        entry(row, &fs::metadata(&path).ok()?)
     };
     // A sleeping disk answers slowly, so ask about several files at once.
     let size = rows.len().div_ceil(STAT_THREADS).max(1);
@@ -231,7 +232,7 @@ pub type Images = HashMap<String, PathBuf>;
 pub fn browse(database: &Path) -> Result<(Vec<u8>, Images)> {
     let files = available(database)?;
     let folder = database.parent().ok_or("the database has no folder")?;
-    let library = library_id(folder)?;
+    let library = portable::library_id(folder)?;
     let mut first: HashMap<i64, &str> = HashMap::new();
     for (row, _) in &files {
         first.entry(row.anime).or_insert(&row.path);
@@ -276,7 +277,7 @@ pub fn browse(database: &Path) -> Result<(Vec<u8>, Images)> {
         let Some(path) = first.get(&anime) else { continue };
         let poster = poster(folder, custom.as_deref(), cover.as_deref(), path);
         series.push(Series {
-            id: format!("{library}:{anime}"),
+            id: portable::series_id(&library, anime),
             anilist,
             series: title,
             category,
@@ -295,41 +296,15 @@ pub fn browse(database: &Path) -> Result<(Vec<u8>, Images)> {
     let files = files
         .into_iter()
         .map(|(row, mut entry)| {
-            let episode = match row.number {
-                Some(n) if counts[&key(&row)] == 1 => number(n),
-                _ => format!("~{}", entry.name.rsplit_once('.').map_or(&*entry.name, |(stem, _)| stem)),
-            };
-            let series = format!("{library}:{}", row.anime);
-            entry.episode_id = Some(format!("{series}#{episode}"));
+            let series = portable::series_id(&library, row.anime);
+            let number = row.number.filter(|_| counts[&key(&row)] == 1);
+            entry.episode_id = Some(portable::episode_id(&series, number, &entry.name));
             entry.series_id = Some(series);
             entry.segments = segments.remove(&row.id);
             entry
         })
         .collect();
     Ok((serde_json::to_vec(&Payload { categories, series, files })?, images))
-}
-
-/// Names this library in portable series ids. See docs/portable-format.md.
-fn library_id(folder: &Path) -> Result<String> {
-    use std::io::Write;
-    let path = folder.join("library-id");
-    match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-        Ok(mut file) => {
-            let mut bytes = [0u8; 16];
-            getrandom::fill(&mut bytes).map_err(io::Error::other)?;
-            bytes[6] = bytes[6] & 0x0f | 0x40;
-            bytes[8] = bytes[8] & 0x3f | 0x80;
-            let id = hex(&bytes);
-            writeln!(file, "{}-{}-{}-{}-{}", &id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..])?;
-        }
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error.into()),
-    }
-    let id = fs::read_to_string(&path)?.trim().to_string();
-    if id.len() != 36 || !id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-')) {
-        return Err("invalid library-id".into());
-    }
-    Ok(id)
 }
 
 /// Only images the desktop keeps in its own folder, behind an id that says nothing about them.
@@ -339,9 +314,9 @@ fn poster(folder: &Path, custom: Option<&str>, cover: Option<&str>, video: &str)
         Some(folder.join("thumbnails").join(format!("{key}-{POSTER_SIZE}.jpg")))
     };
     let usable = |path: PathBuf| {
-        let info = Info::of(&fs::metadata(&path).ok()?);
-        (info.is_file && info.size > 0 && info.size <= MAX_IMAGE)
-            .then(|| (info.image_key(&path.to_string_lossy()), path))
+        let meta = fs::metadata(&path).ok()?;
+        (meta.is_file() && meta.len() > 0 && meta.len() <= MAX_IMAGE)
+            .then(|| (portable::poster_id(&path.to_string_lossy(), &meta), path))
     };
     let custom = custom.filter(|path| !path.is_empty()).and_then(thumbnail);
     let cover = cover.filter(|path| is_cover(path)).map(|path| folder.join(path));
@@ -364,8 +339,8 @@ fn is_cover(path: &str) -> bool {
 pub fn read_poster(path: &Path, id: &str) -> Result<Option<(&'static str, Vec<u8>)>> {
     use std::io::Read;
     let file = open(path)?;
-    let info = Info::of(&file.metadata()?);
-    if !info.is_file || info.size > MAX_IMAGE || info.image_key(&path.to_string_lossy()) != id {
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() > MAX_IMAGE || portable::poster_id(&path.to_string_lossy(), &meta) != id {
         return Ok(None);
     }
     let mut bytes = Vec::new();
@@ -382,6 +357,10 @@ pub fn read_poster(path: &Path, id: &str) -> Result<Option<(&'static str, Vec<u8
     Ok(Some((kind, bytes)))
 }
 
+fn json(text: &str) -> String {
+    serde_json::Value::from(text).to_string()
+}
+
 /// Up to 8 MiB of one exact file version, with its SHA-256. `None` when the file changed.
 pub fn chunk(database: &Path, id: &str, offset: u64) -> Result<Option<(Vec<u8>, String)>> {
     let Some(row) = by_id(&read(database)?, id)? else { return Ok(None) };
@@ -389,17 +368,17 @@ pub fn chunk(database: &Path, id: &str, offset: u64) -> Result<Option<(Vec<u8>, 
         return Ok(None);
     }
     let Some(file) = open_inside(&row.root, &row.path)? else { return Ok(None) };
-    let info = Info::of(&file.metadata()?);
-    if version(&row, &info).as_deref() != Some(id) || offset >= info.size {
+    let meta = file.metadata()?;
+    if version(&row, &meta).as_deref() != Some(id) || offset >= meta.len() {
         return Ok(None);
     }
-    let mut bytes = vec![0; CHUNK.min(info.size - offset) as usize];
+    let mut bytes = vec![0; CHUNK.min(meta.len() - offset) as usize];
     match read_at(&file, &mut bytes, offset) {
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         done => done?,
     }
     // The file may have changed while it was read.
-    if version(&row, &Info::of(&file.metadata()?)).as_deref() != Some(id) {
+    if version(&row, &file.metadata()?).as_deref() != Some(id) {
         return Ok(None);
     }
     let sha = hex(&sha256(&bytes));
@@ -417,7 +396,7 @@ fn read_at(mut file: &File, bytes: &mut [u8], offset: u64) -> io::Result<()> {
 pub fn title_of(database: &Path, id: &str) -> Result<Option<(i64, String, usize)>> {
     let conn = read(database)?;
     let Some(row) = by_id(&conn, id)? else { return Ok(None) };
-    let same = fs::metadata(&row.path).is_ok_and(|meta| version(&row, &Info::of(&meta)).as_deref() == Some(id));
+    let same = fs::metadata(&row.path).is_ok_and(|meta| version(&row, &meta).as_deref() == Some(id));
     if !same {
         return Ok(None);
     }
@@ -457,7 +436,7 @@ pub fn removal(database: &Path, id: &str) -> Result<Option<Removal>> {
         if !inside(&fs::canonicalize(&row.root)?, &real) || !is_video(&real.to_string_lossy()) {
             return Ok(None);
         }
-        let Some(version) = version(&row, &Info::of(&fs::symlink_metadata(&row.path)?)) else {
+        let Some(version) = version(&row, &fs::symlink_metadata(&row.path)?) else {
             return Ok(None);
         };
         files.push((row, version));
@@ -482,7 +461,7 @@ pub fn remove(
     let mut moved = 0;
     for (row, expected) in &removal.files {
         let path = Path::new(&row.path);
-        let current = fs::symlink_metadata(path).ok().and_then(|meta| version(row, &Info::of(&meta)));
+        let current = fs::symlink_metadata(path).ok().and_then(|meta| version(row, &meta));
         if current.as_ref() != Some(expected) || trash(path).is_err() {
             break;
         }

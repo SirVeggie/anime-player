@@ -47,6 +47,9 @@ getrandom = { version = "0.3", features = ["std"] }
 subtle = "2"
 if-addrs = "0.15"
 qrcode = { version = "0.14", default-features = false }
+# Both are already in the tree through Tauri and url.
+uuid = { version = "1", features = ["v4"] }
+icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
 
 # Windows keeps WebView2 through wry; webview2-com and windows match tauri-runtime-wry's versions.
 [target."cfg(windows)".dependencies]

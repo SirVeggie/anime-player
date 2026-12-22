@@ -1,5 +1,5 @@
 import type { Details } from "../ui/Collection";
-import type { Episode, Location, NativeAction, NativeEvent, PlayerEvent, RemoteFile, Transfer } from "../ui/bridge";
+import type { Episode, LinkEvent, Location, NativeAction, NativeEvent, PlayerEvent, RemoteFile, Transfer } from "../ui/bridge";
 
 const screen = new URLSearchParams(location.search).get("screen") || "home";
 const send = (event: NativeEvent) => window.receive?.(event);
@@ -37,7 +37,17 @@ async function start() {
   // Watched on the PC, never on this device.
   for (const f of catalog) if (f.id.startsWith("4-") && +f.id.slice(2) < 7) { f.watched = true; f.played = 20 + +f.id.slice(2); }
   Object.assign(catalog.find(f => f.id === "4-7")!, {position: 640, played: 40});
-  const online = screen !== "offline";
+  // Stands in for the native side of pairing. No link is read and nothing is contacted.
+  let link: LinkEvent = screen === "unpaired" || screen === "empty" ? { type: "link", state: "none" }
+    : screen === "removed" ? { type: "link", state: "removed", name: "My PC" }
+    : { type: "link", state: "paired", name: "My PC", route: screen === "relay" ? "relay" : screen === "offline" ? undefined : "lan", manage: false };
+  let offers = 0;
+  const offer = (name: string, more = {}) => {
+    link = { ...link, offer: { id: ++offers, name, busy: false, expired: false, replaces: link.state === "paired" ? link.name : undefined, ...more } };
+    send(link);
+  };
+  let update = screen === "update" ? "0.7.0" : undefined, updateHidden = false;
+  const online = !["offline", "unpaired", "removed", "empty"].includes(screen);
   const saved = new Map<string, NonNullable<Transfer["saved"]>[number]>();
   let autoSkip = false, dimAway = true;
   const detected = new Set<string>([series[0].series]);
@@ -83,7 +93,7 @@ async function start() {
   let paused = false;
   const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
-  const transfer = (message = "") => send({ type:"transfer", message, online, catalog, categories, series,
+  const transfer = (message = "") => send({ type:"transfer", message, online, ...(link.state === "none" ? { catalog: [], series: [] } : { catalog, categories, series }),
     saved:[...saved.values()], targets:{...targets}, queued:[...queue],active:paused ? undefined : queue[0], number: total - queue.length + 1, total, bytes:written.get(queue[0]) ?? saved.get(queue[0])?.bytes ?? 0 });
   const updatePlayer = () => {
     if (!player) return;
@@ -113,7 +123,24 @@ async function start() {
     switch (m.action) {
       case "ready":
         if (frozen) { queue = ["0-4","0-5"]; total = 2; }
-        library(); transfer(); storage(); void navigate(); break;
+        library(); transfer(); storage(); send(link);
+        send({ type: "update", version: update, hidden: updateHidden });
+        if (screen === "pair") offer("Living room PC");
+        if (screen === "expired") offer("Living room PC", { expired: true, error: "This code has expired or was already used. Make a new one on the PC." });
+        void navigate(); break;
+      case "pasteLink": offer("Living room PC"); break;
+      case "dismissPair": link = { ...link, offer: undefined }; send(link); break;
+      case "pair":
+        link = { ...link, offer: { ...link.offer!, busy: true, error: undefined } };
+        send(link);
+        setTimeout(() => { link = { type: "link", state: "paired", name: link.offer?.name, route: "lan" }; send(link); }, 1200);
+        break;
+      case "unpair":
+        link = { type: "link", state: "none" };
+        send(link);
+        send({ type: "transfer", message: "", catalog: [], series: [] });
+        break;
+      case "hideUpdate": updateHidden = true; send({ type: "update", version: update, hidden: true }); break;
       case "pc": transfer(); break;
       case "download": {
         const added = m.ids.filter(id=>!queue.includes(id));
@@ -205,8 +232,9 @@ async function start() {
       if (screen === "category") await click(".category-edit");
       if (screen === "episodes") await click(".hero-actions .btn:last-child");
     }
-    if (["data","downloading"].includes(screen)) await click('[aria-label="Data & Storage"]');
-    if (screen === "settings") await click('[aria-label="Settings"]');
+    if (["data","downloading","relay","unpaired","removed"].includes(screen)) await click('[aria-label="Data & Storage"]');
+    if (["settings", "notices"].includes(screen)) await click('[aria-label="Settings"]');
+    if (screen === "notices") await click(".row-actions .btn:last-child");
     if (screen === "player") await click(".continue-card");
     if (screen === "wide") {
       const wait = () => {

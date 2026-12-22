@@ -84,7 +84,7 @@ impl Fixture {
         let bin = dir.join("bin");
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(&bin).unwrap();
-        let db = crate::db::AppDatabase::open(dir.join("data")).unwrap();
+        let db = crate::db::AppDatabase::open_in(dir.join("data")).unwrap();
         let host = Arc::new(FakeHost {
             bin,
             trashed: Mutex::default(),
@@ -419,7 +419,7 @@ fn nothing_outside_a_library_folder_is_served() {
     let pipe = f.root.join("pipe.mkv");
     assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
     f.episode(9, 1, &pipe, None);
-    let info = super::files::Info::of(&fs::metadata(&secret).unwrap());
+    let meta = fs::metadata(&secret).unwrap();
     for (i, path) in paths.iter().enumerate() {
         f.episode(i as i64 + 1, 1, path, None);
     }
@@ -428,7 +428,7 @@ fn nothing_outside_a_library_folder_is_served() {
         assert_eq!(client.get("library").await.json(), json!([]));
         for (i, path) in paths.iter().enumerate() {
             // Even with the id such a file would have.
-            let id = format!("{}-{}", i + 1, info.version(path.to_str().unwrap()));
+            let id = crate::portable::source_id(i as i64 + 1, path.to_str().unwrap(), &meta);
             let reply = client.get(&format!("episode/{id}/0")).await;
             assert!([409, 503].contains(&reply.status) && reply.body.is_empty(), "{path:?}");
             assert_ne!(client.get(&format!("removal/{id}")).await.status, 200, "{path:?}");
@@ -840,21 +840,6 @@ process.exit()
             assert_eq!(ours, expected, "{method} {path}");
         }
     });
-}
-
-/// File numbers above 2^53, which Node rounds.
-#[test]
-fn numbers_are_written_like_javascript() {
-    let values = [0.0, 1.5, 18446744073709551615u64 as f64, 1700000000123.4567, 1e-4, 9007199254740993u64 as f64, -1.25];
-    let ours: Vec<String> = values.iter().map(|v| super::files::number(*v)).collect();
-    assert_eq!(ours[2], "18446744073709552000");
-    if node_works() {
-        let bits: Vec<String> = values.iter().map(|v| v.to_bits().to_string()).collect();
-        let script = "const v = new DataView(new ArrayBuffer(8)); console.log(process.argv.slice(1).map(b => {
-            v.setBigUint64(0, BigInt(b)); return JSON.stringify(v.getFloat64(0)) }).join())";
-        let args: Vec<&str> = bits.iter().map(String::as_str).collect();
-        assert_eq!(String::from_utf8(node(script, &args)).unwrap().trim(), ours.join(","));
-    }
 }
 
 /// Against the real relay: `server/` in this repository, or KINOKOI_TEST_SERVER.

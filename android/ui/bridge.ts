@@ -122,7 +122,22 @@ export interface Transfer {
   online?: boolean;
 }
 
+/** The paired PC. The link itself, with its code, stays in the native layer. */
+export interface LinkEvent {
+  type: "link";
+  /** "lost" means the saved pairing can't be read any more. */
+  state: "none" | "paired" | "removed" | "lost";
+  name?: string;
+  route?: "lan" | "relay";
+  manage?: boolean;
+  /** A link was opened and waits for the user. */
+  offer?: { id: number; name: string; replaces?: string; busy: boolean; expired: boolean; error?: string };
+}
+export interface UpdateEvent { type: "update"; version?: string; hidden: boolean }
+
 export type NativeEvent =
+  | LinkEvent
+  | UpdateEvent
   | Removal
   | Analysis
   | Transfer
@@ -149,7 +164,9 @@ export type NativeAction =
   | { action: "skipWatched"; enabled: boolean }
   | { action: "assignCategory"; series: string; category: string }
   | { action: "ready" }
-  | { action: "update" }
+  | { action: "update" | "hideUpdate" }
+  | { action: "pasteLink" | "unpair" }
+  | { action: "pair" | "dismissPair"; id: number }
   | { action: "exit" }
   | { action: "addFolder" }
   | { action: "scan" }

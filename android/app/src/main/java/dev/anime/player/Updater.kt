@@ -7,23 +7,24 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.util.Base64
 import android.widget.Toast
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 import java.net.URL
-import java.security.KeyStore
 import java.security.MessageDigest
-import java.security.cert.CertificateFactory
-import javax.net.ssl.*
+import javax.net.ssl.HttpsURLConnection
 import kotlin.concurrent.thread
 
-internal data class TestBuild(val code: Int, val version: String, val size: Int, val sha: String) {
+internal data class Update(val code: Int, val version: String, val size: Int, val sha: String) {
     init {
         require(code > 0 && version.matches(Regex("[0-9.]{1,32}")))
         require(size in 1..128*1024*1024 && sha.matches(Regex("[a-f0-9]{64}")))
@@ -42,47 +43,80 @@ internal data class TestBuild(val code: Int, val version: String, val size: Int,
         }
         return digest.digest().joinToString("") { "%02x".format(it) } == sha
     }
+
+    /** Whether the file is a newer build of this same app, signed with the same key. */
+    @Suppress("DEPRECATION")
+    fun replaces(installed: PackageInfo, file: PackageInfo): Boolean =
+        file.packageName == installed.packageName && file.versionCode == code && file.versionName == version &&
+            file.versionCode > installed.versionCode &&
+            !installed.signatures.isNullOrEmpty() && installed.signatures.contentEquals(file.signatures)
+
+    companion object {
+        fun parse(text: String) = JSONObject(text)
+            .let { Update(it.getInt("code"), it.getString("version"), it.getInt("size"), it.getString("sha256")) }
+    }
 }
 
-internal object PrivateServer {
-    val tls by lazy {
-        val cert = CertificateFactory.getInstance("X.509").generateCertificate(
-            Base64.decode(BuildConfig.UPDATE_CERT, Base64.DEFAULT).inputStream())
-        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null)
-            setCertificateEntry("development PC", cert)
+/** Reads one file with normal certificate checks. A redirect counts as a failure, so no other host is ever asked. */
+internal fun fetchPublic(url: String, limit: Int, output: OutputStream, prepare: (HttpsURLConnection) -> Unit = {}) {
+    val connection = URL(url).openConnection() as HttpsURLConnection
+    try {
+        prepare(connection)
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        connection.connectTimeout = 8000
+        connection.readTimeout = 20000
+        if (connection.responseCode != 200) throw IOException("Server returned ${connection.responseCode}")
+        connection.inputStream.use { input ->
+            val buffer = ByteArray(65536)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > limit) throw IOException("File is larger than expected")
+                output.write(buffer, 0, count)
+            }
         }
-        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        trust.init(store)
-        SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }.socketFactory
+    } finally {
+        connection.disconnect()
+    }
+}
+
+/** At most one check a day. A clock that was set back doesn't stop them. */
+internal fun checkDue(now: Long, last: Long) = last > now || now - last >= 24 * 60 * 60 * 1000L
+
+internal class Updater(private val activity: Activity, private val onChange: () -> Unit) {
+    private var busy = false
+    private val prefs = activity.getSharedPreferences("updates", Context.MODE_PRIVATE)
+
+    /** A newer version that the last check found, unless the user closed the notice. */
+    val available: String? get() = prefs.getString("version", null)?.takeIf { prefs.getInt("code", 0) > BuildConfig.VERSION_CODE }
+    val hidden: Boolean get() = prefs.getInt("hidden", 0) >= prefs.getInt("code", 0)
+
+    fun hide() {
+        prefs.edit().putInt("hidden", prefs.getInt("code", 0)).apply()
+        onChange()
     }
 
-}
+    private fun latest(): Update {
+        val bytes = java.io.ByteArrayOutputStream()
+        fetchPublic(BuildConfig.SITE + "/android/latest.json", 4096, bytes)
+        return Update.parse(bytes.toString("UTF-8")).also {
+            prefs.edit().putInt("code", it.code).putString("version", it.version).apply()
+            activity.runOnUiThread(onChange)
+        }
+    }
 
-internal class TestUpdater(private val activity: Activity) {
-    private var busy = false
-    private fun fetch(path: String, limit: Int, output: java.io.OutputStream) {
-        val connection = URL(BuildConfig.UPDATE_URL + path).openConnection() as HttpsURLConnection
-        try {
-            connection.sslSocketFactory = PrivateServer.tls
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.connectTimeout = 8000
-            connection.readTimeout = 20000
-            require(connection.responseCode == 200)
-            connection.inputStream.use { input ->
-                val buffer = ByteArray(65536)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    require(total <= limit)
-                    output.write(buffer, 0, count)
-                }
-            }
-        } finally {
-            connection.disconnect()
+    /** The check at startup never interrupts. It only leaves a notice. */
+    fun checkQuietly() {
+        val now = System.currentTimeMillis()
+        if (!checkDue(now, prefs.getLong("checked", 0))) return
+        // Being offline doesn't use up today's check.
+        if (activity.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return
+        prefs.edit().putLong("checked", now).apply()
+        thread(name = "update-check") {
+            runCatching { latest() }.onFailure { android.util.Log.i("Updater", "No update information: ${it.javaClass.simpleName}") }
         }
     }
 
@@ -93,28 +127,22 @@ internal class TestUpdater(private val activity: Activity) {
         busy = true
         val dialog = AlertDialog.Builder(activity).setMessage(label).setCancelable(false)
             .setNegativeButton("Hide", null).show()
-        thread(name = "test-update") {
+        thread(name = "update") {
             val result = runCatching(work)
             activity.runOnUiThread {
                 busy = false
                 if (activity.isDestroyed || activity.isFinishing) return@runOnUiThread
                 dialog.dismiss()
                 result.onSuccess(done).onFailure {
-                    android.util.Log.w("TestUpdater", "Update failed", it)
-                    message("Update failed. Check Tailscale and the development PC, then retry.")
+                    android.util.Log.w("Updater", "Update failed", it)
+                    message("The update didn’t work. Check your internet connection and try again later.")
                 }
             }
         }
     }
 
     fun check() {
-        if (BuildConfig.UPDATE_URL.isEmpty()) return message("No test server configured.")
-        runTask("Checking for updates…", {
-            val bytes = java.io.ByteArrayOutputStream()
-            fetch("/latest.json", 4096, bytes)
-            val json = JSONObject(bytes.toString("UTF-8"))
-            TestBuild(json.getInt("code"), json.getString("version"), json.getInt("size"), json.getString("sha256"))
-        }) { build ->
+        runTask("Checking for updates…", ::latest) { build ->
             if (build.code <= BuildConfig.VERSION_CODE) {
                 message("Kinokoi ${BuildConfig.VERSION_NAME} is up to date.")
             } else {
@@ -127,7 +155,7 @@ internal class TestUpdater(private val activity: Activity) {
     }
 
     @Suppress("DEPRECATION")
-    private fun download(build: TestBuild) {
+    private fun download(build: Update) {
         val pm = activity.packageManager
         if (!pm.canRequestPackageInstalls()) {
             AlertDialog.Builder(activity).setMessage("Allow installs from Kinokoi, then return and tap Check for updates again.")
@@ -139,14 +167,12 @@ internal class TestUpdater(private val activity: Activity) {
         runTask("Downloading and verifying ${build.version}…", {
             val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
             val apk = File(dir, "latest.apk")
-            apk.outputStream().use { fetch("/latest.apk", build.size, it) }
+            apk.outputStream().use { fetchPublic(BuildConfig.SITE + "/android/latest.apk", build.size, it) }
             require(build.matches(apk))
             val flags = PackageManager.GET_SIGNATURES
             val installed = pm.getPackageInfo(activity.packageName, flags)
             val update = requireNotNull(pm.getPackageArchiveInfo(apk.path, flags))
-            require(update.packageName == installed.packageName && update.versionCode == build.code &&
-                update.versionName == build.version && update.versionCode > installed.versionCode)
-            require(!installed.signatures.isNullOrEmpty() && installed.signatures.contentEquals(update.signatures))
+            require(build.replaces(installed, update))
             install(apk)
         }) {}
     }
@@ -187,7 +213,7 @@ internal class TestUpdater(private val activity: Activity) {
                 }
                 context.unregisterReceiver(this)
                 if (status == PackageInstaller.STATUS_SUCCESS || status == PackageInstaller.STATUS_FAILURE_ABORTED) return
-                android.util.Log.w("TestUpdater", "Install failed: $status ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                android.util.Log.w("Updater", "Install failed: $status ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
                 message("Android refused the update (code $status). Check Play Protect and Auto Blocker.")
             }
         }

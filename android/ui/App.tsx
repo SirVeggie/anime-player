@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connect, post, type Episode, type Folder, type NativeEvent } from "./bridge";
 import { formatRemaining, groupSeries, isAvailable, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
-import { IconBack, IconCheck, IconClock, IconDownload, IconFolder, IconPlay, IconPlus, IconRefresh, IconSearch, IconTrash } from "./Icons";
+import { IconBack, IconCheck, IconClock, IconClose, IconDownload, IconFolder, IconPlay, IconPlus, IconRefresh, IconSearch, IconTrash } from "./Icons";
 import { DataPage, DownloadStatus, Nav, SettingsPage, type Tab } from "./Pages";
 import { DownloadSheet, placeNames, targetFor } from "./DownloadSheet";
 import { isRemoteOnly, unify } from "./unify";
 import { Poster, CategoryBar, sections } from "./Collection";
 import { Sheet } from "./Storage";
 import { SeriesSettings, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
-import type { Analysis, Removal, StorageEvent, Transfer } from "./bridge";
+import type { Analysis, LinkEvent, Removal, StorageEvent, Transfer, UpdateEvent } from "./bridge";
+import { PairDialog } from "./Pairing";
 import { Player, type PlayerSession } from "./Player";
 
 type Source = "all" | "local" | "pc";
@@ -46,6 +47,8 @@ export function App() {
   const remove = removeId ? library.episodes.find(ep => ep.id === removeId) : undefined;
   const downloaded = remove?.id.startsWith("pc-");
   const [menu, setMenu] = useState<SeriesMenu | null>(null);
+  const [link, setLink] = useState<LinkEvent>({ type: "link", state: "none" });
+  const [update, setUpdate] = useState<UpdateEvent>({ type: "update", hidden: true });
   const [review, setReview] = useState<Removal>();
   const [analysis, setAnalysis] = useState<Analysis>();
   const pending = useRef<{ id: string; files: LocalFiles } | null>(null);
@@ -56,9 +59,10 @@ export function App() {
     post({ action: "pc" });
   };
   // Back handling reads the latest UI state without re-installing the bridge.
-  const state = useRef({ seriesName, tab, picking, confirmForget, session, editing, remove, menu });
-  state.current = { seriesName, tab, picking, confirmForget, session, editing, remove, menu };
+  const state = useRef({ seriesName, tab, picking, confirmForget, session, editing, remove, menu, link });
+  state.current = { seriesName, tab, picking, confirmForget, session, editing, remove, menu, link };
   const playerBack = useRef<(() => boolean) | null>(null);
+  const pageBack = useRef<(() => boolean) | null>(null);
   const sheetBack = useRef<(() => boolean) | null>(null);
 
   const closePlayer = useCallback(() => {
@@ -97,6 +101,13 @@ export function App() {
       case "storage":
         setStorage(event);
         break;
+      case "link":
+        if (event.state === "removed" && state.current.link.state === "paired") setToast(`${event.name} removed this device. Pair it again in Data & Storage.`);
+        setLink(event);
+        break;
+      case "update":
+        setUpdate(event);
+        break;
       case "library":
         setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, version: event.version });
         break;
@@ -119,13 +130,15 @@ export function App() {
         break;
       case "back": {
         const s = state.current;
-        if (s.session) {
+        if (s.link.offer) post({ action: "dismissPair", id: s.link.offer.id });
+        else if (s.session) {
           if (!playerBack.current?.()) closePlayer();
         } else if (s.remove) setRemove(null);
         else if (s.menu) closeMenu();
         else if (s.editing) setEditing(false);
         else if (s.confirmForget) setConfirmForget(null);
         else if (s.picking) { if (!sheetBack.current?.()) setPicking(false); }
+        else if (pageBack.current?.()) break;
         else if (s.tab !== "library") setTab("library");
         else if (s.seriesName) setSeriesName(null);
         else post({ action: "exit" });
@@ -204,7 +217,7 @@ export function App() {
     const ep = list[idx] ?? null;
     // Never jump over an episode that isn't here.
     const next = idx >= 0 && idx + 1 < list.length && isAvailable(list[idx + 1]) ? list[idx + 1] : null;
-    return (
+    return <>
       <Player
         key={session.id}
         session={session}
@@ -216,17 +229,18 @@ export function App() {
         onNext={next ? () => play(next) : undefined}
         backRef={playerBack}
       />
-    );
+      {link.offer && <PairDialog key={link.offer.id} offer={link.offer} />}
+    </>;
   }
 
   return (
     <div className={library.dimAway === false ? "app no-dim" : "app"}>
-      <Nav tab={tab} busy={!!transfer.active} change={t => { if (t === tab && t === "library") setSeriesName(null); setTab(t); }}/>
+      <Nav tab={tab} busy={!!transfer.active} update={!!update.version} change={t => { if (t === tab && t === "library") setSeriesName(null); setTab(t); }}/>
       {tab === "data" ? (
-        <DataPage transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
+        <DataPage link={link} backRef={pageBack} transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
           refresh={refreshPc} resume={ids => download(ids, storage.destination)} forget={setConfirmForget}/>
       ) : tab === "settings" ? (
-        <SettingsPage version={library.version} dimAway={library.dimAway !== false}
+        <SettingsPage version={library.version} update={update.version} backRef={pageBack} dimAway={library.dimAway !== false}
           setDimAway={enabled => { setLibrary(l => ({ ...l, dimAway: enabled })); post({ action: "dimAway", enabled }); }} autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
           setSkipWatched={enabled => { setStorage(s => ({ ...s, skipWatched: enabled })); post({ action: "skipWatched", enabled }); }}/>
       ) : current ? (
@@ -246,9 +260,12 @@ export function App() {
           transfer={transfer}
           refresh={() => {
             if (library.folders.length) post({ action: "scan" });
-            if (!transfer.active && !transfer.loading) refreshPc();
+            if (link.state === "paired" && !transfer.active && !transfer.loading) refreshPc();
           }}
           onData={() => setTab("data")}
+          paired={link.state === "paired"}
+          update={update.hidden ? undefined : update.version}
+          onUpdate={() => setTab("settings")}
         />
       )}
 
@@ -321,6 +338,8 @@ export function App() {
           </div>
         </div>
       )}
+
+      {link.offer && <PairDialog key={link.offer.id} offer={link.offer} />}
 
       {toast && (
         <div className="toast" role="status" onClick={() => setToast(null)}>
@@ -418,6 +437,10 @@ function LibraryView(props: {
   transfer: Transfer;
   refresh: () => void;
   onData: () => void;
+  paired: boolean;
+  /** A newer version to mention, until the user closes the notice. */
+  update?: string;
+  onUpdate: () => void;
 }) {
   const { library, source, hideAway, transfer } = props;
   const [searching, setSearching] = useState(!!props.query);
@@ -441,10 +464,11 @@ function LibraryView(props: {
         <div className="empty-art"><IconFolder /></div>
         {library.scanning || transfer.loading ? <><div className="spinner" /><h2>Looking for videos…</h2></> : <>
           <h2>{library.scanError ? "Scan failed" : "Your library is empty"}</h2>
-          <p>{library.scanError ?? "Add a folder on this device, an SD card or a USB drive, or connect to your PC over Tailscale."}</p>
+          <p>{library.scanError ?? "Add a folder on this device, an SD card or a USB drive, or pair with Kinokoi on your PC."}</p>
           {transfer.online === false && transfer.message && <p>{transfer.message}</p>}
           <div className="row-actions">
-            <button className="btn" onClick={props.refresh}><IconRefresh /> Connect to PC</button>
+            {props.paired ? <button className="btn" onClick={props.refresh}><IconRefresh /> Connect to PC</button> :
+              <button className="btn" onClick={props.onData}>Pair a PC</button>}
             <button className="btn primary" onClick={() => post({ action: "addFolder" })}><IconPlus /> Add folder</button>
           </div>
         </>}
@@ -453,7 +477,7 @@ function LibraryView(props: {
   } else if (!series.length) {
     body = <div className="center-state empty">
       <h2>{words ? "No matches" : source === "local" ? "Nothing local" : "Nothing from the PC yet"}</h2>
-      <p>{words ? "Try another title or filter." : source === "local" ? "Download something, or connect a drive with videos." : "Turn on Tailscale and the PC, then refresh."}</p>
+      <p>{words ? "Try another title or filter." : source === "local" ? "Download something, or connect a drive with videos." : props.paired ? "Start Kinokoi on the PC, then refresh." : "Pair with Kinokoi on your PC in Data & Storage."}</p>
     </div>;
   } else {
     body = (
@@ -517,6 +541,10 @@ function LibraryView(props: {
           </button>
         </div>
       </header>
+      {props.update && <div className="notice">
+        <button className="notice-open" onClick={props.onUpdate}>Kinokoi {props.update} is available</button>
+        <button className="icon-btn" aria-label="Close" onClick={() => post({ action: "hideUpdate" })}><IconClose /></button>
+      </div>}
       <DownloadStatus t={transfer} open={props.onData}/>
       {!transfer.active && !!transfer.queued?.length && <button className="btn queue-link" onClick={props.onData}>Downloads stopped · {transfer.queued.length} pending · Review</button>}
       <div className="sources">
