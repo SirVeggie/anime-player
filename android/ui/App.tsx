@@ -337,6 +337,16 @@ function visible(ep: Episode, source: Source, hideAway: boolean): boolean {
   return source === "all" || (!isRemoteOnly(ep) && (!hideAway || isAvailable(ep)));
 }
 
+/** Download progress as a circle that fills clockwise. */
+function Ring({ value, label }: { value: number; label: string }) {
+  return <span className="slot" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(100 * value)}>
+    <svg className="ring" viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="9" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - 100 * Math.min(1, Math.max(0, value))} />
+    </svg>
+  </span>;
+}
+
 function availability(s: Series): string {
   if (!s.local) return "PC only";
   if (!s.playable) return "Drive not connected";
@@ -537,7 +547,7 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
                     <span className="muted small">{[status, where].filter(Boolean).join(" · ")}</span>
                   </span>
                 </button>
-                {active ? <span className="slot" role="status">{Math.floor(100 * (transfer.bytes ?? 0) / file!.size)}%</span> :
+                {active ? <Ring value={(transfer.bytes ?? 0) / file!.size} label={"Downloading " + ep.title} /> :
                   waiting ? <span className="slot"><IconClock /></span> :
                   !here && file ? <button className="icon-btn get" aria-label={"Download " + ep.title} onClick={() => fetch(ep)}><IconDownload /></button> :
                   here ? <button className="icon-btn quiet" disabled={ep.id.startsWith("pc-") && !!transfer.active}
