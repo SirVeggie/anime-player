@@ -245,7 +245,7 @@ class Library internal constructor(private val context: Context, private val pos
         artwork?.sources = first.values.toMap()
         val order = JSONArray(categories.getString("order", "[]"))
         overrides.all.values.distinct().sortedBy { it.toString() }.forEach { order.put(it) }
-        return JSONObject().put("categories", order).put("type", "library")
+        return JSONObject().put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
             .put("autoSkip", timing.getBoolean("auto", false)).put("folders", folders).put("episodes", episodes)
     }
 

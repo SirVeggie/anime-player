@@ -71,6 +71,8 @@ export interface LibraryEvent {
   scanning: boolean;
   scanError?: string;
   autoSkip?: boolean;
+  /** Installed app version. */
+  version?: string;
 }
 
 export interface PlayerEvent {

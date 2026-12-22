@@ -21,6 +21,7 @@ interface Library {
   scanning: boolean;
   scanError?: string;
   autoSkip?: boolean;
+  version?: string;
 }
 
 export function App() {
@@ -94,7 +95,7 @@ export function App() {
         setStorage(event);
         break;
       case "library":
-        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip });
+        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, version: event.version });
         break;
       case "player":
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
@@ -208,7 +209,7 @@ export function App() {
         <DataPage transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
           refresh={refreshPc} resume={ids => download(ids, storage.destination)} forget={setConfirmForget}/>
       ) : tab === "settings" ? (
-        <SettingsPage autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
+        <SettingsPage version={library.version} autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
           setSkipWatched={enabled => { setStorage(s => ({ ...s, skipWatched: enabled })); post({ action: "skipWatched", enabled }); }}/>
       ) : current ? (
         <SeriesView settings={() => setMenu("settings")} transfer={transfer} storage={storage} remove={setRemove} edit={() => setEditing(true)}

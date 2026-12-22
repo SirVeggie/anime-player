@@ -101,8 +101,8 @@ export function DataPage({ transfer: t, storage, folders, scanning, refresh, res
   </div>;
 }
 
-export function SettingsPage({ autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
-  autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
+export function SettingsPage({ version, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
+  version?: string; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
 }) {
   return <div className="view">
     <header className="topbar"><h1>Settings</h1></header>
@@ -117,6 +117,7 @@ export function SettingsPage({ autoSkip, setAutoSkip, skipWatched, setSkipWatche
       </section>
       <section>
         <h2 className="section-title">App</h2>
+        {version && <p className="version">Kinokoi <span className="muted">{version}</span></p>}
         <button className="btn" onClick={() => post({ action: "update" })}>Check for updates</button>
       </section>
     </main>

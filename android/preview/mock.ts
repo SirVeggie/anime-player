@@ -79,7 +79,7 @@ async function start() {
       category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
       updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
   });
-  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, autoSkip });
+  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, autoSkip, version:"0.0.0" });
   let paused = false;
   const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
