@@ -357,7 +357,7 @@ internal class Downloads(
                 }
                 if (action == "removeDownload") {
                     restore()
-                    emit(JSONObject().put("type","error").put("message","Some downloads could not be removed. Check On device."))
+                    emit(JSONObject().put("type","error").put("message","Some downloads could not be removed. Check Data & Storage."))
                 }
                 Log.w("Downloads", "Transfer failed", e)
                 if (action == "pc") {

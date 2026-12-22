@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { post, type Folder, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
-import { size } from "./format";
-import { IconPlus, IconRefresh, IconTrash, IconLibrary, IconStorage, IconSettings } from "./Icons";
+import { Poster } from "./Collection";
+import { naturalCompare, size } from "./format";
+import { IconChevron, IconPlus, IconRefresh, IconTrash, IconLibrary, IconStorage, IconSettings } from "./Icons";
 import { StorageLocation } from "./Storage";
 
 export type Tab = "library" | "data" | "settings";
@@ -30,15 +31,29 @@ export function DownloadStatus({ t, open }: { t: Transfer; open?: () => void }) 
   </div>;
 }
 
+/** Downloads in app storage by series, largest first. */
+function savedSeries(files: NonNullable<Transfer["saved"]>) {
+  const groups = new Map<string, typeof files>();
+  for (const f of files) groups.set(f.series, [...groups.get(f.series) ?? [], f]);
+  return [...groups].map(([name, list]) => ({
+    name, bytes: list.reduce((sum, f) => sum + f.bytes, 0),
+    files: list.sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || naturalCompare(a.name, b.name)),
+  })).sort((a, b) => b.bytes - a.bytes);
+}
+
 export function DataPage({ transfer: t, storage, folders, scanning, refresh, resume, forget }: {
   transfer: Transfer; storage: StorageEvent; folders: Folder[]; scanning: boolean;
   refresh: () => void; resume: (ids: string[]) => void; forget: (f: Folder) => void;
 }) {
-  const [remove, setRemove] = useState<RemoteFile | null>(null);
+  const [remove, setRemove] = useState<{ title: string; ids: string[] } | null>(null);
+  const [open, setOpen] = useState("");
+  const saved = savedSeries(t.saved ?? []);
   const files = new Map(t.catalog?.map(f => [f.id, f]));
   const queue = (t.queued ?? []).filter(id => id !== t.active);
   const offset = new Map(t.series?.map(s => [s.series, s.offset ?? 0]));
-  const label = (f: RemoteFile) => f.number == null ? f.name : `${f.series} · Episode ${f.number - (offset.get(f.series) ?? 0)}`;
+  const episode = (f: RemoteFile) => f.number == null ? f.name : `Episode ${f.number - (offset.get(f.series) ?? 0)}`;
+  const label = (f: RemoteFile) => f.number == null ? f.name : `${f.series} · ${episode(f)}`;
+  const posters = new Map(t.series?.map(s => [s.series, s.poster]));
   const place = (id: string) => storage.locations.find(l => l.id === (t.targets?.[id] ?? "app"))?.name;
   const connected = t.online === true;
   return <div className="view">
@@ -81,20 +96,36 @@ export function DataPage({ transfer: t, storage, folders, scanning, refresh, res
         </div>
       </section>
       {!!t.saved?.length && <section>
-        <h2 className="section-title">In app storage <span className="count">{t.saved.length}</span></h2>
-        <ul className="queue">{t.saved.map(f => <li key={f.id} className="saved-row">
-          <span className="location-text"><span className="ellipsis">{label(f)}</span>
-            <small>{f.complete ? size(f.size) : `${size(f.bytes)} of ${size(f.size)} downloaded`}</small></span>
-          <button className="icon-btn" disabled={!!t.active} aria-label={"Remove " + f.name} onClick={() => setRemove(f)}><IconTrash/></button>
-        </li>)}</ul>
+        <h2 className="section-title">In app storage <span className="count">{size(saved.reduce((sum, s) => sum + s.bytes, 0))}</span></h2>
+        <ul className="saved">{saved.map(s => {
+          const partial = s.files.filter(f => !f.complete).length;
+          const expanded = open === s.name;
+          return <li key={s.name}>
+            <div className="saved-row">
+              <button className="saved-open" aria-expanded={expanded} onClick={() => setOpen(expanded ? "" : s.name)}>
+                <Poster name={s.name} poster={posters.get(s.name)} pc={connected} small/>
+                <span className="location-text"><span>{s.name}</span>
+                  <small>{s.files.length} episode{s.files.length === 1 ? "" : "s"} · {size(s.bytes)}{partial > 0 && ` · ${partial} unfinished`}</small></span>
+                <IconChevron/>
+              </button>
+              <button className="icon-btn" disabled={!!t.active} aria-label={`Remove all of ${s.name}`}
+                onClick={() => setRemove({ title: s.files.length === 1 ? label(s.files[0]) : `All ${s.files.length} episodes of ${s.name}`, ids: s.files.map(f => f.id) })}><IconTrash/></button>
+            </div>
+            <div className="saved-files" inert={!expanded}><ul>{s.files.map(f => <li key={f.id} className="saved-row">
+              <span className="location-text"><span className="ellipsis">{episode(f)}</span>
+                <small>{f.complete ? size(f.size) : `${size(f.bytes)} of ${size(f.size)} downloaded`}</small></span>
+              <button className="icon-btn" disabled={!!t.active} aria-label={"Remove " + f.name} onClick={() => setRemove({ title: label(f), ids: [f.id] })}><IconTrash/></button>
+            </li>)}</ul></div>
+          </li>;
+        })}</ul>
       </section>}
     </main>
     {remove && <div className="dialog-backdrop" onClick={() => setRemove(null)}>
       <div className="dialog" role="alertdialog" onClick={e => e.stopPropagation()}>
-        <h3>Remove from this device?</h3><p>{remove.name}</p><p>The PC copy and watch progress will stay.</p>
+        <h3>Remove from this device?</h3><p>{remove.title}</p><p>The PC copy and watch progress will stay.</p>
         <div className="dialog-actions">
           <button className="btn" onClick={() => setRemove(null)}>Cancel</button>
-          <button className="btn danger" onClick={() => { post({ action: "removeDownload", ids: [remove.id] }); setRemove(null); }}>Remove</button>
+          <button className="btn danger" onClick={() => { post({ action: "removeDownload", ids: remove.ids }); setRemove(null); }}>Remove</button>
         </div>
       </div>
     </div>}
