@@ -179,7 +179,8 @@ Uploads and watch-progress sync are not supported.
 Run `node --test android/*.test.mjs` to check the HTTP routes against a
 temporary SQLite database and media fixtures, and the episode selection rules.
 The Gradle unit tests run the link against a local TLS server and a small relay,
-once with Conscrypt and once with the JDK's TLS.
+once with Conscrypt and once with the JDK's TLS. With Node on the path they also run it through
+the real relay in `server`, on a local port.
 
 ## Series settings and PC actions
 

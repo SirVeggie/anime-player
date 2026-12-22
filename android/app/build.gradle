@@ -81,6 +81,8 @@ tasks.withType(Test).configureEach {
     jvmArgs '--add-opens=java.base/java.net=ALL-UNNAMED'
     systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
     systemProperty 'user.home', gradle.gradleUserHomeDir.absolutePath
+    // RealRelayTest runs the server from this repository, or from -Pkinokoi.server=/path/to/server.
+    systemProperty 'kinokoi.server', providers.gradleProperty('kinokoi.server').getOrElse(rootProject.file('../server').absolutePath)
 }
 
 // Without the key a release could never update an existing install, so don't build one.
