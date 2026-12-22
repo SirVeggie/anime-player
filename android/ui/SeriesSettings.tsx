@@ -60,7 +60,7 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
   </div>;
   return <div className="series-settings">
     <strong>Openings &amp; endings</strong>
-    <label>Auto-skip in every series<input type="checkbox" checked={autoSkip}
+    <label>Auto-skip in every series<input type="checkbox" role="switch" checked={autoSkip}
       onChange={e => setAutoSkip(e.target.checked)}/></label>
     <p>{marked} of {series.episodes.length} episodes have OP/ED markers.</p>
     {job && <p role="status">{job.message}</p>}

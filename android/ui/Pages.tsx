@@ -126,5 +126,5 @@ export function SettingsPage({ version, autoSkip, setAutoSkip, skipWatched, setS
 
 function Check({ label, note, on, change }: { label: string; note: string; on: boolean; change: (on: boolean) => void }) {
   return <label className="check-row"><span className="location-text"><span>{label}</span><small>{note}</small></span>
-    <input type="checkbox" checked={on} onChange={e => change(e.target.checked)}/></label>;
+    <input type="checkbox" role="switch" checked={on} onChange={e => change(e.target.checked)}/></label>;
 }
