@@ -6,12 +6,10 @@ import android.graphics.BitmapFactory
 import org.json.JSONArray
 import java.io.File
 import java.io.InputStream
-import java.net.URL
 import java.util.concurrent.Executors
-import javax.net.ssl.HttpsURLConnection
 
 /** The local library reads disk only. PC browsing and downloads populate this cache. */
-internal class Posters(context: Context) {
+internal class Posters(context: Context, private val link: PcLink) {
     private val dir = File(context.filesDir, "posters").apply { mkdirs() }
     private val key = Regex("[0-9a-f]{64}")
     private val locks = Array(4) { Any() }
@@ -42,28 +40,18 @@ internal class Posters(context: Context) {
     fun has(id: String) = key.matches(id) && File(dir, id).isFile
     fun add(id: String, bytes: ByteArray) {
         if (!key.matches(id)) return
-        synchronized(locks[id.hashCode() and 3]) {
-            if (!has(id)) runCatching { store(File(dir, id), bytes) }
-        }
+        // Never waits for a download of the same cover. The library, and with it playback, runs on this thread.
+        if (!has(id)) runCatching { store(File(dir, id), bytes) }
     }
 
     private fun fetch(file: File) {
-        val client = URL(BuildConfig.UPDATE_URL + "/pc/poster/" + file.name).openConnection() as HttpsURLConnection
-        try {
-            client.sslSocketFactory = PrivateServer.tls
-            client.instanceFollowRedirects = false
-            client.connectTimeout = 5000
-            client.readTimeout = 12000
-            client.setRequestProperty("Accept-Encoding", "identity")
-            require(client.responseCode == 200 && client.contentLength in 1..4*1024*1024)
-            val bytes = ByteArray(client.contentLength)
-            java.io.DataInputStream(client.inputStream).use { it.readFully(bytes) }
-            store(file, bytes)
-        } finally { client.disconnect() }
+        val reply = link.request(Request("/pc/poster/" + file.name, 4 * 1024 * 1024, timeout = 12_000), eager = false)
+        require(reply.code == 200 && reply.body.isNotEmpty())
+        store(file, reply.body)
     }
 
     private fun store(file: File, bytes: ByteArray) {
-        val tmp = File(dir, file.name + ".tmp")
+        val tmp = File.createTempFile("cover", ".tmp", dir)
         try {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)

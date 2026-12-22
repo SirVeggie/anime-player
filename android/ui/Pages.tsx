@@ -1,17 +1,19 @@
-import { useState } from "react";
-import { post, type Folder, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
+import { useEffect, useState, type MutableRefObject } from "react";
+import { post, type Folder, type LinkEvent, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
 import { Poster } from "./Collection";
 import { naturalCompare, size } from "./format";
 import { IconChevron, IconPlus, IconRefresh, IconTrash, IconLibrary, IconStorage, IconSettings } from "./Icons";
 import { StorageLocation } from "./Storage";
+import { PcSection } from "./Pairing";
+import { Notices } from "./Notices";
 
 export type Tab = "library" | "data" | "settings";
 
-export function Nav({ tab, change, busy }: { tab: Tab; change: (t: Tab) => void; busy: boolean }) {
+export function Nav({ tab, change, busy, update }: { tab: Tab; change: (t: Tab) => void; busy: boolean; update: boolean }) {
   const items = [["library", "Library", <IconLibrary/>], ["data", "Data & Storage", <IconStorage/>], ["settings", "Settings", <IconSettings/>]] as const;
   return <nav className="nav" aria-label="Main">
     {items.map(([id, label, icon]) => <button key={id} aria-current={tab === id ? "page" : undefined} aria-label={label} onClick={() => change(id)}>
-      <span className="nav-icon">{icon}{id === "data" && busy && <i className="dot"/>}</span><small>{label}</small>
+      <span className="nav-icon">{icon}{id === "data" && busy && <i className="dot"/>}{id === "settings" && update && <i className="dot still"/>}</span><small>{label}</small>
     </button>)}
   </nav>;
 }
@@ -41,8 +43,8 @@ function savedSeries(files: NonNullable<Transfer["saved"]>) {
   })).sort((a, b) => b.bytes - a.bytes);
 }
 
-export function DataPage({ transfer: t, storage, folders, scanning, refresh, resume, forget }: {
-  transfer: Transfer; storage: StorageEvent; folders: Folder[]; scanning: boolean;
+export function DataPage({ link, backRef, transfer: t, storage, folders, scanning, refresh, resume, forget }: {
+  link: LinkEvent; backRef: MutableRefObject<(() => boolean) | null>; transfer: Transfer; storage: StorageEvent; folders: Folder[]; scanning: boolean;
   refresh: () => void; resume: (ids: string[]) => void; forget: (f: Folder) => void;
 }) {
   const [remove, setRemove] = useState<{ title: string; ids: string[] } | null>(null);
@@ -72,14 +74,7 @@ export function DataPage({ transfer: t, storage, folders, scanning, refresh, res
           </div>
         </>}
       </section>
-      <section>
-        <h2 className="section-title">PC library</h2>
-        <div className="folder-row pc-link">
-          <span className="location-text"><span><i className={connected ? "light on" : "light"}/>{t.loading ? "Connecting…" : connected ? "Connected" : "Not connected"}</span>
-            <small>{t.catalog ? `${t.series?.length ?? 0} series${connected ? "" : " from the last visit"}` : "Turn on Tailscale and the PC, then refresh."}</small></span>
-          <button className="icon-btn" aria-label="Refresh PC library" disabled={!!t.active || !!t.loading} onClick={refresh}><IconRefresh/></button>
-        </div>
-      </section>
+      <PcSection link={link} transfer={t} refresh={refresh} backRef={backRef}/>
       <section>
         <h2 className="section-title">Storage</h2>
         <ul className="folder-list">
@@ -132,9 +127,15 @@ export function DataPage({ transfer: t, storage, folders, scanning, refresh, res
   </div>;
 }
 
-export function SettingsPage({ version, dimAway, setDimAway, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
-  version?: string; dimAway: boolean; setDimAway: (on: boolean) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
+export function SettingsPage({ version, update, backRef, dimAway, setDimAway, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
+  version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
 }) {
+  const [notices, setNotices] = useState(false);
+  useEffect(() => {
+    backRef.current = () => { if (notices) setNotices(false); return notices; };
+    return () => { backRef.current = null; };
+  }, [notices, backRef]);
+  if (notices) return <Notices back={() => setNotices(false)}/>;
   return <div className="view">
     <header className="topbar"><h1>Settings</h1></header>
     <main className="scroll page">
@@ -153,7 +154,11 @@ export function SettingsPage({ version, dimAway, setDimAway, autoSkip, setAutoSk
       <section>
         <h2 className="section-title">App</h2>
         {version && <p className="version">Kinokoi <span className="muted">{version}</span></p>}
-        <button className="btn" onClick={() => post({ action: "update" })}>Check for updates</button>
+        {update && <p className="version">Version {update} is available.</p>}
+        <div className="row-actions start">
+          <button className={update ? "btn primary" : "btn"} onClick={() => post({ action: "update" })}>{update ? "Update" : "Check for updates"}</button>
+          <button className="btn" onClick={() => setNotices(true)}>Open source notices</button>
+        </div>
       </section>
     </main>
   </div>;

@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
     private val worker = Executors.newSingleThreadScheduledExecutor()
-    private val posters by lazy { Posters(applicationContext) }
+    private val link by lazy { PcLink.get(this) }
+    private val posters by lazy { Posters(applicationContext, link) }
     private val artwork by lazy { Artwork(contentResolver) }
     private val catalog = lazy { Library(applicationContext, posters) }
     private val library by catalog
@@ -89,13 +90,80 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 Intent.ACTION_MEDIA_REMOVED, Intent.ACTION_MEDIA_BAD_REMOVAL)) addAction(action)
             addDataScheme("file")
         })
+        link.listener = linkChanged
+        link.onNetwork = networkChanged
+        // A restored activity still carries the link it was once opened with.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) openLink(intent)
         web.loadUrl("https://appassets.androidplatform.net/index.html")
         worker.scheduleWithFixedDelay({ guarded { playback?.tick() } }, 250, 300, TimeUnit.MILLISECONDS)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openLink(intent)
+    }
+
+    private val linkChanged: () -> Unit = { emit(link.state()) }
+    // What is reachable changes with the network. Playback and downloads aren't disturbed for it.
+    private val networkChanged: () -> Unit = {
+        runOnUiThread { if (!isDestroyed && ready && link.paired && !downloading && !watching) refreshPc() }
+    }
+    private var linkError: String? = null
+
+    /** A kinokoi://pair link. The UI shows it as a question, and nothing is contacted before the user agrees. */
+    private fun openLink(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val text = intent.dataString ?: return
+        intent.data = null
+        try {
+            link.offer(text)
+        } catch (e: BadLink) {
+            if (ready) fileError(e.message!!) else linkError = e.message
+        }
+    }
+
+    // The link goes from the clipboard straight to the parser, so the page never holds the code.
+    private fun pasteLink() {
+        val clip = getSystemService(ClipboardManager::class.java).primaryClip
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        try {
+            link.offer(text?.takeIf { it.length <= 8192 }.orEmpty())
+        } catch (_: BadLink) {
+            fileError("No valid pairing link on the clipboard. Copy the link from the PC and try again.")
+        }
+    }
+
+    private fun refreshPc() = transfers.value.handle(JSONObject().put("action", "pc").put("quiet", true))
+
+    private fun pair(id: Int) {
+        val name = android.provider.Settings.Global.getString(contentResolver, "device_name")
+            ?: "${Build.MANUFACTURER} ${Build.MODEL}"
+        val device = runCatching { PairingLink.cleanName(name) }.getOrDefault("Android device")
+        kotlin.concurrent.thread(name = "pair") {
+            val replaced = link.pair(id, device) ?: return@thread
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (replaced) forgetPc()
+                refreshPc()
+            }
+        }
+    }
+
+    private fun forgetPc() {
+        transfers.value.forgetPc()
+        enqueue { pcLibrary = null }
+    }
+
+    private fun emitUpdate() = emit(JSONObject().put("type", "update").put("version", updater.available).put("hidden", updater.hidden))
+
     // Only the bundled, read-only Vite output can reach the bridge.
     private inner class LocalAssets : WebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+        // The notices link to source code. Those open in the browser, never in here.
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.hasGesture() && request.url.scheme == "https" && request.url.host == "github.com")
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+            return true
+        }
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
             val url = request.url
             val path = url.path.orEmpty().removePrefix("/")
@@ -256,7 +324,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private val transfers = lazy {
-        Downloads(applicationContext, ::emit, onBrowse = { data ->
+        Downloads(applicationContext, link, ::emit, onBrowse = { data ->
             enqueue {
                 pcLibrary = data
                 library.updateCategories(data)
@@ -283,7 +351,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         })
     }
 
-    private val updater by lazy { TestUpdater(this) }
+    private val updater by lazy { Updater(this, ::emitUpdate) }
 
     private var initialVolume = 0
 
@@ -298,10 +366,26 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 ready = true
                 enqueue { recover() }
                 drivesChanged()
-                if (BuildConfig.UPDATE_URL.isNotEmpty())
-                    transfers.value.handle(JSONObject().put("action", "pc").put("quiet", true))
+                emit(link.state())
+                linkError?.let(::fileError)
+                linkError = null
+                if (link.paired) refreshPc()
+                emitUpdate()
+                updater.checkQuietly()
             }
-            "removal", "analysis", "pc", "download", "stopDownloads", "removeDownload", "storage", "destination", "skipWatched", "clearQueue" -> transfers.value.handle(message)
+            "pasteLink" -> pasteLink()
+            "pair" -> pair(message.getInt("id"))
+            "dismissPair" -> link.dismiss(message.getInt("id"))
+            "unpair" -> try {
+                link.unpair()
+                forgetPc()
+            } catch (e: IllegalStateException) { fileError(e.message!!) }
+            "hideUpdate" -> updater.hide()
+            "pc" -> {
+                link.restart(onlyRelay = true)
+                transfers.value.handle(message)
+            }
+            "removal", "analysis", "download", "stopDownloads", "removeDownload", "storage", "destination", "skipWatched", "clearQueue" -> transfers.value.handle(message)
             "autoSkip" -> enqueue {
                 library.setAutoSkip(message.getBoolean("enabled"))
                 snapshot()
@@ -486,6 +570,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        // A new activity may already have taken over.
+        if (link.listener === linkChanged) link.listener = null
+        if (link.onNetwork === networkChanged) link.onNetwork = null
         if (transfers.isInitialized()) transfers.value.close()
         unregisterReceiver(noisy)
         unregisterReceiver(drives)

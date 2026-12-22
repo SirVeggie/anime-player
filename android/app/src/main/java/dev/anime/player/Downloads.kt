@@ -7,12 +7,10 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.concurrent.Executors
-import javax.net.ssl.HttpsURLConnection
 
 internal const val CHUNK = 8 * 1024 * 1024
 private val pcId = Regex("[1-9][0-9]{0,14}-[a-f0-9]{64}")
@@ -109,6 +107,7 @@ internal fun checkSpace(free: Long, used: Long, remaining: Long, budget: Long, r
 
 internal class Downloads(
     context: Context,
+    private val link: PcLink,
     private val emit: (JSONObject) -> Unit,
     private val onBrowse: (JSONObject) -> Unit,
     private val restoreIndex: (List<Pair<JSONObject, File>>) -> Unit,
@@ -138,7 +137,7 @@ internal class Downloads(
     private var catalog = emptyMap<String, JSONObject>()
     @Volatile private var stop = false
     @Volatile private var closed = false
-    @Volatile private var connection: HttpsURLConnection? = null
+    @Volatile private var call: Cancel? = null
 
     private fun state(message: String = "") = JSONObject().put("type", "transfer")
         .put("message", message).put("online", online).put("targets", JSONObject(targets.toMap()))
@@ -207,45 +206,47 @@ internal class Downloads(
         }
 
     private fun requestOnce(path: String, expected: Int? = null, detect: Boolean = false, token: String? = null): ByteArray {
-        val client = URL(BuildConfig.UPDATE_URL + path).openConnection() as HttpsURLConnection
-        connection = client
+        val headers = mutableMapOf<String, String>()
+        if (token != null) {
+            require(token.matches(Regex("[0-9a-f]{64}")))
+            headers["X-Anime-Action"] = "trash"
+            headers["X-Confirm-Series"] = token
+        }
+        if (detect) headers["X-Anime-Action"] = "detect"
+        val cancel = Cancel()
+        call = cancel
         try {
-            if (token != null) {
-                require(token.matches(Regex("[0-9a-f]{64}")))
-                client.requestMethod = "POST"
-                client.setRequestProperty("X-Anime-Action", "trash")
-                client.setRequestProperty("X-Confirm-Series", token)
-            }
-            if (detect) {
-                client.requestMethod = "POST"
-                client.setRequestProperty("X-Anime-Action", "detect")
-            }
-            client.sslSocketFactory = PrivateServer.tls
-            client.instanceFollowRedirects = false
-            client.useCaches = false
-            client.connectTimeout = 10000
-            client.readTimeout = 45000
-            client.setRequestProperty("Accept-Encoding", "identity")
-            when (client.responseCode) {
+            val reply = link.request(Request(path, expected ?: (16 * 1024 * 1024), post = headers.isNotEmpty(), headers = headers), cancel)
+            when (reply.code) {
                 422 -> error("At least two episodes are needed on the PC.")
                 423 -> error("Analysis is in progress. Try again later.")
-                403 -> error("This device is not allowed on the PC.")
+                403 -> error("The PC doesn’t let this device do that. On the PC, open Settings, Phone access and allow it to manage the library.")
                 409 -> error("File changed on the PC. Refresh the list.")
                 200 -> Unit
-                in 500..599 -> throw IOException("PC returned ${client.responseCode}")
-                else -> error("PC returned ${client.responseCode}. Refresh the list.")
+                in 500..599 -> throw IOException("PC returned ${reply.code}")
+                else -> error("PC returned ${reply.code}. Refresh the list.")
             }
-            val length = client.contentLength
-            require(if (expected != null) length == expected else length in 2..16*1024*1024)
-            val data = ByteArray(length)
-            java.io.DataInputStream(client.inputStream).use { it.readFully(data) }
+            require(if (expected != null) reply.body.size == expected else reply.body.size >= 2)
             if (expected != null) try {
-                verifyChunk(data, client.getHeaderField("X-Chunk-SHA256") ?: "")
+                verifyChunk(reply.body, reply["x-chunk-sha256"] ?: "")
             } catch (e: IllegalArgumentException) { throw IOException("Chunk verification failed", e) }
-            return data
-        } finally {
-            client.disconnect()
-            connection = null
+            return reply.body
+        } finally { call = null }
+    }
+
+    /** Drops everything that only the paired PC could serve. Downloads and partial files stay. */
+    fun forgetPc() {
+        stop = true
+        disconnect()
+        worker.execute {
+            if (closed) return@execute
+            queue.clear()
+            targets.clear()
+            catalog = emptyMap()
+            seriesInfo.clear()
+            cache.delete()
+            online = null
+            emit(state().put("catalog", JSONArray()).put("series", JSONArray()).put("saved", JSONArray(saved())))
         }
     }
 
@@ -288,6 +289,11 @@ internal class Downloads(
                     }
                     "pc" -> {
                         // The check at startup shouldn't hold up downloads while the PC is away.
+                        if (source == null) {
+                            val cancel = Cancel()
+                            call = cancel
+                            try { link.hello(cancel) } finally { call = null }
+                        }
                         val text = String(if (message.optBoolean("quiet")) source?.invoke("/pc/browse", null) ?: requestOnce("/pc/browse")
                             else request("/pc/browse"), Charsets.UTF_8)
                         online = true
@@ -358,7 +364,7 @@ internal class Downloads(
                 if (action == "download") synchronized(queue) { running = false }
                 if (action == "analysis" || action == "removal") {
                     emit(JSONObject().put("type",action).put("state","failed").put("id",message.getString("id"))
-                        .put("message", if (e is IllegalStateException) e.message else "Check the PC library and Tailscale. The request could not be verified."))
+                        .put("message", if (e is IllegalStateException) e.message else "Couldn’t reach the PC. Refresh the library to see what happened."))
                     return@execute
                 }
                 if (action == "removeDownload") {
@@ -373,11 +379,12 @@ internal class Downloads(
                 report(when {
                     stop && action == "download" -> "Paused. Select unfinished episodes to resume."
                     e is IllegalStateException -> e.message ?: "Transfer failed"
+                    e is Unreachable -> e.message ?: "Couldn’t reach your PC."
                     e is IllegalArgumentException -> "Verification failed. Refresh and retry."
-                    e is java.net.SocketTimeoutException -> "Connection timed out. Check Tailscale and retry."
+                    e is java.net.SocketTimeoutException -> "The PC took too long to answer. Try again."
                     e is IOException && e.message?.startsWith("PC returned") == true -> "${e.message} after retries. Check the PC library."
                     e is IOException && e.message == "Chunk verification failed" -> "Verification failed after retries. Resume to try again."
-                    else -> "Check Tailscale, PC availability and storage, then retry."
+                    else -> "The connection or the storage failed. Check both, then retry."
                 })
             }
         }
@@ -512,6 +519,6 @@ internal class Downloads(
     }
 
     private fun disconnect() {
-        connection?.let { client -> kotlin.concurrent.thread { client.disconnect() } }
+        call?.let { running -> kotlin.concurrent.thread { running.cancel() } }
     }
 }

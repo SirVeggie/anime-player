@@ -3,6 +3,18 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.1.21'
 }
 
+// The public server. Override with -Pkinokoi.site=https://…
+def site = providers.gradleProperty('kinokoi.site').get().trim()
+if (!(site ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) throw new GradleException("kinokoi.site must be an https origin without a trailing slash, not '$site'")
+
+// Machine-local settings come from -P or the ignored android/local.properties.
+def local = new Properties()
+def localFile = rootProject.file('local.properties')
+if (localFile.exists()) localFile.withInputStream { local.load(it) }
+def machine = { String name -> providers.gradleProperty(name).orNull ?: local.getProperty(name) }
+// Current installs are signed with this key. Another one can't update them.
+def keystore = rootProject.file(machine('kinokoi.keystore') ?: '../.android.local/user/debug.keystore')
+
 android {
     namespace 'dev.anime.player'
     compileSdk 36
@@ -14,21 +26,20 @@ android {
         targetSdk 36
         versionCode 20
         versionName '0.6.7'
+        buildConfigField 'String', 'SITE', '"' + site + '"'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildFeatures { buildConfig true }
-    buildTypes {
-        debug {
-            def feed = rootProject.file('../.android.local/updates')
-            def cert = new File(feed, 'cert.pem')
-            def url = new File(feed, 'url')
-            buildConfigField 'String', 'UPDATE_URL', '"' + (url.exists() ? url.text.trim() : '') + '"'
-            buildConfigField 'String', 'UPDATE_CERT', '"' + (cert.exists() ? cert.bytes.encodeBase64() : '') + '"'
-        }
+    signingConfigs {
         release {
-            buildConfigField 'String', 'UPDATE_URL', '""'
-            buildConfigField 'String', 'UPDATE_CERT', '""'
+            storeFile keystore
+            storePassword machine('kinokoi.keystore.password') ?: 'android'
+            keyAlias machine('kinokoi.key.alias') ?: 'androiddebugkey'
+            keyPassword machine('kinokoi.key.password') ?: 'android'
         }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.release }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
@@ -66,6 +77,20 @@ tasks.configureEach {
 
 tasks.withType(Test).configureEach {
     maxParallelForks = 3
+    // Conscrypt's desktop build reads host names by reflection. Only the TLS tests need it.
+    jvmArgs '--add-opens=java.base/java.net=ALL-UNNAMED'
     systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
     systemProperty 'user.home', gradle.gradleUserHomeDir.absolutePath
+}
+
+// Without the key a release could never update an existing install, so don't build one.
+def checkKey = tasks.register('checkReleaseKey') {
+    def file = keystore
+    doLast {
+        if (!file.isFile()) throw new GradleException("The release signing key is missing: $file\n" +
+            "Set kinokoi.keystore in android/local.properties to the keystore that signed the installed app.")
+    }
+}
+tasks.configureEach {
+    if (name == 'validateSigningRelease' || name == 'preReleaseBuild') dependsOn checkKey
 }

@@ -855,3 +855,12 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .saved-files ul { min-height: 0; overflow: hidden; }
 .saved-files li { padding: 2px 4px 2px 60px; }
 @media (prefers-reduced-motion: reduce) { .saved-files, .saved-open > svg { transition: none; } }
+
+.dot.still { animation: none; }
+.row-actions.start { justify-content: flex-start; }
+.dialog p.warning { color: var(--danger); }
+.notice { display: flex; align-items: center; flex: none; margin: 0 var(--gutter) 10px; padding-left: 14px; border-radius: var(--radius-lg); background: var(--accent-grad); }
+.notice-open { flex: 1; min-width: 0; min-height: 44px; text-align: left; color: var(--focus-color); overflow-wrap: anywhere; }
+.notices section { line-height: 1.5; overflow-wrap: anywhere; }
+.notices p + p { margin-top: 8px; }
+.notices a { color: var(--focus-color); }
