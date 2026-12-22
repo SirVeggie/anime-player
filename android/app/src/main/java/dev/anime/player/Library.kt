@@ -34,8 +34,9 @@ class Library(private val context: Context) {
 
     private val timing = context.getSharedPreferences("op-ed", Context.MODE_PRIVATE)
 
-    fun setAutoSkip(series: String, enabled: Boolean) {
-        timing.edit().putBoolean("auto:$series", enabled).apply()
+    /** One switch for every series, like the desktop player. */
+    fun setAutoSkip(enabled: Boolean) {
+        timing.edit().putBoolean("auto", enabled).apply()
     }
 
     // Only match imported videos by unambiguous filenames in both libraries.
@@ -183,7 +184,6 @@ class Library(private val context: Context) {
                 episodes.put(JSONObject().put("art", source.first)
                     .put("pcId", if (id.startsWith("pc-")) id.removePrefix("pc-") else timing.getString("pc:$id", null))
                     .put("pcSeries", if (id.startsWith("pc-")) series else timing.getString("title:$id", null))
-                    .put("autoSkip", timing.getBoolean("auto:$series", false))
                     .put("segments", JSONArray(timing.getString("segments:$id", "[]")))
                     .put("filePath", roots[c.getString(9)]?.let { "$it/${c.getString(8)}" })
                     .put("writable", c.getString(9) in writable)
@@ -198,7 +198,8 @@ class Library(private val context: Context) {
         artwork?.sources = first.values.toMap()
         val order = JSONArray(categories.getString("order", "[]"))
         overrides.all.values.distinct().sortedBy { it.toString() }.forEach { order.put(it) }
-        return JSONObject().put("categories", order).put("type", "library").put("folders", folders).put("episodes", episodes)
+        return JSONObject().put("categories", order).put("type", "library")
+            .put("autoSkip", timing.getBoolean("auto", false)).put("folders", folders).put("episodes", episodes)
     }
 
     // Private downloads have no SAF folder. Rescans only touch user-selected trees.

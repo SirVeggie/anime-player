@@ -10,10 +10,11 @@ export function removeLocal(files: LocalFiles) {
   if (files.downloads.length) post({ action: "removeDownload", ids: files.downloads });
 }
 
-export function SeriesSettings({ series, transfer, menu, change, analysis, detect, refresh, review, check, confirm, busy }: {
+export function SeriesSettings({ series, transfer, menu, change, analysis, detect, refresh, review, check, confirm, busy, autoSkip, setAutoSkip }: {
   series: Series; transfer: Transfer; menu: SeriesMenu; change: (m: SeriesMenu) => void;
   analysis?: Analysis; detect: (id: string) => void; refresh: () => void;
   review?: Removal; check: (id: string) => void; confirm: (targets: LocalFiles, remote?: Removal) => void; busy: boolean;
+  autoSkip: boolean; setAutoSkip: (on: boolean) => void;
 }) {
   const episodes = series.episodes;
   const originals = episodes.filter(ep => !ep.id.startsWith("pc-"));
@@ -54,8 +55,8 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
   </div>;
   return <div className="series-settings">
     <strong>Openings &amp; endings</strong>
-    <label>Auto-skip for this series<input type="checkbox" checked={!!series.next.autoSkip}
-      onChange={e => post({action:"autoSkip",series:series.name,enabled:e.target.checked})}/></label>
+    <label>Auto-skip in every series<input type="checkbox" checked={autoSkip}
+      onChange={e => setAutoSkip(e.target.checked)}/></label>
     <p>{marked} of {episodes.length} episodes have OP/ED markers.</p>
     {job && <p role="status">{job.message}</p>}
     {id && titles.size === 1 && !titles.has(series.name) && <p>Matched PC series · {[...titles][0]}</p>}

@@ -236,7 +236,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
             "removal", "analysis", "pc", "download", "stopDownloads", "removeDownload", "storage", "clearQueue" -> transfers.value.handle(message)
             "autoSkip" -> enqueue {
-                library.setAutoSkip(message.getString("series"), message.getBoolean("enabled"))
+                library.setAutoSkip(message.getBoolean("enabled"))
                 snapshot()
             }
             "assignCategory" -> enqueue {

@@ -35,7 +35,7 @@ async function start() {
   const details = new Map(series.map(s => [s.series,s]));
   const overrides = new Map<string,string>();
   const saved = new Map<string, NonNullable<Transfer["saved"]>[number]>();
-  const autoSkip = new Set<string>();
+  let autoSkip = false;
   const detected = new Set<string>([series[0].series]);
   const demoSegments = [{kind:"op",start:35,end:125},{kind:"ed",start:1320,end:1410}] as const;
   let writable = false;
@@ -55,11 +55,11 @@ async function start() {
   }
   const episodes = (): Episode[] => catalog.filter(f => imported.has(f.id) || saved.get(f.id)?.complete).map(f => {
     const info = details.get(f.series)!;
-    return {...info, pcId:f.id, pcSeries:f.series, autoSkip:autoSkip.has(f.series),segments:detected.has(f.series) ? [...demoSegments] : [], id:imported.has(f.id) ? f.id : "pc-"+f.id, name:f.name, filePath:imported.has(f.id) ? "Series/" + f.name : undefined, writable, number:f.number!-(info.offset ?? 0), title:"Episode " + (f.number!-(info.offset ?? 0)), duration:duration(f), position:progress.get(f.id) ?? 0,
+    return {...info, pcId:f.id, pcSeries:f.series, segments:detected.has(f.series) ? [...demoSegments] : [], id:imported.has(f.id) ? f.id : "pc-"+f.id, name:f.name, filePath:imported.has(f.id) ? "Series/" + f.name : undefined, writable, number:f.number!-(info.offset ?? 0), title:"Episode " + (f.number!-(info.offset ?? 0)), duration:duration(f), position:progress.get(f.id) ?? 0,
       category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
       updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
   });
-  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning });
+  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, autoSkip });
   let paused = false, budget = 0, reserve = 128*1024**2;
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
   const transfer = (message = "") => send({ type:"transfer", message, catalog, categories, series,
@@ -101,7 +101,7 @@ async function start() {
       case "clearQueue": queue=[]; transfer(); break;
       case "stopDownloads": paused = true; frozen = false; transfer("Paused"); break;
       case "autoSkip":
-        if (m.enabled) autoSkip.add(m.series); else autoSkip.delete(m.series);
+        autoSkip = m.enabled;
         library(); break;
       case "analysis":
         if (!m.start) { detected.add(files.get(m.id)!.series); library(); }

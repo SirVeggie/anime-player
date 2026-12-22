@@ -123,11 +123,13 @@ against a temporary SQLite database and media fixtures.
 
 ## Series settings and PC actions
 
-The top-right menu on a series page offers per-series auto-skip (off by default),
-manual detection, marker refresh and storage controls. Previously downloaded files
+The top-right menu on a series page offers manual detection, marker refresh and storage controls. Previously downloaded files
 get markers on the next PC refresh. Imported videos match by unique filename.
-Gold indicates an opening and purple indicates an ending. Auto-skip fires once
+Gold indicates an opening and purple indicates an ending. The player's auto-skip
+toggle (off by default) applies to every series. It fires once
 per kind per playback so seeking back lets you watch a skipped sequence.
+With it off, a skip button shows for five seconds when an opening or ending
+starts, then only while the controls are visible.
 
 Only devices listed in both `.android.local/updates/peers` and
 `.android.local/updates/managers` can start detection or trash PC videos.

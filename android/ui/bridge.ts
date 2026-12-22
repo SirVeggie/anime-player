@@ -13,7 +13,6 @@ export interface Episode extends Details {
   pcId?: string;
   pcSeries?: string;
   segments?: Segment[];
-  autoSkip?: boolean;
   customCategory?: boolean;
   art?: string;
   number?: number;
@@ -41,6 +40,7 @@ export interface LibraryEvent {
   episodes: Episode[];
   scanning: boolean;
   scanError?: string;
+  autoSkip?: boolean;
 }
 
 export interface PlayerEvent {
@@ -96,7 +96,7 @@ export type NativeEvent =
 export type NativeAction =
   | { action: "removal"; id: string; token?: string }
   | { action: "deleteOriginals"; ids: string[] }
-  | { action: "autoSkip"; series: string; enabled: boolean }
+  | { action: "autoSkip"; enabled: boolean }
   | { action: "analysis"; id: string; start: boolean }
   | { action: "pc" | "stopDownloads" }
   | { action: "download"; ids: string[] }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { post, type Episode, type Segment, type PlayerEvent, type Track } from "./bridge";
+import { SkipOpEdIcon } from "../../src/components/Icons";
 import { formatTime } from "./format";
 import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconForward, IconNext, IconPause, IconPlay, IconReplay, IconSubtitles } from "./Icons";
 
@@ -14,16 +15,19 @@ export interface PlayerSession {
 const HIDE_AFTER_MS = 3500;
 const DOUBLE_TAP_MS = 280;
 const SKIP_SECONDS = 10;
+const SKIP_PROMPT_MS = 5000;
 
 export function Player(props: {
   session: PlayerSession;
   episode: Episode | null;
+  autoSkip: boolean;
+  setAutoSkip: (enabled: boolean) => void;
   onPrevious?: () => void;
   onClose: () => void;
   onNext?: () => void;
   backRef: MutableRefObject<(() => boolean) | null>;
 }) {
-  const { session, episode } = props;
+  const { session, episode, autoSkip } = props;
   const st = session.state;
   const loading = !st && !session.error;
   const paused = st?.paused ?? true;
@@ -97,11 +101,21 @@ export function Player(props: {
   const active = segments.find(s => position >= s.start && position < s.end - 1);
   const skipped = useRef(new Set<string>());
   useEffect(() => {
-    if (!active || !episode?.autoSkip || paused || pendingSeek || scrub !== null ||
+    if (!active || !autoSkip || paused || pendingSeek || scrub !== null ||
         skipped.current.has(active.kind) || session.error || !st || st.ended) return;
     skipped.current.add(active.kind);
     seekTo(active.end);
-  }, [active, episode?.autoSkip, paused, pendingSeek, scrub, session.error, st, seekTo]);
+  }, [active, autoSkip, paused, pendingSeek, scrub, session.error, st, seekTo]);
+
+  // The skip button announces itself, then stays with the other controls.
+  const [prompt, setPrompt] = useState(false);
+  const segment = autoSkip || !st ? undefined : active?.kind;
+  useEffect(() => {
+    if (!segment) return;
+    setPrompt(true);
+    const timer = setTimeout(() => setPrompt(false), SKIP_PROMPT_MS);
+    return () => { clearTimeout(timer); setPrompt(false); };
+  }, [segment]);
 
   const toggle = () => {
     post({ action: "toggle" });
@@ -218,8 +232,8 @@ export function Player(props: {
         }}
       />
 
-      {active && st && !menu && !session.error && scrub === null &&
-        <button className="btn segment-skip" onClick={() => { seekTo(active.end); poke(); }}>
+      {active && segment && !menu && !session.error && scrub === null &&
+        <button className={`btn segment-skip${prompt || visible ? " on" : ""}`} onClick={() => seekTo(active.end)}>
           Skip {active.kind === "op" ? "opening" : "ending"} <IconNext/>
         </button>}
 
@@ -243,6 +257,8 @@ export function Player(props: {
           <div className="player-top-actions">
             <button className="icon-btn on-video fit-mode" aria-label={st.fill ? "Fit video" : "Fill screen"}
               onClick={() => post({ action: "fit" })}>{st.fill ? "Fit" : "Fill"}</button>
+            <button className={`icon-btn on-video auto-skip${autoSkip ? " on" : ""}`} aria-label="Auto-skip openings and endings"
+              aria-pressed={autoSkip} onClick={() => props.setAutoSkip(!autoSkip)}><SkipOpEdIcon enabled={autoSkip} /></button>
             <button className="icon-btn on-video" aria-label="Playback info" onClick={() => setMenu("info")}>
               <IconInfo />
             </button>

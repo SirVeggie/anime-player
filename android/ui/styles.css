@@ -743,7 +743,12 @@ html.playing { color-scheme: normal; }
 .series-settings .btn { white-space: normal; }
 .segment { position: absolute; top: 0; bottom: 0; background: #ffce75; pointer-events: none; }
 .segment.ed { background: #c4a4ff; }
-.segment-skip { position: absolute; right: var(--pad); bottom: 8%; z-index: 3; background: #101725e6; }
+.segment-skip { position: absolute; right: var(--pad); bottom: 8%; z-index: 3; background: #101725e6;
+  opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s, bottom 0s .3s; }
+.segment-skip.on { opacity: 1; visibility: visible; transition: opacity .3s, bottom .2s; }
+.auto-skip { opacity: .5; }
+.auto-skip.on { opacity: 1; }
+.auto-skip svg { width: 24px; height: 24px; }
 .segment-skip svg { width: 18px; height: 18px; }
 .controls-on .segment-skip { bottom: 148px; }
 @media (max-height: 500px) { .controls-on .segment-skip { bottom: 108px; } }

@@ -15,6 +15,7 @@ interface Library {
   episodes: Episode[];
   scanning: boolean;
   scanError?: string;
+  autoSkip?: boolean;
 }
 
 export function App() {
@@ -82,7 +83,7 @@ export function App() {
         setTransfer(t => ({ ...event, categories: event.categories ?? t.categories, series: event.series ?? t.series, catalog: event.catalog ?? t.catalog, saved: event.saved ?? t.saved }));
         break;
       case "library":
-        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError });
+        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip });
         break;
       case "player":
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
@@ -130,6 +131,11 @@ export function App() {
     document.documentElement.classList.toggle("playing", session !== null);
   }, [session]);
 
+  const setAutoSkip = useCallback((enabled: boolean) => {
+    setLibrary(l => ({ ...l, autoSkip: enabled }));
+    post({ action: "autoSkip", enabled });
+  }, []);
+
   const play = useCallback((ep: Episode) => {
     setSession({ id: ep.id, state: null, error: null, receivedAt: performance.now() });
     post({ action: "play", id: ep.id });
@@ -153,6 +159,8 @@ export function App() {
         key={session.id}
         session={session}
         episode={ep}
+        autoSkip={!!library.autoSkip}
+        setAutoSkip={setAutoSkip}
         onPrevious={idx > 0 ? () => play(list[idx - 1]) : undefined}
         onClose={closePlayer}
         onNext={next ? () => play(next) : undefined}
@@ -214,7 +222,7 @@ export function App() {
       </div>}
 
       {menu && current && <Sheet title={menu === "settings" ? "Series settings" : menu === "device" ? "Remove from device?" : "Delete series?"} onClose={closeMenu}>
-        <SeriesSettings series={current} transfer={transfer} menu={menu} change={setMenu}
+        <SeriesSettings autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} series={current} transfer={transfer} menu={menu} change={setMenu}
           analysis={analysis} review={review} busy={busy} refresh={refreshPc}
           detect={id => {
             setAnalysis({type:"analysis",id,state:"waiting",message:"Contacting PC…"});
