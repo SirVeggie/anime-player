@@ -12,7 +12,13 @@ node server/cli.mjs invite "Friend"      # a single-use code for one PC
 node server/cli.mjs hosts
 node server/cli.mjs revoke <id>
 node server/cli.mjs publish app.apk 0.7.0 21
+node server/cli.mjs publisher <public key>   # who may upload releases, or none
 node --test server/server.test.mjs
 ```
 
 Run the CLI as the service's user.
+
+`PUT /android/latest.apk` takes a release from `android/publish.mjs`. `X-Release` is the
+base64url manifest and `X-Signature` its Ed25519 signature after the line `kinokoi release`.
+The server only knows the public key, and only accepts a higher version code. Phones still
+check the APK's own signature before they update.

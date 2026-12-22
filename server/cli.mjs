@@ -1,36 +1,20 @@
 #!/usr/bin/env node
 // Run as the service's user, so the server can read what this writes.
-import { createHash, randomBytes } from 'node:crypto'
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, createPublicKey, randomBytes } from 'node:crypto'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { changeState, readState, writeAtomic } from './state.mjs'
+import { publish } from './releases.mjs'
 
 const dir = process.env.KINOKOI_STATE ?? '/var/lib/kinokoi'
 const [command, ...args] = process.argv.slice(2)
 const digest = data => createHash('sha256').update(data).digest('hex')
 
-function publish(apk, version, codeText) {
-  const code = Number(codeText)
-  if (!/^[0-9.]{1,32}$/.test(version ?? '') || !Number.isSafeInteger(code) || code < 1) throw Error('Usage: publish <apk> <version> <code>')
+async function publishFile(apk, version, codeText) {
+  if (!codeText) throw Error('Usage: publish <apk> <version> <code>')
   const data = readFileSync(apk)
-  if (data.length < 4 || data.readUInt32BE(0) !== 0x504b0304) throw Error('Not an APK')
-  const folder = join(dir, 'android')
-  mkdirSync(folder, {recursive: true})
-  const manifest = join(folder, 'latest.json')
-  let old
-  try { old = JSON.parse(readFileSync(manifest, 'utf8')) } catch (error) { if (error.code !== 'ENOENT') throw error }
-  if (old && old.code >= code) throw Error(`Code ${code} is not higher than ${old.code}`)
-  const target = join(folder, code + '.apk')
-  writeFileSync(target + '.tmp', data)
-  const file = openSync(target + '.tmp', 'r+')
-  try { fsyncSync(file) } finally { closeSync(file) }
-  renameSync(target + '.tmp', target)
-  writeAtomic(manifest, JSON.stringify({version, code, size: data.length, sha256: digest(data)}))
-  // Keep the previous one for requests that already read the old manifest.
-  for (const name of readdirSync(folder)) {
-    if (/^\d+\.apk$/.test(name) && ![code, old?.code].includes(parseInt(name))) rmSync(join(folder, name))
-  }
-  console.log(`Published ${version} (${code}), ${data.length} bytes, sha256 ${digest(data)}`)
+  const release = await publish(dir, {version, code: Number(codeText), size: data.length, sha256: digest(data)}, [data])
+  console.log(`Published ${release.version} (${release.code}), ${release.size} bytes, sha256 ${release.sha256}`)
 }
 
 try {
@@ -47,8 +31,15 @@ try {
   } else if (command === 'revoke' && args[0]) {
     if (!changeState(dir, state => Object.hasOwn(state.hosts, args[0]) && delete state.hosts[args[0]])) throw Error('Unknown host')
     console.log('Revoked. Its connection ends within half a minute.')
-  } else if (command === 'publish') publish(...args)
-  else throw Error('Usage: invite <label> | hosts | revoke <id> | publish <apk> <version> <code>')
+  } else if (command === 'publish') await publishFile(...args)
+  else if (command === 'publisher' && args[0]) {
+    // The public half of the key that signs uploads. "none" turns them off.
+    const path = join(dir, 'publish.pub')
+    if (args[0] === 'none') rmSync(path, {force: true})
+    else writeAtomic(path, createPublicKey({key: Buffer.from(args[0], 'base64url'), format: 'der', type: 'spki'}).export({format: 'pem', type: 'spki'}))
+    console.log(args[0] === 'none' ? 'Uploads are off.' : 'Uploads signed with this key are accepted.')
+  }
+  else throw Error('Usage: invite <label> | hosts | revoke <id> | publish <apk> <version> <code> | publisher <key>|none')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

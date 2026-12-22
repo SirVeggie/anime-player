@@ -1,17 +1,18 @@
 // Relay, releases and install page. The contract is docs/phone-link.md.
 import { createServer } from 'node:http'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readState, changeState } from './state.mjs'
 import { page, CSP } from './page.mjs'
+import { folder, latest, publish, signedRelease } from './releases.mjs'
 
 const hash = text => createHash('sha256').update(text).digest()
 const secret = bytes => randomBytes(bytes).toString('hex')
 const LIMITS = {accept: 10_000, ping: 25_000, silence: 60_000, idle: 120_000, ending: 10_000,
-  streams: 16, streamsTotal: 512, attempts: 300, registrations: 10}
+  streams: 16, streamsTotal: 512, attempts: 300, registrations: 10,
+  uploads: 10, upload: 15 * 60_000, body: 10_000}
 const HEAD = 'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: kinokoi-link\r\n\r\n'
 
 export function createKinokoi(dir, options = {}) {
@@ -128,6 +129,8 @@ export function createKinokoi(dir, options = {}) {
   async function register(req, res) {
     if (!allowed(req, 'register ', limits.registrations)) return res.writeHead(429).end()
     let body = ''
+    const timer = setTimeout(() => req.destroy(), limits.body)
+    res.on('close', () => clearTimeout(timer))
     for await (const part of req) {
       body += part
       if (body.length > 1024) return res.writeHead(413, {Connection: 'close'}).end()
@@ -148,14 +151,32 @@ export function createKinokoi(dir, options = {}) {
     res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify({hostId, hostKey}))
   }
 
-  function latest() {
-    try { return JSON.parse(readFileSync(join(dir, 'android', 'latest.json'), 'utf8')) } catch { return null }
+  let uploading = false
+  async function upload(req, res) {
+    if (!allowed(req, 'upload ', limits.uploads)) return res.writeHead(429, {Connection: 'close'}).end()
+    let release
+    try { release = signedRelease(dir, req.headers['x-release'], req.headers['x-signature']) } catch { /* Refused below. */ }
+    if (!release) return res.writeHead(403, {Connection: 'close'}).end()
+    if (uploading) return res.writeHead(423, {Connection: 'close'}).end()
+    uploading = true
+    const timer = setTimeout(() => req.destroy(), limits.upload)
+    try {
+      await publish(dir, release, req)
+      console.log(`Published ${release.version} (${release.code})`)
+      res.writeHead(200).end('Published\n')
+    } catch (error) {
+      console.error('Upload refused:', error.message)
+      if (!res.destroyed) res.writeHead(409, {Connection: 'close'}).end(error.message + '\n')
+    } finally {
+      clearTimeout(timer)
+      uploading = false
+    }
   }
 
   async function apk(req, res) {
-    const info = latest()
+    const info = latest(dir)
     // Each version has its own file, so a publish never changes a running download.
-    const file = info && await open(join(dir, 'android', info.code + '.apk')).catch(() => null)
+    const file = info && await open(join(folder(dir), info.code + '.apk')).catch(() => null)
     if (!file) return res.writeHead(404).end()
     res.writeHead(200, {'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': info.size,
       'Content-Disposition': `attachment; filename="Kinokoi-${info.version}.apk"`})
@@ -165,19 +186,20 @@ export function createKinokoi(dir, options = {}) {
     stream.on('error', () => res.destroy()).pipe(res)
   }
 
-  const server = createServer({maxHeaderSize: 8192, requestTimeout: 15_000, headersTimeout: 10_000, keepAliveTimeout: 5000}, async (req, res) => {
+  const server = createServer({maxHeaderSize: 8192, requestTimeout: limits.upload, headersTimeout: 10_000, keepAliveTimeout: 5000}, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     try {
       const path = req.url.split('?')[0]
       if (req.method === 'POST' && path === '/link/v1/hosts') return await register(req, res)
+      if (req.method === 'PUT' && path === '/android/latest.apk') return await upload(req, res)
       if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end()
       if (path === '/' || path === '/pair') {
         return res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP,
-          'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'X-Frame-Options': 'DENY'}).end(page(latest()))
+          'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'X-Frame-Options': 'DENY'}).end(page(latest(dir)))
       }
       if (path === '/android/latest.json') {
-        const info = latest()
+        const info = latest(dir)
         return info ? res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(info)) : res.writeHead(404).end()
       }
       if (path === '/android/latest.apk') return await apk(req, res)

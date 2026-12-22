@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
@@ -247,4 +247,37 @@ test('publishes releases atomically and only upwards', async t => {
   const html = await fetch(url + '/pair')
   assert.match(html.headers.get('content-security-policy'), /default-src 'none'/)
   assert.match(await html.text(), /Version 0\.7\.1/)
+})
+
+test('accepts signed uploads only, and only what was signed', async t => {
+  const {url, cli, dir} = await setup(t, {uploads: 100})
+  const {publicKey, privateKey} = generateKeyPairSync('ed25519')
+  const apk = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), randomBytes(5e6)])
+  const put = (release, body = apk, key = privateKey, prefix = 'kinokoi release\n') => {
+    const header = Buffer.from(JSON.stringify(release))
+    return fetch(url + '/android/latest.apk', {method: 'PUT', body, headers: {'x-release': header.toString('base64url'),
+      'x-signature': sign(null, Buffer.concat([Buffer.from(prefix), header]), key).toString('base64url')}}).then(r => r.status, () => 'closed')
+  }
+  const refused = async (wanted, ...args) => {
+    // A refusal can close the connection before the whole body was sent.
+    assert([wanted, 'closed'].includes(await put(...args)))
+    assert.equal((await fetch(url + '/android/latest.json')).status, 404)
+  }
+  const release = {version: '0.7.0', code: 21, size: apk.length, sha256: sha(apk)}
+  await refused(403, release)
+  cli('publisher', publicKey.export({format: 'der', type: 'spki'}).toString('base64url'))
+  await refused(403, release, apk, generateKeyPairSync('ed25519').privateKey)
+  await refused(403, release, apk, privateKey, '')
+  const other = Buffer.from(apk)
+  other[1000] ^= 1
+  await refused(409, release, other)
+  await refused(409, release, apk.subarray(0, 1e6))
+  await refused(409, {...release, size: 1000}, apk)
+  assert.equal(await put(release), 200)
+  assert.deepEqual(await (await fetch(url + '/android/latest.json')).json(), release)
+  assert.equal(sha(Buffer.from(await (await fetch(url + '/android/latest.apk')).arrayBuffer())), release.sha256)
+  assert([409, 'closed'].includes(await put(release)))
+  assert.equal(readdirSync(join(dir, 'android')).filter(name => name.endsWith('.tmp')).length, 0)
+  cli('publisher', 'none')
+  assert([403, 'closed'].includes(await put({...release, code: 22})))
 })
