@@ -331,7 +331,7 @@ h1, h2, h3, p { margin: 0; }
 .episode-row.is-next { background: var(--accent-grad); }
 .episode-row.watched .ep-title { color: var(--text-muted); }
 .ep-body { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ep-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; word-break: break-word; }
+.ep-title { transition: opacity .3s ease; font-weight: 500; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; word-break: break-word; }
 .episode-row .progress { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0; }
 
 /* ---------- Sheets / dialogs ---------- */
@@ -777,21 +777,33 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
   .hero-actions .btn { flex: 1 1 auto; }
 }
 .filter-note { margin-bottom: 12px; min-height: 40px; font-size: 13px; color: var(--focus-color); white-space: normal; }
-.slot { width: 48px; display: grid; place-items: center; color: var(--focus-color); flex: none; }
-.slot svg { width: 20px; height: 20px; }
-.slot .pie { width: 24px; height: 24px; transform: rotate(-90deg); fill: none; }
-.pie circle:first-child { fill: #58a6ff33; }
-.pie circle + circle { stroke: var(--progress-color); stroke-width: 10; transition: stroke-dashoffset .4s linear; }
-.pie.waiting { animation: waiting-turn 2s linear infinite; }
-.pie.waiting circle + circle { stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 30 100; animation: waiting-arc 1.6s ease-in-out infinite; }
-@keyframes waiting-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+.slot { width: 48px; height: 48px; display: grid; color: var(--focus-color); flex: none; }
+.slot-layer {
+  grid-area: 1 / 1; display: grid; place-items: center; opacity: 0; visibility: hidden; transform: scale(.55);
+  transition: opacity .26s ease, transform .26s ease, visibility .26s;
+}
+.slot-layer.on { opacity: 1; visibility: visible; transform: none; }
+.slot-layer > svg { width: 20px; height: 20px; }
+/* Let the disc fill up before it turns into the next icon. */
+.finished .slot-layer { transition-delay: .4s; }
+.disc > svg { width: 24px; height: 24px; transform: rotate(-90deg); fill: none; }
+.disc-base { fill: #58a6ff33; }
+.disc-fill { stroke: var(--progress-color); stroke-width: 10; transition: stroke-dashoffset .4s linear; }
+.disc-arc { opacity: 0; transition: opacity .3s ease; transform-origin: 12px 12px; animation: waiting-turn 2s linear infinite paused; }
+.disc-arc circle { stroke: var(--progress-color); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 30 100; animation: waiting-arc 1.6s ease-in-out infinite paused; }
+.disc-arc.on { opacity: 1; }
+.disc-arc.on, .disc-arc.on circle { animation-play-state: running; }
+@keyframes waiting-turn { to { transform: rotate(360deg); } }
 /* The arc's head runs ahead, then its tail catches up. */
 @keyframes waiting-arc {
   0% { stroke-dasharray: 1 100; stroke-dashoffset: 0; }
   50% { stroke-dasharray: 68 100; stroke-dashoffset: -14; }
   100% { stroke-dasharray: 1 100; stroke-dashoffset: -99; }
 }
-@media (prefers-reduced-motion: reduce) { .pie circle + circle { transition: none; } .pie.waiting, .pie.waiting circle + circle { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .slot-layer, .disc-fill, .disc-arc { transition: none; }
+  .disc-arc, .disc-arc circle { animation: none; }
+}
 .icon-btn.get { color: var(--focus-color); }
 .icon-btn.quiet { color: var(--text-muted); }
 

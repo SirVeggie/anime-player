@@ -337,23 +337,46 @@ function visible(ep: Episode, source: Source, hideAway: boolean): boolean {
   return source === "all" || (!isRemoteOnly(ep) && (!hideAway || isAvailable(ep)));
 }
 
-/** Download progress as a disc that fills clockwise. */
-function Pie({ value, label }: { value: number; label: string }) {
-  return <span className="slot" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(100 * value)}>
-    <svg className="pie" viewBox="0 0 24 24" aria-hidden>
-      <circle cx="12" cy="12" r="10" />
-      {/* A stroke as wide as its radius draws a solid wedge. */}
-      <circle cx="12" cy="12" r="5" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - 100 * Math.min(1, Math.max(0, value))} />
-    </svg>
-  </span>;
-}
+type SlotState = "none" | "get" | "paused" | "waiting" | "active" | "here";
 
-/** Waiting for its turn. Same disc as Pie, with an arc running inside its edge. */
-function Spinner() {
-  return <svg className="pie waiting" viewBox="0 0 24 24" aria-hidden>
-    <circle cx="12" cy="12" r="10" />
-    <circle cx="12" cy="12" r="8.75" pathLength="100" />
-  </svg>;
+/**
+ * The control at the end of an episode row. Its icons are stacked and fade into each other,
+ * and one disc stays put from waiting through downloading.
+ */
+function EpisodeSlot({ state, value, title, get, trash }: {
+  state: SlotState; value: number; title: string; get?: () => void;
+  trash: { label: string; disabled: boolean; run: () => void };
+}) {
+  const [{ now, from }, setShown] = useState({ now: state, from: state });
+  useEffect(() => {
+    const show = () => setShown(s => s.now === state ? s : { now: state, from: s.now });
+    // A finished file leaves the queue just before the library lists it. Keep the full disc until then.
+    if (now !== "active" || state !== "get") return show();
+    const timer = setTimeout(show, 1200);
+    return () => clearTimeout(timer);
+  }, [state, now]);
+  const finished = now === "here" && from === "active";
+  const last = useRef(0);
+  if (state === "active") last.current = Math.min(1, Math.max(0, value));
+  const fill = finished ? 1 : now === "active" ? last.current : 0;
+  const layer = (on: boolean) => `slot-layer${on ? " on" : ""}`;
+  return <span className={`slot${finished ? " finished" : ""}`} {...(now === "active" && {
+    role: "progressbar", "aria-label": "Downloading " + title, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.floor(100 * fill) })}>
+    {get && <>
+      <span className={layer(now === "get")} inert={now !== "get"}>
+        <button className="icon-btn get" aria-label={"Download " + title} onClick={get}><IconDownload /></button></span>
+      <span className={layer(now === "paused")} aria-hidden><IconClock /></span>
+      <span className={`disc ${layer(now === "waiting" || now === "active")}`} aria-hidden>
+        <svg viewBox="0 0 24 24">
+          <circle className="disc-base" cx="12" cy="12" r="10" />
+          {/* A stroke as wide as its radius draws a solid wedge. */}
+          <circle className="disc-fill" cx="12" cy="12" r="5" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - 100 * fill} />
+          <g className={now === "waiting" ? "disc-arc on" : "disc-arc"}><circle cx="12" cy="12" r="8.75" pathLength="100" /></g>
+        </svg></span>
+    </>}
+    <span className={layer(now === "here")} inert={now !== "here"}>
+      <button className="icon-btn quiet" disabled={trash.disabled} aria-label={trash.label} onClick={trash.run}><IconTrash /></button></span>
+  </span>;
 }
 
 function availability(s: Series): string {
@@ -501,6 +524,7 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
   const resume = isInProgress(next);
   const rows = series.episodes.filter(ep => visible(ep, source, hideAway));
   const queued = new Set(transfer.queued);
+  const keys = new Set<string>();
   const partial = new Map(transfer.saved?.filter(f => !f.complete).map(f => [f.id, f]));
   const here = availability(series);
   const fetchable = !isAvailable(next) && !!next.remote && !queued.has(next.remote.id);
@@ -548,20 +572,21 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
             const status = watched ? "Watched" : isInProgress(ep) ? formatRemaining(ep) : ep.duration > 1 ? `${Math.round(ep.duration / 60)} min` : "";
             const where = active ? "Downloading" : waiting ? "Queued" : here ? placeNames(ep, storage.locations) :
               isRemoteOnly(ep) ? (part ? `${Math.floor(100 * part.bytes / part.size)}% downloaded` : "PC only") : "Drive not connected";
+            // The row outlives the download, which gives the episode a new id.
+            const key = file && !keys.has(file.id) ? file.id : ep.id;
+            keys.add(key);
             return (
-              <li key={ep.id} className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}${here ? "" : " unavailable"}`}>
+              <li key={key} className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}${here ? "" : " unavailable"}`}>
                 <button className="episode-play" onClick={() => onPlay(ep)}>
                   <span className="ep-body">
                     <span className="ep-title">{ep.title}</span>
                     <span className="muted small">{[status, where].filter(Boolean).join(" · ")}</span>
                   </span>
                 </button>
-                {active ? <Pie value={(transfer.bytes ?? 0) / file!.size} label={"Downloading " + ep.title} /> :
-                  waiting ? <span className="slot">{transfer.active ? <Spinner /> : <IconClock />}</span> :
-                  !here && file ? <button className="icon-btn get" aria-label={"Download " + ep.title} onClick={() => fetch(ep)}><IconDownload /></button> :
-                  here ? <button className="icon-btn quiet" disabled={ep.id.startsWith("pc-") && !!transfer.active}
-                    aria-label={(ep.id.startsWith("pc-") ? "Remove download " : "Delete original ") + ep.title}
-                    onClick={() => remove(ep.id)}><IconTrash /></button> : null}
+                <EpisodeSlot state={active ? "active" : waiting ? (transfer.active ? "waiting" : "paused") : here ? "here" : file ? "get" : "none"}
+                  value={active ? (transfer.bytes ?? 0) / file!.size : 0} title={ep.title} get={file && (() => fetch(ep))}
+                  trash={{ label: (ep.id.startsWith("pc-") ? "Remove download " : "Delete original ") + ep.title,
+                    disabled: ep.id.startsWith("pc-") && !!transfer.active, run: () => remove(ep.id) }} />
                 {progress > 0 && !watched && <Progress value={progress} />}
               </li>
             );
