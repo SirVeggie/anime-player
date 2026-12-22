@@ -538,3 +538,30 @@ export type JobFinishedEvent = {
 export type OpEdAnalysisUpdatedEvent = {
   animeId: number;
 };
+
+export type PhoneDevice = {
+  id: string;
+  name: string;
+  /** May trash files and start OP/ED detection. */
+  manage: boolean;
+  /** Unix seconds. */
+  lastSeenAt: number | null;
+};
+
+export type PhoneState = {
+  on: boolean;
+  error: string | null;
+  name: string;
+  addresses: string[];
+  /** "off" when this PC has no account on the server. */
+  relay: "off" | "connecting" | "connected" | "unreachable" | "rejected";
+  devices: PhoneDevice[];
+};
+
+export type PhonePairing = {
+  link: string;
+  /** Modules per side of the QR code. */
+  size: number;
+  /** Its dark modules as an SVG path. */
+  path: string;
+};

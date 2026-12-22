@@ -188,6 +188,15 @@ CREATE TABLE IF NOT EXISTS episode_track_prefs (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(episode_id) REFERENCES episodes(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS phone_devices (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  token_sha256 TEXT NOT NULL UNIQUE,
+  manage INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER
+);
 "#,
     )
     .map_err(|e| e.to_string())?;

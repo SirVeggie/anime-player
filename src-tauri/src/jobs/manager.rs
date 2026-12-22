@@ -1304,6 +1304,34 @@ impl JobManager {
         Ok(EnqueueJobResult::queued(Some(id)))
     }
 
+    /// OP/ED work for a title: running, with a message for the phone app, or how the last of
+    /// it ended.
+    pub fn op_ed_progress(&self, anime_id: i64) -> Option<(JobStatus, String)> {
+        let detect = op_ed_detect_job_identity_prefix(anime_id);
+        let rematch = op_ed::manual_op_ed_rematch_job_identity_prefix(anime_id);
+        let summary = op_ed::manual_op_ed_rematch_summary_job_identity(anime_id);
+        let belongs = |view: &JobView| {
+            view.identity.starts_with(&detect)
+                || view.identity.starts_with(&rematch)
+                || view.identity == summary
+        };
+        let active: Vec<_> = self.records.values().filter(|r| belongs(&r.view)).collect();
+        if let Some(job) = active.iter().find(|r| r.view.status == JobStatus::Running) {
+            return Some((JobStatus::Running, job.view.name.clone()));
+        }
+        if let Some(job) = active.iter().min_by_key(|r| r.view.short_id) {
+            let total = job.prerequisite_job_ids.len();
+            let left = self.pending_prerequisites(job).len();
+            let message = if left == 0 {
+                "Starting detection".to_string()
+            } else {
+                format!("Fingerprinting {}/{total}", total - left + 1)
+            };
+            return Some((JobStatus::Running, message));
+        }
+        self.history.iter().find(|view| belongs(view)).map(|view| (view.status, String::new()))
+    }
+
     /// Queued or running manual rematch work for a title (summary shell or per-episode jobs).
     fn active_manual_op_ed_rematch_job_id(&self, anime_id: i64) -> Option<String> {
         let summary_identity = op_ed::manual_op_ed_rematch_summary_job_identity(anime_id);

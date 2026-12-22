@@ -37,6 +37,16 @@ reqwest = { version = "0.13.3", features = ["json"] }
 serde_json = "1.0.149"
 url = "2.5.8"
 trash = "5.2.5"
+# Phone access (src/phone): a pinned self-signed TLS service on the LAN and through the relay.
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+httparse = "1"
+getrandom = { version = "0.3", features = ["std"] }
+subtle = "2"
+if-addrs = "0.15"
+qrcode = { version = "0.14", default-features = false }
 # Both are already in the tree through Tauri and url.
 uuid = { version = "1", features = ["v4"] }
 icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
@@ -46,7 +56,7 @@ icu_normalizer = { version = "2.2", default-features = false, features = ["compi
 tauri = { version = "3.0.0-alpha.6", features = ["tray-icon"] }
 tauri-runtime-wry = "3.0.0-alpha.6"
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Threading", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Threading", "Win32_UI_Shell"] }
 wmi = "0.14"
 
 # Linux runs Chromium through CEF instead of WebKitGTK. cef and glib-sys back the idle-spin workaround.

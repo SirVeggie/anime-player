@@ -35,6 +35,7 @@ mod mpv;
 mod mpris;
 mod op_ed;
 mod paths;
+mod phone;
 mod portable;
 mod scrub_preview;
 mod thumbnails;
@@ -580,6 +581,7 @@ pub fn run() {
 
             app.manage(app_lifecycle::AppLifecycleState::new(false));
             app.manage(updater::UpdaterState::new());
+            phone::init(app.handle());
             app.manage(watcher::LibraryWatcherState::new());
             app.manage(export::ExportState::default());
             if let Err(error) = watcher::start(app.handle()) {
@@ -666,6 +668,13 @@ pub fn run() {
         updater::updater_check,
         updater::updater_start_download,
         updater::updater_apply_and_restart,
+        phone::phone_get_state,
+        phone::phone_set_enabled,
+        phone::phone_create_pairing,
+        phone::phone_set_device_manage,
+        phone::phone_remove_device,
+        phone::phone_connect_relay,
+        phone::phone_disconnect_relay,
         app_lifecycle::confirm_quit,
         app_lifecycle::hide_to_tray,
         library::add_root_folder,
@@ -781,7 +790,13 @@ pub fn run() {
         export::export_get_status,
     ]);
 
-    let result = builder.run(tauri::generate_context!());
+    let result = builder.build(tauri::generate_context!()).map(|app| {
+        app.run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                phone::shut_down(app);
+            }
+        })
+    });
     // Simultaneous launches can reach CEF before the primary owns its D-Bus name.
     #[cfg(target_os = "linux")]
     if result.is_err()

@@ -1467,6 +1467,11 @@ function App() {
     setLibrary(state);
   }, []);
 
+  const handleKeepRunning = useCallback(async () => {
+    await handleCloseIntoTray(true);
+    await handleLaunchAtStartup(true);
+  }, [handleCloseIntoTray, handleLaunchAtStartup]);
+
   const handleCheckForUpdatesSetting = useCallback(async (enabled: boolean) => {
     const state = await setCheckForUpdates(enabled);
     setLibrary(state);
@@ -2039,7 +2044,7 @@ function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.code !== "Escape") return;
-      if (isConfirmDialogOpen()) return;
+      if (isConfirmDialogOpen() || document.querySelector(".phone-pair-modal")) return;
       if (view === "search" && searchQuery.trim()) {
         e.preventDefault();
         setSearchQuery("");
@@ -2453,6 +2458,8 @@ function App() {
               onAutomaticFileDiscovery={(enabled) => void handleAutomaticFileDiscovery(enabled)}
               onLaunchAtStartup={(enabled) => void handleLaunchAtStartup(enabled)}
               onCloseIntoTray={(enabled) => void handleCloseIntoTray(enabled)}
+              onKeepRunning={handleKeepRunning}
+              onToast={showToast}
               onCheckForUpdates={(enabled) => void handleCheckForUpdatesSetting(enabled)}
               onCleanLocalData={() => void handleCleanLocalData()}
               updateStatus={updateStatus}
