@@ -436,17 +436,20 @@ h1, h2, h3, p { margin: 0; }
 
 .player-surface { position: absolute; inset: 0; touch-action: none; }
 
-.player-top, .player-bottom, .transport {
+.player-top, .player-bottom, .transport, .skip-row, .time-row {
   transition: opacity 0.22s ease;
 }
 .player:not(.controls-on) .player-top,
-.player:not(.controls-on) .player-bottom,
+.player:not(.controls-on, .swiping) .player-bottom,
+.player:not(.controls-on) .skip-row,
+.player:not(.controls-on) .time-row,
 .player:not(.controls-on) .transport {
   opacity: 0;
   pointer-events: none;
 }
 .player.controls-on::before,
-.player.controls-on::after {
+.player.controls-on::after,
+.player.swiping::after {
   content: "";
   position: absolute;
   left: 0;
@@ -457,6 +460,7 @@ h1, h2, h3, p { margin: 0; }
 .player.controls-on::before { top: 0; height: 130px; background: linear-gradient(rgba(0, 0, 0, 0.65), transparent); }
 .player.controls-on::after { bottom: 0; height: 170px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.75)); }
 .player.controls-on { background: rgba(0, 0, 0, 0.18); }
+.player.swiping::after { bottom: 0; height: 52px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.55)); }
 
 .player-top {
   position: absolute;

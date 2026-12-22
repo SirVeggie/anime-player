@@ -36,6 +36,8 @@ export function Player(props: {
   const [visible, setVisible] = useState(true);
   const [menu, setMenu] = useState<"audio" | "sub" | "info" | null>(null);
   const [scrub, setScrub] = useState<number | null>(null);
+  /** A swipe on the video shows only the seek bar and the time. */
+  const [swiping, setSwiping] = useState(false);
   const [pendingSeek, setPendingSeek] = useState<{ to: number; at: number } | null>(null);
   const [flash, setFlash] = useState<{ side: "left" | "right"; key: number } | null>(null);
   const [, setTick] = useState(0);
@@ -65,7 +67,7 @@ export function Player(props: {
     window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => setVisible(false), HIDE_AFTER_MS);
   }, []);
-  const keepVisible = loading || !!session.error || paused || menu !== null || scrub !== null;
+  const keepVisible = loading || !!session.error || paused || menu !== null || (scrub !== null && !swiping);
   useEffect(() => {
     if (keepVisible) {
       window.clearTimeout(hideTimer.current);
@@ -193,7 +195,7 @@ export function Player(props: {
   useEffect(() => () => window.clearTimeout(tapTimer.current), []);
 
   return (
-    <div className={`player${visible ? " controls-on" : ""}`}>
+    <div className={`player${swiping ? " swiping" : visible ? " controls-on" : ""}`}>
       <div className="player-surface"
         onPointerDown={(e) => {
           if (!e.isPrimary || !st || original.current !== null) return;
@@ -212,6 +214,7 @@ export function Player(props: {
             lastTap.current = null;
           }
           if (g.axis === "x" && duration > 0) {
+            if (begin) setSwiping(true);
             g.target = Math.max(0, Math.min(duration, g.from + dx / e.currentTarget.clientWidth * 90));
             preview(g.target);
           } else if (g.axis === "y") {
@@ -222,12 +225,14 @@ export function Player(props: {
           const g = gesture.current;
           if (!g || g.id !== e.pointerId) return;
           gesture.current = null;
+          setSwiping(false);
           if (g.axis === "x") commit(g.target);
           else if (!g.axis) onSurfaceTap(e);
         }}
         onPointerCancel={(e) => {
           if (gesture.current?.id !== e.pointerId) return;
           if (gesture.current.axis === "x") preview(null);
+          setSwiping(false);
           gesture.current = null;
         }}
       />
