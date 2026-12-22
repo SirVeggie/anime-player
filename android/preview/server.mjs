@@ -9,7 +9,7 @@ import { browse } from '../pc-library.mjs'
 import { readPoster } from '../pc-art.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
-const port = 4196
+const port = Number(process.env.PREVIEW_PORT) || 4196
 const data = process.env.ANIME_PLAYER_DATA_DIR || join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'anime-player')
 const art = new Map()
 const examples = []
