@@ -1,4 +1,5 @@
 import type { Details } from "./Collection";
+import type { Sort } from "./sort";
 
 export interface Folder {
   id: string;
@@ -73,6 +74,7 @@ export interface LibraryEvent {
   autoSkip?: boolean;
   /** Fade what cannot play from this device. On unless turned off. */
   dimAway?: boolean;
+  sort?: Sort;
   /** Installed app version. */
   version?: string;
 }
@@ -152,6 +154,7 @@ export type NativeAction =
   | { action: "removal"; id: string; token?: string }
   | { action: "deleteOriginals"; ids: string[] }
   | { action: "autoSkip" | "dimAway"; enabled: boolean }
+  | { action: "sort"; value: Sort }
   | { action: "analysis"; id: string; start: boolean }
   | { action: "pc" | "stopDownloads" }
   | { action: "download"; ids: string[]; location: string }

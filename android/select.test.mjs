@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { unify, mergeCopies } from './ui/unify.ts'
 import { remaining, currentIndex } from './ui/select.ts'
+import { sortSeries, latestOfEach, SORTS } from './ui/sort.ts'
 
 const series = (edit = {}) => Array.from({length:12}, (_, i) => ({id:String(i+1), watched:i < 5, position:0, updated:0, ...edit[i+1]}))
 const ids = list => list.map(e => Number(e.id))
@@ -51,4 +52,22 @@ test('the device that played last decides where to continue', () => {
 })
 test('two files with one number in the same folder stay separate', () => {
   assert.equal(mergeCopies([local('a',{key:'k'}),local('b',{key:'k'}),local('c',{key:'k',folder:'usb'})]).length,2)
+})
+test('the library sorts like the desktop grid', () => {
+  const show = (title, episodes, watched, updated, added) => ({title, episodes:Array(episodes), watched, updated, added})
+  const list = [show('b',12,12,9,1), show('A',3,1,5,0), show('c',24,2,0,3), show('D',12,6,0,2)]
+  const sorted = Object.fromEntries(SORTS.map(([sort]) => [sort, sortSeries(list,sort).map(s => s.title).join('')]))
+  assert.deepEqual(sorted,{title:'AbcD', recent:'cDbA', watched:'bAcD', episodes:'cbDA', remaining:'cDAb', progress:'DAcb'})
+})
+test('continue watching has one episode per series, the last played', () => {
+  const eps = (...updated) => ({episodes:updated.map(updated => ({updated}))})
+  const found = latestOfEach([eps(3,8,5), eps(0), eps(9,1)], ep => ep.updated > 0)
+  assert.deepEqual(found.map(f => f.ep.updated),[9,8])
+})
+test('the title of the PC is shown, and dropped with its setting', () => {
+  const local = {id:'pc-1', pcId:'1', series:'Raw', displayTitle:'Old', title:'', position:0, duration:0, updated:0}
+  const shown = details => unify([local],[],details)[0].displayTitle
+  assert.equal(shown([]),'Old')
+  assert.equal(shown([{series:'Raw'}]),undefined)
+  assert.equal(shown([{series:'Raw',displayTitle:'New'}]),'New')
 })

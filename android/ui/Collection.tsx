@@ -2,7 +2,12 @@ import { PosterArt } from "../../src/components/PosterArt";
 import { initials, seriesHue } from "./format";
 
 export interface Details {
+  /** Identifies the series. Shown when there is no displayTitle. */
   series: string;
+  /** The AniList title, when the PC is set to show those. */
+  displayTitle?: string;
+  /** When the PC last got an episode. */
+  added?: number;
   category?: string;
   poster?: string;
   offset?: number;

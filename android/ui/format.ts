@@ -49,7 +49,10 @@ export function initials(name: string): string {
 }
 
 export interface Series {
+  /** Identifies the series. Show the title instead. */
   name: string;
+  title: string;
+  added: number;
   episodes: Episode[];
   updated: number;
   watched: number;
@@ -77,6 +80,8 @@ export function groupSeries(episodes: Episode[]): Series[] {
       position: isInProgress(ep) ? ep.position : 0, updated: ep.updated })));
     return {
       name,
+      title: list.find(ep => ep.displayTitle)?.displayTitle ?? name,
+      added: Math.max(...list.map(ep => ep.added ?? 0)),
       episodes: list,
       updated: Math.max(...list.map((e) => e.updated || 0)),
       watched: list.filter(isWatched).length,

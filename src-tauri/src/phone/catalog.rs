@@ -208,11 +208,18 @@ pub fn library(database: &Path) -> Result<Vec<u8>> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Series {
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     anilist: Option<i64>,
     series: String,
+    /// The AniList title, when the desktop is set to show those. `series` stays the identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    display_title: Option<String>,
+    /// When the newest episode came in, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    added: Option<i64>,
     category: String,
     offset: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -243,15 +250,38 @@ pub fn browse(database: &Path) -> Result<(Vec<u8>, Images)> {
         .prepare("SELECT name FROM categories ORDER BY sort_order,id")?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    type Title = (i64, Option<i64>, String, Option<i64>, String, Option<String>, Option<String>);
+    let prefer_anilist = crate::library::read_prefer_anilist_display_title(&conn)?;
+    struct Title {
+        anime: i64,
+        cover: Option<String>,
+        custom: Option<String>,
+        details: Series,
+    }
     let titles: Vec<Title> = conn
         .prepare(
             "SELECT a.id,a.anilist_id,a.title,a.tracker_offset,c.name,a.anilist_cover_path,
-             a.custom_thumbnail_path FROM anime a JOIN categories c ON a.category_id=c.id
+             a.custom_thumbnail_path,a.anilist_title,strftime('%s',a.latest_episode_at) FROM anime a JOIN categories c ON a.category_id=c.id
              WHERE a.pending_delete=0",
         )?
         .query_map([], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
+            let anime = r.get(0)?;
+            let anilist: Option<i64> = r.get(1)?;
+            let title = r.get::<_, Option<String>>(7)?.map(|title| title.trim().to_string());
+            Ok(Title {
+                anime,
+                cover: r.get(5)?,
+                custom: r.get(6)?,
+                details: Series {
+                    id: portable::series_id(&library, anime),
+                    anilist,
+                    series: r.get(2)?,
+                    display_title: title.filter(|t| prefer_anilist && anilist.is_some() && !t.is_empty()),
+                    added: r.get::<_, Option<String>>(8)?.and_then(|at| at.parse::<i64>().ok()).map(|at| at * 1000),
+                    category: r.get(4)?,
+                    offset: r.get::<_, Option<i64>>(3)?.unwrap_or(0),
+                    poster: None,
+                },
+            })
         })?
         .collect::<rusqlite::Result<_>>()?;
     let mut segments: HashMap<i64, Vec<Segment>> = HashMap::new();
@@ -273,17 +303,10 @@ pub fn browse(database: &Path) -> Result<(Vec<u8>, Images)> {
 
     let mut images = Images::new();
     let mut series = Vec::new();
-    for (anime, anilist, title, offset, category, cover, custom) in titles {
+    for Title { anime, cover, custom, details } in titles {
         let Some(path) = first.get(&anime) else { continue };
         let poster = poster(folder, custom.as_deref(), cover.as_deref(), path);
-        series.push(Series {
-            id: portable::series_id(&library, anime),
-            anilist,
-            series: title,
-            category,
-            offset: offset.unwrap_or(0),
-            poster: poster.as_ref().map(|(id, _)| id.clone()),
-        });
+        series.push(Series { poster: poster.as_ref().map(|(id, _)| id.clone()), ..details });
         images.extend(poster);
     }
 

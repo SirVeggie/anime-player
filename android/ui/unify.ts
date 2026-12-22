@@ -46,7 +46,9 @@ export function unify(local: Episode[], catalog: RemoteFile[], series: Details[]
     const names = titles.get(ep.series);
     const f = links.get(ep);
     const title = f?.series ?? ep.pcSeries ?? (names?.size === 1 ? [...names][0] : ep.series);
-    const base: Episode = { ...ep, series: title, localSeries: ep.series, poster: ep.poster ?? details.get(title)?.poster };
+    const info = details.get(title);
+    const base: Episode = { ...ep, series: title, localSeries: ep.series, poster: ep.poster ?? info?.poster,
+      displayTitle: info ? info.displayTitle : ep.displayTitle, added: info?.added ?? ep.added };
     if (!f) return base;
     // Whichever device played it last decides where to continue.
     const progress = remoteProgress(f);

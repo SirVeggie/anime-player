@@ -18,12 +18,15 @@ export function Nav({ tab, change, busy, update }: { tab: Tab; change: (t: Tab) 
   </nav>;
 }
 
-export function DownloadStatus({ t, open }: { t: Transfer; open?: () => void }) {
+/** What to show for each series name. */
+type Titles = Map<string, string>;
+
+export function DownloadStatus({ t, titles, open }: { t: Transfer; titles: Titles; open?: () => void }) {
   const item = t.catalog?.find(f => f.id === t.active) ?? t.saved?.find(f => f.id === t.active);
   if (!item) return null;
   const bytes = t.bytes ?? 0;
   const content = <>
-    <strong className="ellipsis">Downloading {t.number}/{t.total} · {item.series}</strong>
+    <strong className="ellipsis">Downloading {t.number}/{t.total} · {titles.get(item.series) ?? item.series}</strong>
     <progress value={bytes} max={item.size}/>
     <small>{t.message || `${size(bytes)} of ${size(item.size)} · Keep app open`}</small>
   </>;
@@ -43,8 +46,8 @@ function savedSeries(files: NonNullable<Transfer["saved"]>) {
   })).sort((a, b) => b.bytes - a.bytes);
 }
 
-export function DataPage({ link, backRef, transfer: t, storage, folders, scanning, refresh, resume, forget }: {
-  link: LinkEvent; backRef: MutableRefObject<(() => boolean) | null>; transfer: Transfer; storage: StorageEvent; folders: Folder[]; scanning: boolean;
+export function DataPage({ titles, link, backRef, transfer: t, storage, folders, scanning, refresh, resume, forget }: {
+  titles: Titles; link: LinkEvent; backRef: MutableRefObject<(() => boolean) | null>; transfer: Transfer; storage: StorageEvent; folders: Folder[]; scanning: boolean;
   refresh: () => void; resume: (ids: string[]) => void; forget: (f: Folder) => void;
 }) {
   const [remove, setRemove] = useState<{ title: string; ids: string[] } | null>(null);
@@ -54,7 +57,8 @@ export function DataPage({ link, backRef, transfer: t, storage, folders, scannin
   const queue = (t.queued ?? []).filter(id => id !== t.active);
   const offset = new Map(t.series?.map(s => [s.series, s.offset ?? 0]));
   const episode = (f: RemoteFile) => f.number == null ? f.name : `Episode ${f.number - (offset.get(f.series) ?? 0)}`;
-  const label = (f: RemoteFile) => f.number == null ? f.name : `${f.series} · ${episode(f)}`;
+  const label = (f: RemoteFile) => f.number == null ? f.name : `${title(f.series)} · ${episode(f)}`;
+  const title = (name: string) => titles.get(name) ?? name;
   const posters = new Map(t.series?.map(s => [s.series, s.poster]));
   const place = (id: string) => storage.locations.find(l => l.id === (t.targets?.[id] ?? "app"))?.name;
   const connected = t.online === true;
@@ -63,7 +67,7 @@ export function DataPage({ link, backRef, transfer: t, storage, folders, scannin
     <main className="scroll page">
       <section>
         <h2 className="section-title">Transfers</h2>
-        <DownloadStatus t={t}/>
+        <DownloadStatus t={t} titles={titles}/>
         {!t.active && <p className="muted">{t.message || (queue.length ? `${queue.length} waiting` : "Nothing downloading")}</p>}
         {!!queue.length && <>
           <ul className="queue">{queue.slice(0, 20).map(id => <li key={id} className="ellipsis">{files.has(id) ? label(files.get(id)!) : "Episode"}
@@ -98,13 +102,13 @@ export function DataPage({ link, backRef, transfer: t, storage, folders, scannin
           return <li key={s.name}>
             <div className="saved-row">
               <button className="saved-open" aria-expanded={expanded} onClick={() => setOpen(expanded ? "" : s.name)}>
-                <Poster name={s.name} poster={posters.get(s.name)} pc={connected} small/>
-                <span className="location-text"><span>{s.name}</span>
+                <Poster name={title(s.name)} poster={posters.get(s.name)} pc={connected} small/>
+                <span className="location-text"><span>{title(s.name)}</span>
                   <small>{s.files.length} episode{s.files.length === 1 ? "" : "s"} · {size(s.bytes)}{partial > 0 && ` · ${partial} unfinished`}</small></span>
                 <IconChevron/>
               </button>
-              <button className="icon-btn" disabled={!!t.active} aria-label={`Remove all of ${s.name}`}
-                onClick={() => setRemove({ title: s.files.length === 1 ? label(s.files[0]) : `All ${s.files.length} episodes of ${s.name}`, ids: s.files.map(f => f.id) })}><IconTrash/></button>
+              <button className="icon-btn" disabled={!!t.active} aria-label={`Remove all of ${title(s.name)}`}
+                onClick={() => setRemove({ title: s.files.length === 1 ? label(s.files[0]) : `All ${s.files.length} episodes of ${title(s.name)}`, ids: s.files.map(f => f.id) })}><IconTrash/></button>
             </div>
             <div className="saved-files" inert={!expanded}><ul>{s.files.map(f => <li key={f.id} className="saved-row">
               <span className="location-text"><span className="ellipsis">{episode(f)}</span>

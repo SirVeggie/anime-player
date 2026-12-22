@@ -53,6 +53,7 @@ export const IconInfo = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M12 
 
 export const IconDownload = () => <Svg><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></Svg>;
 export const IconClock = () => <Svg><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></Svg>;
+export const IconSort = () => <Svg><path d="M7 5v14M3.5 15.5L7 19l3.5-3.5M13 6h8M13 12h6M13 18h4" /></Svg>;
 export const IconSearch = () => <Svg><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></Svg>;
 export const IconLibrary = () => <Svg><rect x="3" y="4" width="7" height="16" rx="1.5" /><rect x="14" y="4" width="7" height="16" rx="1.5" /></Svg>;
 export const IconStorage = () => <Svg><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01" /></Svg>;

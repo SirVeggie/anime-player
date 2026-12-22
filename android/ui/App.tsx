@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connect, post, type Episode, type Folder, type NativeEvent } from "./bridge";
 import { formatRemaining, groupSeries, isAvailable, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
-import { IconBack, IconCheck, IconClock, IconClose, IconDownload, IconFolder, IconPlay, IconPlus, IconRefresh, IconSearch, IconTrash } from "./Icons";
+import { IconBack, IconCheck, IconClock, IconClose, IconDownload, IconFolder, IconPlay, IconPlus, IconRefresh, IconSearch, IconSort, IconTrash } from "./Icons";
 import { DataPage, DownloadStatus, Nav, SettingsPage, type Tab } from "./Pages";
 import { DownloadSheet, placeNames, targetFor } from "./DownloadSheet";
 import { isRemoteOnly, unify } from "./unify";
+import { latestOfEach, sortSeries, SORTS, type Sort } from "./sort";
 import { Poster, CategoryBar, sections } from "./Collection";
 import { Sheet } from "./Storage";
 import { SeriesSettings, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
@@ -23,6 +24,7 @@ interface Library {
   scanError?: string;
   autoSkip?: boolean;
   dimAway?: boolean;
+  sort?: Sort;
   version?: string;
 }
 
@@ -40,6 +42,7 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const [category, setCategory] = useState("");
+  const [sorting, setSorting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [removeId, setRemove] = useState<string | null>(null);
   const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "" });
@@ -59,8 +62,8 @@ export function App() {
     post({ action: "pc" });
   };
   // Back handling reads the latest UI state without re-installing the bridge.
-  const state = useRef({ seriesName, tab, picking, confirmForget, session, editing, remove, menu, link });
-  state.current = { seriesName, tab, picking, confirmForget, session, editing, remove, menu, link };
+  const state = useRef({ seriesName, tab, picking, confirmForget, session, sorting, editing, remove, menu, link });
+  state.current = { seriesName, tab, picking, confirmForget, session, sorting, editing, remove, menu, link };
   const playerBack = useRef<(() => boolean) | null>(null);
   const pageBack = useRef<(() => boolean) | null>(null);
   const sheetBack = useRef<(() => boolean) | null>(null);
@@ -109,7 +112,7 @@ export function App() {
         setUpdate(event);
         break;
       case "library":
-        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, version: event.version });
+        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, sort: event.sort, version: event.version });
         break;
       case "player":
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
@@ -135,6 +138,7 @@ export function App() {
           if (!playerBack.current?.()) closePlayer();
         } else if (s.remove) setRemove(null);
         else if (s.menu) closeMenu();
+        else if (s.sorting) setSorting(false);
         else if (s.editing) setEditing(false);
         else if (s.confirmForget) setConfirmForget(null);
         else if (s.picking) { if (!sheetBack.current?.()) setPicking(false); }
@@ -180,8 +184,11 @@ export function App() {
     post({ action: "play", id: ep.id, start: ep.start });
   }, [transfer.online]);
 
-  const series = useMemo(() => groupSeries(unify(library.episodes, transfer.catalog ?? [], transfer.series ?? []))
-    .sort((a, b) => b.updated - a.updated || a.name.localeCompare(b.name)), [library.episodes, transfer.catalog, transfer.series]);
+  const sort = library.sort ?? "watched";
+  const grouped = useMemo(() => groupSeries(unify(library.episodes, transfer.catalog ?? [], transfer.series ?? [])),
+    [library.episodes, transfer.catalog, transfer.series]);
+  const series = useMemo(() => sortSeries(grouped, sort), [grouped, sort]);
+  const titles = useMemo(() => new Map(grouped.map(s => [s.name, s.title])), [grouped]);
   // A series can take the PC's title while its page is open.
   const current = seriesName ? series.find(s => s.name === seriesName) ??
     series.find(s => s.episodes.some(ep => ep.localSeries === seriesName)) ?? null : null;
@@ -212,7 +219,8 @@ export function App() {
 
   if (session) {
     const is = (e: Episode) => e.id === session.id || !!e.copies?.some(c => c.id === session.id);
-    const list = series.find(s => s.episodes.some(is))?.episodes ?? [];
+    const playing = series.find(s => s.episodes.some(is));
+    const list = playing?.episodes ?? [];
     const idx = list.findIndex(is);
     const ep = list[idx] ?? null;
     // Never jump over an episode that isn't here.
@@ -222,6 +230,7 @@ export function App() {
         key={session.id}
         session={session}
         episode={ep}
+        series={playing?.title ?? ""}
         autoSkip={!!library.autoSkip}
         setAutoSkip={setAutoSkip}
         onPrevious={idx > 0 && isAvailable(list[idx - 1]) ? () => play(list[idx - 1]) : undefined}
@@ -237,7 +246,7 @@ export function App() {
     <div className={library.dimAway === false ? "app no-dim" : "app"}>
       <Nav tab={tab} busy={!!transfer.active} update={!!update.version} change={t => { if (t === tab && t === "library") setSeriesName(null); setTab(t); }}/>
       {tab === "data" ? (
-        <DataPage link={link} backRef={pageBack} transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
+        <DataPage titles={titles} link={link} backRef={pageBack} transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
           refresh={refreshPc} resume={ids => download(ids, storage.destination)} forget={setConfirmForget}/>
       ) : tab === "settings" ? (
         <SettingsPage version={library.version} update={update.version} backRef={pageBack} dimAway={library.dimAway !== false}
@@ -255,6 +264,8 @@ export function App() {
           query={query} setQuery={setQuery} categories={categories}
           library={library}
           series={series}
+          titles={titles}
+          onSort={() => setSorting(true)}
           onOpenSeries={setSeriesName}
           onPlay={play}
           transfer={transfer}
@@ -293,7 +304,7 @@ export function App() {
       </div>}
 
       {menu && current && <Sheet title={menu === "settings" ? "Series settings" : menu === "device" ? "Remove from device?" : "Delete series?"} onClose={closeMenu}>
-        <SeriesSettings autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} series={current} transfer={transfer} menu={menu} change={setMenu}
+        <SeriesSettings series={current} transfer={transfer} menu={menu} change={setMenu}
           analysis={analysis} review={review} busy={busy} refresh={refreshPc}
           detect={id => {
             setAnalysis({type:"analysis",id,state:"waiting",message:"Contacting PC…"});
@@ -307,6 +318,14 @@ export function App() {
             setBusy(true);
             post({action:"removal",id:remote.id,token:remote.token});
           }}/>
+      </Sheet>}
+
+      {sorting && <Sheet title="Sort by" onClose={() => setSorting(false)}>
+        {SORTS.map(([value, label]) => <button className="track-row" key={value} aria-pressed={value === sort} onClick={() => {
+          setLibrary(l => ({ ...l, sort: value }));
+          post({ action: "sort", value });
+          setSorting(false);
+        }}><span className="track-check">{value === sort && <IconCheck />}</span>{label}</button>)}
       </Sheet>}
 
       {editing && current && <Sheet title="Category on this device" onClose={() => setEditing(false)}>
@@ -432,6 +451,8 @@ function LibraryView(props: {
   setQuery: (q: string) => void;
   library: Library;
   series: Series[];
+  titles: Map<string, string>;
+  onSort: () => void;
   onOpenSeries: (name: string) => void;
   onPlay: (ep: Episode) => void;
   transfer: Transfer;
@@ -446,13 +467,12 @@ function LibraryView(props: {
   const [searching, setSearching] = useState(!!props.query);
   const words = props.query.trim().toLowerCase();
   const series = useMemo(() => props.series.filter(s => s.episodes.some(ep => visible(ep, source, hideAway)) &&
-    (!words || s.name.toLowerCase().includes(words) || s.episodes.some(ep => ep.localSeries?.toLowerCase().includes(words)))),
+    (!words || s.title.toLowerCase().includes(words) || s.name.toLowerCase().includes(words) || s.episodes.some(ep => ep.localSeries?.toLowerCase().includes(words)))),
     [props.series, source, hideAway, words]);
   const groups = sections(series, props.categories, s => s.next.category);
   const selected = groups.some(([name]) => name === props.category) ? props.category : "";
-  const continueList = useMemo(() => words ? [] : series.flatMap(s => s.episodes)
-    .filter(ep => (!selected || ep.category === selected) && visible(ep, source, hideAway) && isInProgress(ep))
-    .sort((a, b) => b.updated - a.updated).slice(0, 12), [series, selected, source, hideAway, words]);
+  const continueList = useMemo(() => words ? [] : latestOfEach(series, (ep: Episode) =>
+    (!selected || ep.category === selected) && visible(ep, source, hideAway) && isInProgress(ep)).slice(0, 12), [series, selected, source, hideAway, words]);
   const online = !!transfer.online;
 
   let body;
@@ -487,12 +507,12 @@ function LibraryView(props: {
           <section className="section">
             <h2 className="section-title">Continue watching</h2>
             <div className="continue-row">
-              {continueList.map((ep) => (
+              {continueList.map(({ series: s, ep }) => (
                 <button key={ep.id} className={`continue-card${isAvailable(ep) ? "" : " unavailable"}`}
-                  onClick={() => isAvailable(ep) ? props.onPlay(ep) : props.onOpenSeries(ep.series)}>
-                  <Poster name={ep.series} art={ep.art} poster={ep.poster} pc={online} small />
+                  onClick={() => isAvailable(ep) ? props.onPlay(ep) : props.onOpenSeries(s.name)}>
+                  <Poster name={s.title} art={ep.art} poster={ep.poster} pc={online} small />
                   <div className="continue-info">
-                    <span className="continue-series">{ep.series}</span>
+                    <span className="continue-series">{s.title}</span>
                     <span className="continue-title">{ep.title}</span>
                     <span className="muted small">{formatRemaining(ep)}{isAvailable(ep) ? "" : isRemoteOnly(ep) ? " · PC only" : " · Drive not connected"}</span>
                   </div>
@@ -510,9 +530,9 @@ function LibraryView(props: {
           <div className="series-grid">
             {list.map((s) => (
               <button key={s.name} className={`series-card${s.playable ? "" : " unavailable"}`} onClick={() => props.onOpenSeries(s.name)}>
-                <Poster name={s.name} art={s.episodes.find(ep => ep.art)?.art} poster={s.next.poster} pc={online} />
+                <Poster name={s.title} art={s.episodes.find(ep => ep.art)?.art} poster={s.next.poster} pc={online} />
                 <div className="series-meta">
-                  <span className="series-name">{s.name}</span>
+                  <span className="series-name">{s.title}</span>
                   <span className="muted small">
                     {[s.watched === s.episodes.length ? "Watched" : `${s.watched}/${s.episodes.length} watched`, availability(s)].filter(Boolean).join(" · ")}
                   </span>
@@ -536,6 +556,7 @@ function LibraryView(props: {
         <div className="topbar-actions">
           <button className="icon-btn" aria-label={searching ? "Clear search" : "Search"} aria-pressed={searching}
             onClick={() => { props.setQuery(""); setSearching(!searching); }}><IconSearch /></button>
+          <button className="icon-btn" aria-label="Sort" onClick={props.onSort}><IconSort /></button>
           <button className="icon-btn" aria-label="Refresh" disabled={library.scanning || !!transfer.loading} onClick={props.refresh}>
             <IconRefresh />
           </button>
@@ -545,7 +566,7 @@ function LibraryView(props: {
         <button className="notice-open" onClick={props.onUpdate}>Kinokoi {props.update} is available</button>
         <button className="icon-btn" aria-label="Close" onClick={() => post({ action: "hideUpdate" })}><IconClose /></button>
       </div>}
-      <DownloadStatus t={transfer} open={props.onData}/>
+      <DownloadStatus t={transfer} titles={props.titles} open={props.onData}/>
       {!transfer.active && !!transfer.queued?.length && <button className="btn queue-link" onClick={props.onData}>Downloads stopped · {transfer.queued.length} pending · Review</button>}
       <div className="sources">
         <div className="segmented" role="group" aria-label="Show">
@@ -576,7 +597,7 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
     <div className="view">
       <header className="topbar">
         <button className="icon-btn" aria-label="Back" onClick={onBack}><IconBack /></button>
-        <h1 className="ellipsis">{series.name}</h1>
+        <h1 className="ellipsis">{series.title}</h1>
         <button className="icon-btn" aria-label="Series settings" onClick={settings}>
           <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <path d="M3 5h18M3 12h18M3 19h18"/>
@@ -584,12 +605,12 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
         </button>
       </header>
       <main className="scroll">
-        <div className="series-hero" style={{ "--hue": seriesHue(series.name) } as React.CSSProperties}>
-          <Poster name={series.name} art={series.episodes.find(ep => ep.art)?.art} poster={next.poster} pc={!!transfer.online} />
+        <div className="series-hero" style={{ "--hue": seriesHue(series.title) } as React.CSSProperties}>
+          <Poster name={series.title} art={series.episodes.find(ep => ep.art)?.art} poster={next.poster} pc={!!transfer.online} />
           <div className="hero-info">
             {series.local ? <button className="category-edit" onClick={edit}>{next.category || "Uncategorised"} ▾</button> :
               <span className="muted">{next.category || "Uncategorised"}</span>}
-            <h2>{series.name}</h2>
+            <h2>{series.title}</h2>
             <p className="muted">
               {[`${series.episodes.length} episode${series.episodes.length === 1 ? "" : "s"}`, `${series.watched} watched`, here].filter(Boolean).join(" · ")}
             </p>

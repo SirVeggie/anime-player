@@ -11,11 +11,10 @@ export function removeLocal(files: LocalFiles) {
   if (files.downloads.length) post({ action: "removeDownload", ids: files.downloads });
 }
 
-export function SeriesSettings({ series, transfer, menu, change, analysis, detect, refresh, review, check, confirm, busy, autoSkip, setAutoSkip }: {
+export function SeriesSettings({ series, transfer, menu, change, analysis, detect, refresh, review, check, confirm, busy }: {
   series: Series; transfer: Transfer; menu: SeriesMenu; change: (m: SeriesMenu) => void;
   analysis?: Analysis; detect: (id: string) => void; refresh: () => void;
   review?: Removal; check: (id: string) => void; confirm: (targets: LocalFiles, remote?: Removal) => void; busy: boolean;
-  autoSkip: boolean; setAutoSkip: (on: boolean) => void;
 }) {
   // Removal covers every copy, not only the one shown.
   const all = series.episodes.flatMap(ep => ep.copies ?? [ep]).filter(ep => !isRemoteOnly(ep));
@@ -35,7 +34,7 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
   const marked = series.episodes.filter(ep => ep.segments?.length).length;
   const both = menu === "both";
   if (menu !== "settings") return <div className="series-settings">
-    <strong>{series.name}</strong>
+    <strong>{series.title}</strong>
     <p>{[downloads.size && `${downloads.size} download${downloads.size === 1 ? "" : "s"} (including partial files)`,
       originals.length && `${originals.length} original video${originals.length === 1 ? "" : "s"}`].filter(Boolean).join(" and ")} will be removed from this device.</p>
     {away > 0 && <p>{away} file{away === 1 ? "" : "s"} on a disconnected drive will stay.</p>}
@@ -60,8 +59,6 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
   </div>;
   return <div className="series-settings">
     <strong>Openings &amp; endings</strong>
-    <label>Auto-skip in every series<input type="checkbox" role="switch" checked={autoSkip}
-      onChange={e => setAutoSkip(e.target.checked)}/></label>
     <p>{marked} of {series.episodes.length} episodes have OP/ED markers.</p>
     {job && <p role="status">{job.message}</p>}
     {id && titles.size === 1 && !titles.has(series.name) && <p>Matched PC series · {[...titles][0]}</p>}

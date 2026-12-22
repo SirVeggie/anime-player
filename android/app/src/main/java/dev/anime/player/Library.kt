@@ -44,6 +44,11 @@ class Library internal constructor(private val context: Context, private val pos
         categories.edit().putBoolean("dimAway", enabled).apply()
     }
 
+    /** The order of the library grid, as named in android/ui/sort.ts. */
+    fun setSort(value: String) {
+        categories.edit().putString("sort", value).apply()
+    }
+
     // Only match imported videos by unambiguous filenames in both libraries.
     fun updateCategories(data: JSONObject) {
         val titles = data.getJSONArray("series")
@@ -241,6 +246,8 @@ class Library internal constructor(private val context: Context, private val pos
                     .put("writable", c.getString(9) in writable)
                     .put("number", display).put("name", c.getString(8).substringAfterLast('/'))
                     .put("poster", details.optString("poster").ifBlank { null })
+                    .put("displayTitle", details.optString("displayTitle").ifBlank { null })
+                    .put("added", details.optLong("added").takeIf { it > 0 })
                     .put("category", overrides.getString(series, null) ?: details.optString("category", "Uncategorised"))
                     .put("customCategory", overrides.contains(series))
                     .put("id", c.getString(0)).put("title", title).put("series", c.getString(2))
@@ -251,7 +258,8 @@ class Library internal constructor(private val context: Context, private val pos
         val order = JSONArray(categories.getString("order", "[]"))
         overrides.all.values.distinct().sortedBy { it.toString() }.forEach { order.put(it) }
         return JSONObject().put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
-            .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true)).put("folders", folders).put("episodes", episodes)
+            .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true))
+            .put("sort", categories.getString("sort", null)).put("folders", folders).put("episodes", episodes)
     }
 
     // Private downloads have no SAF folder. Rescans only touch user-selected trees.

@@ -20,6 +20,7 @@ const SKIP_PROMPT_MS = 5000;
 export function Player(props: {
   session: PlayerSession;
   episode: Episode | null;
+  series: string;
   autoSkip: boolean;
   setAutoSkip: (enabled: boolean) => void;
   onPrevious?: () => void;
@@ -255,7 +256,7 @@ export function Player(props: {
           <IconBack />
         </button>
         <div className="player-title">
-          <span className="player-series ellipsis">{episode?.series ?? ""}</span>
+          <span className="player-series ellipsis">{props.series}</span>
           <span className="player-ep ellipsis">{episode?.title ?? "Loading…"}</span>
         </div>
         {st && (

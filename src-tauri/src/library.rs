@@ -337,7 +337,7 @@ fn scan_video_files_in_root(root: &Path) -> Result<Vec<VideoFile>, String> {
     Ok(results)
 }
 
-fn read_prefer_anilist_display_title(conn: &Connection) -> Result<bool, String> {
+pub(crate) fn read_prefer_anilist_display_title(conn: &Connection) -> Result<bool, String> {
     let value: Option<String> = conn
         .query_row(
             "SELECT value FROM settings WHERE key = ?1",

@@ -414,6 +414,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 library.setDimAway(message.getBoolean("enabled"))
                 snapshot()
             }
+            "sort" -> enqueue { library.setSort(message.getString("value")) }
             "assignCategory" -> enqueue {
                 library.assign(message.getString("series"), message.getString("category"))
                 snapshot()

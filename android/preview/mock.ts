@@ -1,4 +1,5 @@
 import type { Details } from "../ui/Collection";
+import type { Sort } from "../ui/sort";
 import type { Episode, LinkEvent, Location, NativeAction, NativeEvent, PlayerEvent, RemoteFile, Transfer } from "../ui/bridge";
 
 const screen = new URLSearchParams(location.search).get("screen") || "home";
@@ -22,7 +23,7 @@ async function start() {
   const series: Details[] = seed.map((name, i) => {
     const wide = i >= 12 && i < 16;
     const source = wide ? frames[i - 12] : covers[i > 15 ? i - 4 : i];
-    return { series: source?.series ?? name, offset:i===0 ? 48 : 0, poster: source?.poster,
+    return { series: source?.series ?? name, offset:i===0 ? 48 : 0, added: 1000 + i * 7 % 18, displayTitle: i === 1 ? "Frieren: Beyond Journey’s End" : undefined, poster: source?.poster,
       category: categories[i < 6 ? 0 : i < 9 ? 1 : i < 12 ? 2 : wide ? 3 : 4] };
   });
   const catalog: RemoteFile[] = series.flatMap((s, i) =>
@@ -49,7 +50,7 @@ async function start() {
   let update = screen === "update" ? "0.7.0" : undefined, updateHidden = false;
   const online = !["offline", "unpaired", "removed", "empty"].includes(screen);
   const saved = new Map<string, NonNullable<Transfer["saved"]>[number]>();
-  let autoSkip = false, dimAway = true;
+  let autoSkip = false, dimAway = true, sort: Sort = "watched";
   const detected = new Set<string>([series[0].series]);
   const demoSegments = [{kind:"op",start:35,end:125},{kind:"ed",start:1320,end:1410}] as const;
   let writable = false;
@@ -89,7 +90,7 @@ async function start() {
       category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
       updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
   });
-  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, autoSkip, dimAway, version:"0.0.0" });
+  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, autoSkip, dimAway, sort, version:"0.0.0" });
   let paused = false;
   const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
@@ -163,6 +164,7 @@ async function start() {
       case "clearQueue": queue=[]; transfer(); break;
       case "stopDownloads": paused = true; frozen = false; transfer("Paused"); break;
       case "dimAway": dimAway = m.enabled; library(); break;
+      case "sort": sort = m.value; break;
       case "autoSkip":
         autoSkip = m.enabled;
         library(); break;

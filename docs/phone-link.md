@@ -62,7 +62,7 @@ the device was removed and has to pair again.
 | Request | Meaning |
 |---|---|
 | `GET /pc/hello` | `{"name": string, "addresses": ["ip:port"], "relay": {"url", "host"} or null, "manage": bool}`. Phones refresh their saved addresses and relay from it. A missing `relay` changes nothing. `manage` is always true now, and `false` came from older desktop apps. |
-| `GET /pc/browse`, `/pc/poster/…`, `/pc/episode/…`, `/pc/library` | As in `android/pc-library.mjs`, with the same payloads, ids, headers and status codes. |
+| `GET /pc/browse`, `/pc/poster/…`, `/pc/episode/…`, `/pc/library` | As in `android/pc-library.mjs`, with the same payloads, ids, headers and status codes. In `browse`, a series can also have `displayTitle`, the AniList title when the PC is set to show those, and `added`, when its newest episode came in, in milliseconds. `series` stays the name that identifies it. |
 | `GET` and `POST /pc/op-ed/…`, `/pc/removal/…` | The same. Every paired device may use them. |
 
 Addresses are numeric, `ipv4:port` or `[ipv6]:port` without a zone, at most 16, and never

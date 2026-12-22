@@ -393,6 +393,30 @@ fn chunks_carry_their_hash_and_notice_changes() {
     });
 }
 
+#[test]
+fn series_carry_the_title_and_date_the_desktop_shows() {
+    let f = Fixture::new();
+    f.series(1, "Raw");
+    f.series(2, "Unlinked");
+    f.episode(1, 1, &f.video("a.mkv", b"video"), Some(1.0));
+    f.episode(2, 2, &f.video("b.mkv", b"video"), Some(1.0));
+    f.sql("UPDATE anime SET anilist_title=' English ', latest_episode_at='2026-05-02 00:25:07'", []);
+    f.sql("UPDATE anime SET anilist_id=7, latest_episode_at=NULL WHERE id=1", []);
+    let setting = "INSERT OR REPLACE INTO settings(key,value) VALUES('prefer_anilist_display_title',?1)";
+    block_on(async {
+        let mut client = f.paired().await;
+        for (value, title) in [("0", None), ("1", Some("English"))] {
+            f.sql(setting, [value]);
+            let browse = client.get("browse").await.json();
+            let find = |name: &str| browse["series"].as_array().unwrap().iter().find(|s| s["series"] == name).unwrap().clone();
+            assert_eq!(find("Raw")["displayTitle"].as_str(), title);
+            assert!(find("Raw").get("added").is_none());
+            assert!(find("Unlinked").get("displayTitle").is_none());
+            assert_eq!(find("Unlinked")["added"], 1_777_681_507_000i64);
+        }
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn nothing_outside_a_library_folder_is_served() {
