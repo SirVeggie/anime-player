@@ -28,6 +28,7 @@ interface Library {
 export function App() {
   const [library, setLibrary] = useState<Library>({ loaded: false, folders: [], episodes: [], scanning: false });
   const [seriesName, setSeriesName] = useState<string | null>(null);
+  const [returnTo, setReturnTo] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("library");
   const [source, setSource] = useState<Source>("all");
   const [hideAway, setHideAway] = useState(false);
@@ -103,6 +104,13 @@ export function App() {
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
         break;
       case "closed":
+        // With an id, playback was cut short. Show that episode's series.
+        if (event.id) {
+          if (state.current.session && state.current.session.id !== event.id) break;
+          setReturnTo(event.id);
+          setTab("library");
+          setToast(event.message ?? null);
+        }
         setSession(null);
         break;
       case "error":
@@ -176,6 +184,13 @@ export function App() {
     });
     post({ action: "download", ids, location });
   }, []);
+
+  useEffect(() => {
+    if (!returnTo || !library.loaded) return;
+    const found = series.find(s => s.episodes.some(e => e.id === returnTo || e.copies?.some(c => c.id === returnTo)));
+    if (found) setSeriesName(found.name);
+    setReturnTo(null);
+  }, [returnTo, library.loaded, series]);
 
   useEffect(() => {
     if (seriesName && !current) { setSeriesName(null); closeMenu(); }

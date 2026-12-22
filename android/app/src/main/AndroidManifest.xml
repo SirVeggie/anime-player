@@ -10,5 +10,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Android kills the process that has files open on an unplugged drive. This one can be spared. -->
+        <service android:name=".DriveService" android:process=":drive" android:exported="false"/>
     </application>
 </manifest>

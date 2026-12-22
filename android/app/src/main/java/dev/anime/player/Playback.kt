@@ -2,7 +2,6 @@ package dev.anime.player
 
 import android.content.Context
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
@@ -28,7 +27,7 @@ class Playback(
     private val emit: (JSONObject) -> Unit
 ) : AutoCloseable {
     private var handle = 0L
-    private val files = mutableListOf<ParcelFileDescriptor>()
+    private val files = mutableListOf<DriveFile>()
     private var loaded = false
     private var stats = JSONObject()
     private var lastStats = -1000L
@@ -40,6 +39,7 @@ class Playback(
     private var trackCount = -1
     private var changed = false
     private var previewing = false
+    private var earlyEnds = 0
     private var resumeAfterSeek = false
     private val preferences = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
     private var fill = preferences.getBoolean("fill", false)
@@ -47,10 +47,9 @@ class Playback(
     private fun applyFit() = command("set", "panscan", if (fill) "1" else "0")
 
     private fun descriptor(uri: Uri): String {
-        val file = context.contentResolver.openFileDescriptor(uri, "r")
-            ?: error("Cannot open media")
-        files.add(file)
-        return "fd://${file.fd}"
+        val held = DriveFile.open(context, uri, "r")
+        files.add(held)
+        return "fd://${held.file.fd}"
     }
 
     private fun command(vararg args: String) {
@@ -123,6 +122,7 @@ class Playback(
     }
 
     fun tick() {
+        if (files.firstOrNull()?.lost == true) throw DriveLostException()
         when (Engine.poll(handle)) {
             -1 -> error("Media failed to load")
             1 -> {
@@ -144,7 +144,11 @@ class Playback(
         duration = seconds("duration") ?: duration
         var ended = read("eof-reached") == "yes" && duration > 0 && read("seeking") != "yes"
         // Losing the drive also looks like the end of the file. Never record that as watched.
-        if (ended && position < duration - 10 && !library.reachable(id)) ended = false
+        // Android can take a moment to notice, so an early end on a drive has to last before it counts.
+        if (ended && (seconds("time-pos") ?: position) < duration - 10) {
+            if (!library.reachable(id)) throw DriveLostException()
+            if (files.first().proxied && ++earlyEnds <= 10) ended = false
+        } else earlyEnds = 0
         val current = if (ended) duration else seconds("time-pos")
         if (current != null && current != position) {
             position = current

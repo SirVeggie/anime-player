@@ -129,7 +129,7 @@ export type NativeEvent =
   | StorageEvent
   | LibraryEvent
   | PlayerEvent
-  | { type: "closed" }
+  | { type: "closed"; id?: string; message?: string }
   | { type: "error"; message: string }
   | { type: "back" };
 

@@ -62,6 +62,9 @@ internal class Tree(private val context: Context, val uri: Uri) {
     fun open(id: String, mode: String): ParcelFileDescriptor =
         resolver.openFileDescriptor(document(id), mode) ?: throw FileNotFoundException()
 
+    /** For files that stay open, so unplugging the drive doesn't take the app down. */
+    fun hold(id: String, mode: String): DriveFile = DriveFile.open(context, document(id), mode)
+
     /** Null when larger than [limit]. */
     fun read(doc: Doc, limit: Int): ByteArray? {
         if (doc.size > limit) return null

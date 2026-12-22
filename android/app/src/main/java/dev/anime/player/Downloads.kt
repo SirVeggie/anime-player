@@ -28,13 +28,19 @@ internal fun downloadFile(file: File, size: Long, fetch: (Long, Int) -> ByteArra
 }
 
 /** [digest] covers the whole file, so a resumed copy first reads back what it already has. */
-internal fun downloadTo(input: FileChannel, out: FileChannel, size: Long, digest: MessageDigest?,
-                        check: () -> Unit, fetch: (Long, Int) -> ByteArray) {
-    require(size > 0)
+/** Cuts a partial file back to whole chunks and returns its length. */
+internal fun trim(out: FileChannel, size: Long): Long {
     var offset = out.size()
     if (offset > size) offset = 0
     if (offset != size) offset -= offset % CHUNK
-    out.truncate(offset)
+    if (offset != out.size()) out.truncate(offset)
+    return offset
+}
+
+internal fun downloadTo(input: FileChannel, out: FileChannel, size: Long, digest: MessageDigest?,
+                        check: () -> Unit, fetch: (Long, Int) -> ByteArray) {
+    require(size > 0)
+    var offset = trim(out, size)
     if (digest != null) {
         val buffer = ByteBuffer.allocate(1024 * 1024)
         var at = 0L
@@ -469,7 +475,10 @@ internal class Downloads(
             partial = partial ?: tree.create(folder.id, Portable.partial(id))
             val digest = MessageDigest.getInstance("SHA-256")
             fun paused() { if (stop || closed) throw IOException("Paused") }
-            tree.open(partial.id, "rw").use { fd ->
+            // A held file can't be shortened, so do that first.
+            tree.open(partial.id, "rw").use { fd -> java.io.FileOutputStream(fd.fileDescriptor).use { trim(it.channel, size) } }
+            tree.hold(partial.id, "rw").use { held ->
+                val fd = held.file
                 val input = java.io.FileInputStream(fd.fileDescriptor)
                 val output = java.io.FileOutputStream(fd.fileDescriptor)
                 downloadTo(input.channel, output.channel, size, digest, ::paused) { offset, count ->

@@ -148,8 +148,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             action()
         } catch (e: Exception) {
             Log.e("AnimePlayer", "Operation failed", e)
-            val playing = requested != null
-            if (playing) {
+            val id = requested
+            val playing = id != null
+            if (id != null) {
+                if (e is DriveLostException || runCatching { !library.reachable(id) }.getOrDefault(false)) {
+                    driveLost(id)
+                    drivesChanged()
+                    return
+                }
                 requested = null
                 runCatching { stopPlayback() }
                 runOnUiThread { immersive(false) }
@@ -166,16 +172,33 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private var scanError: String? = null
 
+    /** Leaves the player for the episode's series page. */
+    private fun driveLost(id: String) {
+        requested = null
+        runCatching { stopPlayback() }.onFailure { Log.w("AnimePlayer", "Cannot stop playback", it) }
+        runOnUiThread { immersive(false) }
+        returnTo(id, "The drive was disconnected. Your progress is saved.")
+    }
+
+    private fun returnTo(id: String, message: String) =
+        emit(JSONObject().put("type", "closed").put("id", id).put("message", message))
+
+    // Names the episode on screen. It only survives when the whole app was killed during playback.
+    private val marker by lazy { getSharedPreferences("playing", MODE_PRIVATE) }
+
+    private fun recover() {
+        val id = marker.getString("id", null) ?: return
+        marker.edit().remove("id").apply()
+        returnTo(id, if (library.reachable(id)) "Kinokoi stopped during playback. Your progress is saved."
+            else "Kinokoi restarted because the drive was disconnected. Your progress is saved.")
+    }
+
     /** Picks up drives that were plugged in and marks unplugged ones. */
     private fun drivesChanged() = enqueue {
         val added = library.reconnect()
         val playing = requested
         if (playing != null && !library.reachable(playing)) {
-            requested = null
-            stopPlayback()
-            runOnUiThread { immersive(false) }
-            emit(JSONObject().put("type", "error").put("message",
-                "The drive with this episode was disconnected. Your progress is saved."))
+            driveLost(playing)
         }
         if (added.isNotEmpty()) rescan { library.scan(added) } else snapshot()
         if (transfers.isInitialized()) transfers.value.refreshStorage()
@@ -273,6 +296,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             "ready" -> {
                 transfers.value.restore()
                 ready = true
+                enqueue { recover() }
                 drivesChanged()
                 if (BuildConfig.UPDATE_URL.isNotEmpty())
                     transfers.value.handle(JSONObject().put("action", "pc").put("quiet", true))
@@ -414,6 +438,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             val session = Playback(applicationContext, library, id, requestedStart, ::emit)
             requestedStart = null
             playback = session
+            marker.edit().putString("id", id).apply()
             try {
                 session.open(surface, width, height, startPaused)
             } catch (e: LinkageError) {
@@ -424,6 +449,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun stopPlayback() {
         val session = playback
         playback = null
+        if (session != null) marker.edit().remove("id").apply()
         session?.close()
     }
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
