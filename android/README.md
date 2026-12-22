@@ -97,6 +97,16 @@ through a PackageInstaller session, which Android 12 and later may install
 without a prompt. Play Protect can still step in. The app closes to update.
 Playback never requires a connection.
 
+## Publishing
+
+Raise both version fields in android/app/build.gradle, commit, and run
+`.android.local/run bash android/publish.sh`. It builds and tests the release APK,
+checks the signer, uploads it to `SITE` and reads it back. Everyone's app then offers
+the update. The upload is signed with `.android.local/updates/publish.key`, which can
+publish releases and nothing else. `node android/publish.mjs key` creates it when missing
+and prints the public half, which the server accepts after
+`kinokoi publisher <public key>`. See [the server](../server/README.md).
+
 ## Old private feed
 
 Installs up to 0.6.7 look for updates and the PC library on a private Tailscale
