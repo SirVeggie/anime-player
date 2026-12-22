@@ -1,6 +1,6 @@
 # Kinokoi for Android
 
-Private ARM64 playback prototype of Anime Player, shown as Kinokoi on the device.
+ARM64 app of Anime Player, shown as Kinokoi on the device.
 The app ID and data paths keep their original names. Library merges local
 folders, drives, private downloads and the PC catalog into one list. Data &
 Storage holds transfers, the PC connection and folders. Settings holds
@@ -26,6 +26,7 @@ android/gradlew -p android assembleDebug testDebugUnitTest lintDebug
 
 With a local environment launcher, prefix the last command with
 `.android.local/run`. The output is `android/app/build/outputs/apk/debug/app-debug.apk`.
+Add `assembleRelease` for the build to share, see [Release build](#release-build).
 The first build downloads the Gradle distribution, dependencies, and the
 inputs pinned in [prepare.sh](prepare.sh). The tests use Robolectric for
 startup and SQLite over a simulated document provider. They do not execute
@@ -35,8 +36,8 @@ the ARM64 decoder.
 
 Gradle runs Vite and packages trusted UI assets. A WebView above a native
 SurfaceView exchanges JSON messages defined in [bridge.ts](ui/bridge.ts).
-Only the native layer handles content URIs. The debug build requests network and package installation access for PC downloads and manual
-updates. The release manifest requests neither. Neither needs general storage access. The player hands open descriptors to libmpv,
+Only the native layer handles content URIs. The app requests network access for the paired PC and package installation access
+for updates. It doesn't need general storage access. The player hands open descriptors to libmpv,
 retaining them through teardown. Video frames bypass JavaScript. Cover art
 uses a decoded still when available and falls back to initials.
 
@@ -59,48 +60,77 @@ The build extracts the native media libraries, including FFmpeg and libmpv,
 from [mpv-android's ARM64 release](https://github.com/mpv-android/mpv-android/releases/tag/2026-09-17).
 It excludes the upstream app and libplayer JNI wrapper. The client API header
 comes from [mpv v0.41.0](https://github.com/mpv-player/mpv/blob/v0.41.0/include/mpv/client.h).
-These binaries have their own licensing terms. This build is for private
-device tests. Before distribution, review the exact upstream build and its
-dependencies, prepare notices and corresponding source, and set up release signing.
+These binaries have their own licensing terms. The FFmpeg libraries report
+"GPL version 3 or later" as their license. Settings, Open source notices
+([Notices.tsx](ui/Notices.tsx)) names the libraries and links to their source.
+Update it together with [prepare.sh](prepare.sh). Before distribution, review the
+exact upstream build and its dependencies and what their licenses ask for,
+such as offering the corresponding source.
 
-## Private test updates
+## Release build
 
-On the development PC, increment both version fields in android/app/build.gradle
-and run `.android.local/run android/publish-test.sh` from the main checkout.
-This checks TypeScript, builds and tests the debug APK, verifies its signature,
-archives it and replaces the feed under releases/android/feed. Keep the existing
-debug keystore and TLS files. A different signer prevents an in-place upgrade.
+`assembleRelease` makes `android/app/build/outputs/apk/release/app-release.apk`.
+It isn't debuggable and is signed with the key of the current installs, so it
+upgrades them in place and keeps their data. The key is read from
+`.android.local/user/debug.keystore`. For another place, set `kinokoi.keystore`
+in the ignored `android/local.properties`, with `kinokoi.keystore.password`,
+`kinokoi.key.alias` and `kinokoi.key.password` if they differ from the debug
+defaults. The build stops when the file is missing. Never replace the key: Android
+refuses updates from another signer. Compare both APKs with
+`apksigner verify --print-certs`.
 
-Run `node android/test-feed.mjs` from the repository root.
-After a restart, check that it is running.
-It binds only the configured Tailscale IPv4 address. Peers allowed to reach
-that port can download the debug build. Keep access private. The update paths
-are /latest.json and /latest.apk. No browser or public site is needed.
+`kinokoi.site` in [gradle.properties](gradle.properties) is the public server.
+Override it with `-Pkinokoi.site=https://…` for one build. The desktop app has to
+use the same one, because the app only accepts pairing links of its own site.
 
-Local configuration lives in the ignored .android.local/updates directory.
-The url file holds an HTTPS origin with the Tailscale IP and port, without a
-trailing slash. cert.pem is a private CA or self-signed server certificate
-with the IP in subjectAltName. Only the server uses key.pem. Debug builds
-embed the origin and public certificate at build time. Changing the IP or
-trust anchor requires a manual upgrade or a transition build via the old feed.
+## Updates
 
-On the tablet enable Tailscale, open Settings and tap Check for updates.
+The app reads `SITE/android/latest.json` and `SITE/android/latest.apk` as described in
+[the phone link contract](../docs/phone-link.md). Redirects aren't followed. Before
+installing, it compares the size and SHA-256, the package, the version and the signer.
+Check for updates in Settings asks right away. At startup the app checks at most once
+a day and only leaves a notice in Library and Settings.
+
 Allow installs from Kinokoi when prompted and repeat the check. Android
-asks for confirmation the first time. From 0.6.1 the app updates itself
+asks for confirmation the first time. The app updates itself
 through a PackageInstaller session, which Android 12 and later may install
 without a prompt. Play Protect can still step in. The app closes to update.
 Playback never requires a connection.
 
-## Private PC downloads
+## Old private feed
 
-The same Linux process (Node 24) opens anime-player.db read-only for browsing and downloads.
-Set ANIME_PLAYER_DATA_DIR if the desktop app overrides its XDG data folder.
-The desktop app may be closed. Keep the PC, disks and Tailscale online.
-Put the permitted Tailscale IPv4 addresses in the ignored
-`.android.local/updates/peers` file, one per line. Restart the feed after
-changes. Missing or empty denies all library requests. This trusts the
-entire allowed device. Remove retired addresses and keep the Tailscale
-policy restrictive. Bind directly without a reverse proxy.
+Installs up to 0.6.7 look for updates and the PC library on a private Tailscale
+address. Newer builds contain neither that address nor its certificate. The feed is only
+needed to bring those installs to a newer version. Until then, increment both version
+fields in android/app/build.gradle and run `.android.local/run android/publish-test.sh`
+from the main checkout. It builds and tests the debug APK and replaces the feed
+under releases/android/feed. Keep the existing debug keystore and TLS files.
+
+Run `node android/test-feed.mjs` from the repository root.
+It binds only the Tailscale address in the ignored `.android.local/updates` directory
+and serves the PC library to the addresses listed in its `peers` file.
+Restart it after changing that file.
+
+## Pairing and PC downloads
+
+The desktop app serves the library while it runs. On the PC, open Settings, Phone
+access and choose Pair a phone. Scan the code with the device's camera, or copy the
+link to the device and tap Paste link in Data & Storage. The app shows the PC's name
+and asks before it contacts it. A new pairing replaces the old PC.
+
+[Wire.kt](app/src/main/java/dev/anime/player/Wire.kt) and
+[PcLink.kt](app/src/main/java/dev/anime/player/PcLink.kt) follow
+[the phone link contract](../docs/phone-link.md). The app tries the PC's addresses on
+this network for 1.5 seconds, then the relay, and keeps what worked until it fails or
+the network changes. It accepts only the certificate from the pairing link. Through
+the relay, that TLS session runs inside the relay's own one. A local socket joins the
+two, because Android can't reliably nest them directly.
+
+The pairing is in the app's no-backup folder. A key in the Android Keystore encrypts
+the token. The link, its code and the token never reach the WebView or the logs.
+When the PC removes the device, the app says so and has to pair again. Unpair on
+the device only forgets the PC. Remove the device on the PC as well.
+Without a pairing, everything local keeps working.
 
 Library shows PC series beside local ones. All shows everything, Local shows
 copies on this device or its drives, and PC shows items with a PC copy. Hide
@@ -113,7 +143,8 @@ downloaded from the PC resumes from the PC position when the device has none
 of its own. Keep the app open during transfers. Add more episodes while
 downloading, or pause from the status bar or Data & Storage.
 After restarting the app, select incomplete episodes again. The app verifies each 8 MiB chunk
-with SHA-256 over the pinned TLS connection before writing it. A changed
+with SHA-256 over the pinned TLS connection before writing it. Partial files
+resume on either route. A changed
 file gets a different identifier, so its partial copy must be removed
 manually. Pending queue selections do not survive app restarts.
 
@@ -147,6 +178,8 @@ Uploads and watch-progress sync are not supported.
 
 Run `node --test android/*.test.mjs` to check the HTTP routes against a
 temporary SQLite database and media fixtures, and the episode selection rules.
+The Gradle unit tests run the link against a local TLS server and a small relay,
+once with Conscrypt and once with the JDK's TLS.
 
 ## Series settings and PC actions
 
@@ -158,10 +191,8 @@ per kind per playback so seeking back lets you watch a skipped sequence.
 With it off, a skip button shows for five seconds when an opening or ending
 starts, then only while the controls are visible.
 
-Only devices listed in both `.android.local/updates/peers` and
-`.android.local/updates/managers` can start detection or trash PC videos.
-Keep both files private. A manager grant trusts the entire Tailscale device.
-Restart the service after editing either list.
+Detection and moving PC videos to Trash need the manage permission. Turn it on for
+the device on the PC under Settings, Phone access. New devices don't have it.
 
 Build the Linux worker from the repo root with `bash android/build-detector.sh`
 using the desktop Rust and CEF build environment. The feed runs one detector
@@ -188,7 +219,7 @@ video frames. Matches prefer the series title, then an unambiguous exact
 filename. On a series page, tap the category to override it locally or
 return to Automatic. Category overrides do not change the PC database.
 
-The feed serves artwork only to the same allowed peers as videos. It uses
+The PC serves artwork only to paired devices. It uses
 cached custom thumbnails, AniList covers and first-episode thumbnails in
 that order. The Linux cache keys use Rust's DefaultHasher. The publish
 script builds the lookup utility with rustc. To rebuild just that utility,
