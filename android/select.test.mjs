@@ -37,6 +37,11 @@ test('local copies, the PC catalog and drives become one episode', () => {
   assert.equal(rows[2].available,false)
   assert.equal(rows[2].position,1440)
 })
+test('seasons whose files share a parsed name follow their own PC series', () => {
+  const eps = unify([local('a',{pcId:'1-f',pcSeries:'Frieren'}), local('b',{pcId:'9-f',pcSeries:'Frieren S2'})],
+    [file(1,{series:'Frieren'}),file(9,{series:'Frieren S2',episodeId:'lib:2#9'}),file(10,{series:'Frieren S2',episodeId:'lib:2#10'})], [])
+  assert.deepEqual(eps.map(e => e.series),['Frieren','Frieren S2','Frieren S2'])
+})
 test('the device that played last decides where to continue', () => {
   const resume = (ep, f) => { const [row] = mergeCopies(unify([local('a',{pcId:'1-f',...ep})],[file(1,f)],[])); return [row.position,row.start] }
   assert.deepEqual(resume({position:100,updated:5},{position:700,played:9}),[700,700])

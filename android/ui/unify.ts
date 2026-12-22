@@ -19,7 +19,7 @@ export function unify(local: Episode[], catalog: RemoteFile[], series: Details[]
   const add = (map: Map<string, Episode[]>, key: string | undefined, ep: Episode) => {
     if (key) map.set(key, [...map.get(key) ?? [], ep]);
   };
-  // A folder's parsed name follows the PC title when all its matches agree.
+  // Files without a PC match follow their siblings, when those all agree on a PC title.
   const titles = new Map<string, Set<string>>();
   for (const ep of local) {
     add(byFile, ep.pcId, ep);
@@ -44,8 +44,8 @@ export function unify(local: Episode[], catalog: RemoteFile[], series: Details[]
   }
   return [...local.map(ep => {
     const names = titles.get(ep.series);
-    const title = names?.size === 1 ? [...names][0] : ep.series;
     const f = links.get(ep);
+    const title = f?.series ?? ep.pcSeries ?? (names?.size === 1 ? [...names][0] : ep.series);
     const base: Episode = { ...ep, series: title, localSeries: ep.series, poster: ep.poster ?? details.get(title)?.poster };
     if (!f) return base;
     // Whichever device played it last decides where to continue.

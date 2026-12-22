@@ -123,6 +123,33 @@ class PortableTest {
         return event { it.optString("message").isNotEmpty() && !it.has("active") }.getString("message")
     }
 
+    @Test fun handCopiedSeasonsMatchThePc() {
+        File(anime, "Copied").mkdirs()
+        for (name in listOf("Show - 01.mkv", "Show S2 - 26.mkv", "Show S2 - 27.mkv")) File(anime, "Copied/$name").writeBytes(data)
+        library.add(drive.tree)
+        fun shown(l: Library) = l.snapshot().getJSONArray("episodes").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+            .associate { it.getString("name") to listOf(it.getString("series"), it.getString("title"), it.optString("category")) }
+        assertEquals(listOf("Show S2", "Episode 26", "Uncategorised"), shown(library)["Show S2 - 26.mkv"])
+
+        // Rows stored by 0.6.3 gave both seasons one name.
+        library.close()
+        android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath("library.db").path, null, 0).use {
+            it.execSQL("UPDATE episodes SET series='Show', title='S2E'||CAST(number AS INTEGER) WHERE season=2")
+            it.version = 2
+        }
+        val upgraded = Library(context)
+        assertEquals(listOf("Show S2", "Episode 26", "Uncategorised"), shown(upgraded)["Show S2 - 26.mkv"])
+        upgraded.updateCategories(JSONObject("""{"categories":[],"series":[{"series":"Show","offset":0,"category":"Archive"},
+            {"series":"Show S2","offset":25,"category":"Ongoing"}],"files":[{"id":"1","series":"Show","name":"Show - 01.mkv","number":1},
+            {"id":"2","series":"Show S2","name":"Show S2 - 26.mkv","number":26}]}"""))
+        val rows = shown(upgraded)
+        upgraded.close()
+        assertEquals(listOf("Show", "Episode 1", "Archive"), rows["Show - 01.mkv"])
+        assertEquals(listOf("Show S2", "Episode 1", "Ongoing"), rows["Show S2 - 26.mkv"])
+        // The PC no longer has this one, as after a move.
+        assertEquals(listOf("Show S2", "Episode 2", "Ongoing"), rows["Show S2 - 27.mkv"])
+    }
+
     @Test fun namesMatchTheSharedCases() {
         val cases = JSONObject(File(spec, "cases.json").readText())
         fun pairs(key: String, run: (String) -> String) = cases.getJSONArray(key).let { a ->

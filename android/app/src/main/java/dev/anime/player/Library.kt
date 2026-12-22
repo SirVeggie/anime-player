@@ -205,26 +205,30 @@ class Library internal constructor(private val context: Context, private val pos
             null
         ).use { c ->
             while (c.moveToNext()) {
-                val source = first.getOrPut(c.getString(2)) { c.getString(0) to Uri.parse(c.getString(6)) }
+                val id = c.getString(0)
                 val series = c.getString(2)
-                val details = metadata.getOrPut(series) {
+                // A matched PC file knows its series better than the filename does.
+                val linked = if (id.startsWith("pc-")) null else timing.getString("title:$id", null)
+                val source = first.getOrPut(linked ?: series) { id to Uri.parse(c.getString(6)) }
+                val details = metadata.getOrPut(linked ?: series) {
                     val alias = categories.getString("alias:$series", null)
-                    JSONObject(categories.getString("meta:$series", null)
+                    JSONObject(linked?.let { categories.getString("meta:$it", null) }
+                        ?: categories.getString("meta:$series", null)
                         ?: alias?.let { categories.getString("meta:$it", null) }
                         ?: categories.getString("drive:$series", null) ?: "{}")
                 }
                 val number = if (c.isNull(7)) null else c.getDouble(7)
                 val offset = details.optInt("offset")
                 val display = number?.minus(offset)
-                val title = if (display != null && offset != 0)
+                val title = if (display != null && linked != null) "Episode " + display.toString().removeSuffix(".0")
+                    else if (display != null && offset != 0)
                     "Episode " + display.toString().removeSuffix(".0") + c.getString(1).substringAfter(" - ", "").let {
                         if (it.isEmpty()) "" else " - $it"
                     } else c.getString(1)
                 val position = persistedPosition(c.getDouble(3), c.getDouble(4))
-                val id = c.getString(0)
                 episodes.put(JSONObject().put("art", source.first)
                     .put("pcId", if (id.startsWith("pc-")) id.removePrefix("pc-") else timing.getString("pc:$id", null))
-                    .put("pcSeries", if (id.startsWith("pc-")) series else timing.getString("title:$id", null))
+                    .put("pcSeries", if (id.startsWith("pc-")) series else linked)
                     .put("segments", JSONArray(timing.getString("segments:$id", "[]")))
                     .put("folder", c.getString(9)).put("key", c.getString(10))
                     .put("available", c.getString(9) == "pc" || readable(status[c.getString(9)]))
@@ -463,7 +467,7 @@ class Library internal constructor(private val context: Context, private val pos
         }
     }
 
-    private class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, 2) {
+    private class Db(private val context: Context) : SQLiteOpenHelper(context, "library.db", null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE folders (id TEXT PRIMARY KEY, uri TEXT NOT NULL UNIQUE, name TEXT NOT NULL)")
             db.execSQL(
@@ -477,7 +481,29 @@ class Library internal constructor(private val context: Context, private val pos
         }
 
         override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
-            for (column in listOf("size INTEGER", "key TEXT", "source TEXT")) db.execSQL("ALTER TABLE episodes ADD COLUMN $column")
+            if (old < 2) for (column in listOf("size INTEGER", "key TEXT", "source TEXT")) db.execSQL("ALTER TABLE episodes ADD COLUMN $column")
+            if (old < 3) reparse(db)
+        }
+
+        /** Seasons used to share one series name. Renames stored rows, including those on unplugged drives. */
+        private fun reparse(db: SQLiteDatabase) {
+            val drives = context.getSharedPreferences("categories", Context.MODE_PRIVATE)
+            val overrides = context.getSharedPreferences("local-categories", Context.MODE_PRIVATE)
+            val edit = overrides.edit()
+            db.rawQuery("SELECT e.id, e.path, e.series, f.name FROM episodes e JOIN folders f ON f.id=e.folder WHERE e.key IS NULL", null).use { c ->
+                while (c.moveToNext()) {
+                    val series = c.getString(2)
+                    if (drives.contains("drive:$series")) continue // Named by the drive's manifest.
+                    val path = c.getString(1)
+                    val parent = path.substringBeforeLast('/', "").substringAfterLast('/').ifEmpty { c.getString(3) }
+                    val parsed = EpisodeName.parse(path.substringAfterLast('/'), parent)
+                    overrides.getString(series, null)?.let { edit.putString(parsed.series, it) }
+                    db.update("episodes", ContentValues().apply {
+                        put("title", parsed.title); put("series", parsed.series); put("season", parsed.season)
+                    }, "id=?", arrayOf(c.getString(0)))
+                }
+            }
+            edit.apply()
         }
     }
 

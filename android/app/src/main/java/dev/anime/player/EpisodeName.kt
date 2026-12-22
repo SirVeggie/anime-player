@@ -61,7 +61,9 @@ data class EpisodeName(
             if (m != null) {
                 season = m.groupValues[1].toInt()
                 episode = m.groupValues[2].toDouble()
-                series = s.substring(0, m.range.first); rest = s.substring(m.range.last + 1)
+                // Each season is its own series on the PC, named the way the file writes it.
+                series = clean(s.substring(0, m.range.first)).let { if (it.isEmpty()) "" else "$it S${m.groupValues[1]}" }
+                rest = s.substring(m.range.last + 1)
             } else {
                 val hit = dashNum.find(s) ?: epWord.find(s) ?: trailingNum.find(s)?.takeIf { !year.matches(it.groupValues[1]) }
                 if (hit != null) {
@@ -70,11 +72,7 @@ data class EpisodeName(
                 }
             }
 
-            seasonWord.find(series)?.let { sm ->
-                val n = sm.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.toInt()
-                if (season == null) season = n
-                series = series.removeRange(sm.range)
-            }
+            if (season == null) season = seasonWord.find(series)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toInt()
             series = clean(series)
             rest = clean(rest)
             if (series.isEmpty() && folderName != null) series = clean(parse("$folderName.dir").series.ifEmpty { folderName })
@@ -83,9 +81,8 @@ data class EpisodeName(
             val title = when {
                 episode == null -> clean(s).ifEmpty { stem(fileName) }
                 else -> {
-                    val n = episode!!.let { if (it % 1.0 == 0.0) it.toLong().toString().padStart(2, '0') else it.toString() }
-                    val head = if (season != null) "S${season}E$n" else "Episode $n"
-                    if (rest.isNotEmpty()) "$head - $rest" else head
+                    val n = episode!!.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+                    if (rest.isNotEmpty()) "Episode $n - $rest" else "Episode $n"
                 }
             }
             return EpisodeName(series, season, episode, title)
