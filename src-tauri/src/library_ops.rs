@@ -832,6 +832,11 @@ fn emit_finished(app: &AppHandle, operation_id: i64) {
     );
 }
 
+/// Makes the window reload the library after a change that wasn't a queued operation.
+pub fn notify_library_changed(app: &AppHandle, reason: &str) {
+    emit_library_updated(app, reason, None, true);
+}
+
 fn emit_library_updated(
     app: &AppHandle,
     reason: &str,

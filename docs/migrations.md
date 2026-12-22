@@ -4,6 +4,27 @@ Schema and persisted-data changes. Additive SQLite updates run at startup
 from `ensure_schema_updates` in `src-tauri/src/db.rs`. There is no old-data
 rewrite unless a change below says so.
 
+## Phone access
+
+- **What changed:** New `phone_devices` table with one row per paired phone: a
+  random id, its name, the SHA-256 of its token, whether it may manage files, and
+  Unix times for pairing and last use. New `settings` keys `phone_access_enabled`
+  and `phone_access_port`.
+- **Why:** The desktop app serves paired phones itself, see `docs/phone-link.md`.
+- **Affected versions:** Existing installs start with no paired phones and the
+  feature off. No data conversion. Phones allowed by the separate Node service
+  pair again.
+- **Outside the database:** `phone/identity.pem` in the data folder is the
+  certificate phones pin, and `phone/relay.json` the relay account. Both hold a
+  secret and are readable by the current user only. Deleting the certificate
+  makes every phone pair again.
+- **Where:** `CREATE TABLE IF NOT EXISTS` in `ensure_schema_updates`
+  (`src-tauri/src/db.rs`). Read and written in `src-tauri/src/phone/`.
+- **Verify:** Pair a phone, restart the app, and open the library on the phone
+  without pairing again.
+- **When to remove:** Keep the `CREATE TABLE IF NOT EXISTS` statement; it is the
+  schema definition for new and existing databases.
+
 ## Audio / subtitle track preferences
 
 - **What changed:** New `anime_track_prefs` and `episode_track_prefs` tables

@@ -2535,6 +2535,24 @@ const FILE_DELETE_MAX_ATTEMPTS: usize = 3;
 const FILE_DELETE_RETRY_DELAY_MS: u64 = 1500;
 
 fn move_path_to_trash_or_delete(path: &Path) -> Result<bool, String> {
+    retry_removal(path, move_path_to_trash_or_delete_once)
+}
+
+/// Never deletes for good. For requests from a phone, where nobody at the PC can see that
+/// the trash didn't work.
+pub(crate) fn move_path_to_trash(path: &Path) -> Result<(), String> {
+    retry_removal(path, |path| {
+        trash::delete(path)
+            .map(|()| false)
+            .map_err(|error| format!("failed to move {} to trash: {error}", path.display()))
+    })
+    .map(drop)
+}
+
+fn retry_removal(
+    path: &Path,
+    remove: impl Fn(&Path) -> Result<bool, String>,
+) -> Result<bool, String> {
     if !path.exists() {
         return Ok(false);
     }
@@ -2547,7 +2565,7 @@ fn move_path_to_trash_or_delete(path: &Path) -> Result<bool, String> {
                 return Ok(false);
             }
         }
-        match move_path_to_trash_or_delete_once(path) {
+        match remove(path) {
             Ok(permanent) => return Ok(permanent),
             Err(error) => last_error = Some(error),
         }
