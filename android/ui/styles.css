@@ -782,7 +782,16 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .slot .pie { width: 24px; height: 24px; transform: rotate(-90deg); fill: none; }
 .pie circle:first-child { fill: #58a6ff33; }
 .pie circle + circle { stroke: var(--progress-color); stroke-width: 10; transition: stroke-dashoffset .4s linear; }
-@media (prefers-reduced-motion: reduce) { .pie circle + circle { transition: none; } }
+.pie.waiting { animation: waiting-turn 2s linear infinite; }
+.pie.waiting circle + circle { stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 30 100; animation: waiting-arc 1.6s ease-in-out infinite; }
+@keyframes waiting-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+/* The arc's head runs ahead, then its tail catches up. */
+@keyframes waiting-arc {
+  0% { stroke-dasharray: 1 100; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 68 100; stroke-dashoffset: -14; }
+  100% { stroke-dasharray: 1 100; stroke-dashoffset: -99; }
+}
+@media (prefers-reduced-motion: reduce) { .pie circle + circle { transition: none; } .pie.waiting, .pie.waiting circle + circle { animation: none; } }
 .icon-btn.get { color: var(--focus-color); }
 .icon-btn.quiet { color: var(--text-muted); }
 

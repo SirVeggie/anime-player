@@ -348,6 +348,14 @@ function Pie({ value, label }: { value: number; label: string }) {
   </span>;
 }
 
+/** Waiting for its turn. Same disc as Pie, with an arc running inside its edge. */
+function Spinner() {
+  return <svg className="pie waiting" viewBox="0 0 24 24" aria-hidden>
+    <circle cx="12" cy="12" r="10" />
+    <circle cx="12" cy="12" r="8.75" pathLength="100" />
+  </svg>;
+}
+
 function availability(s: Series): string {
   if (!s.local) return "PC only";
   if (!s.playable) return "Drive not connected";
@@ -549,7 +557,7 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
                   </span>
                 </button>
                 {active ? <Pie value={(transfer.bytes ?? 0) / file!.size} label={"Downloading " + ep.title} /> :
-                  waiting ? <span className="slot"><IconClock /></span> :
+                  waiting ? <span className="slot">{transfer.active ? <Spinner /> : <IconClock />}</span> :
                   !here && file ? <button className="icon-btn get" aria-label={"Download " + ep.title} onClick={() => fetch(ep)}><IconDownload /></button> :
                   here ? <button className="icon-btn quiet" disabled={ep.id.startsWith("pc-") && !!transfer.active}
                     aria-label={(ep.id.startsWith("pc-") ? "Remove download " : "Delete original ") + ep.title}
