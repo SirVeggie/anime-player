@@ -48,10 +48,6 @@
   margin: 0;
 }
 
-.phone-device-actions {
-  gap: 14px;
-}
-
 .modal.phone-pair-modal {
   width: min(460px, 100%);
 }

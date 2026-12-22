@@ -220,7 +220,7 @@ internal class Downloads(
             when (reply.code) {
                 422 -> error("At least two episodes are needed on the PC.")
                 423 -> error("Analysis is in progress. Try again later.")
-                403 -> error("The PC doesn’t let this device do that. On the PC, open Settings, Phone access and allow it to manage the library.")
+                403 -> error("The PC doesn’t let this device do that. Update Kinokoi on the PC.")
                 409 -> error("File changed on the PC. Refresh the list.")
                 200 -> Unit
                 in 500..599 -> throw IOException("PC returned ${reply.code}")

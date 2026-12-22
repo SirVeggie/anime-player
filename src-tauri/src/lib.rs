@@ -675,7 +675,6 @@ pub fn run() {
         phone::phone_get_state,
         phone::phone_set_enabled,
         phone::phone_create_pairing,
-        phone::phone_set_device_manage,
         phone::phone_remove_device,
         phone::phone_connect_relay,
         phone::phone_disconnect_relay,

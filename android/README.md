@@ -123,8 +123,8 @@ Restart it after changing that file.
 
 ## Pairing and PC downloads
 
-The desktop app serves the library while it runs. On the PC, open Settings, Phone
-access and choose Pair a phone. Tap Scan QR code in Data & Storage or use the device's
+The desktop app serves the library while it runs. On the PC, open Settings, Device
+access and choose Pair a device. Tap Scan QR code in Data & Storage or use the device's
 camera app, or copy the link to the device and tap Paste link. The scanner comes from
 Google Play services, so the app needs no camera permission. The app shows the PC's name
 and asks before it contacts it. A new pairing replaces the old PC.
@@ -203,8 +203,7 @@ per kind per playback so seeking back lets you watch a skipped sequence.
 With it off, a skip button shows for five seconds when an opening or ending
 starts, then only while the controls are visible.
 
-Detection and moving PC videos to Trash need the manage permission. Turn it on for
-the device on the PC under Settings, Phone access. New devices don't have it.
+Every paired device can start detection and move PC videos to Trash.
 
 Build the Linux worker from the repo root with `bash android/build-detector.sh`
 using the desktop Rust and CEF build environment. The feed runs one detector

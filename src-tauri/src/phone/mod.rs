@@ -1,4 +1,4 @@
-//! Phone access: lets paired phones browse and copy this library, on the same network and
+//! Device access in the UI: lets paired phones browse and copy this library, on the same network and
 //! through a relay. Off by default; nothing listens or connects while it is off.
 //! Contract: docs/phone-link.md.
 
@@ -63,13 +63,13 @@ struct Identity {
 }
 
 fn identity(path: &Path) -> Result<Identity> {
-    let fail = |_| format!("The phone access certificate in {} can't be used.", path.display());
+    let fail = |_| format!("The device access certificate in {} can't be used.", path.display());
     if !path.exists() {
         let made = rcgen::generate_simple_self_signed(["kinokoi.local".to_string()])
-            .map_err(|e| format!("Creating the phone access certificate failed: {e}"))?;
+            .map_err(|e| format!("Creating the device access certificate failed: {e}"))?;
         let pem = made.cert.pem() + &made.signing_key.serialize_pem();
         files::write_private(path, pem.as_bytes())
-            .map_err(|e| format!("Saving the phone access certificate failed: {e}"))?;
+            .map_err(|e| format!("Saving the device access certificate failed: {e}"))?;
     }
     let pem = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
     let cert = CertificateDer::from_pem_slice(&pem).map_err(|e| fail(e.to_string()))?;
@@ -281,7 +281,7 @@ impl Phone {
 
     async fn pairing(self: &Arc<Self>) -> Result<Pairing> {
         let running = self.running.lock().await;
-        let cert = running.as_ref().ok_or("Turn on phone access first.")?.identity.fingerprint.clone();
+        let cert = running.as_ref().ok_or("Turn on device access first.")?.identity.fingerprint.clone();
         self.work(move |phone| {
             let mut payload = json!({
                 "v": 1,
@@ -321,7 +321,7 @@ impl Phone {
             return Err("The server address isn't safe to use.".into());
         }
         let mut running = self.running.lock().await;
-        let running = running.as_mut().ok_or("Turn on phone access first.")?;
+        let running = running.as_mut().ok_or("Turn on device access first.")?;
         // Registering again would use up the invite and replace a working account.
         if running.relay.is_some() && lock(&self.status).relay != Status::Rejected {
             return Err("This PC is already connected to the server.".into());
@@ -508,16 +508,6 @@ pub async fn phone_set_enabled(phone: State<'_, Arc<Phone>>, enabled: bool) -> R
 #[tauri::command]
 pub async fn phone_create_pairing(phone: State<'_, Arc<Phone>>) -> Result<Pairing> {
     phone.pairing().await
-}
-
-#[tauri::command]
-pub async fn phone_set_device_manage(
-    phone: State<'_, Arc<Phone>>,
-    id: String,
-    manage: bool,
-) -> Result<PhoneState> {
-    phone.work(move |phone| phone.service.set_manage(&id, manage).map_err(|e| e.to_string())).await?;
-    phone.state().await
 }
 
 #[tauri::command]

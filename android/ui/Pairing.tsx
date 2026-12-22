@@ -36,7 +36,7 @@ export function PcSection({ link, transfer: t, refresh, backRef }: { link: LinkE
   if (link.state === "none") return <section>
     <h2 className="section-title">PC</h2>
     <p>Pair with Kinokoi on your PC to browse its library and download episodes.</p>
-    <p className="sheet-note">On the PC, open Settings, Phone access and choose Pair a phone. Then scan the code, or copy the link here and paste it.</p>
+    <p className="sheet-note">On the PC, open Settings, Device access and choose Pair a device. Then scan the code, or copy the link here and paste it.</p>
     <div className="sheet-actions">{add}</div>
   </section>;
   const paired = link.state === "paired";
@@ -50,7 +50,7 @@ export function PcSection({ link, transfer: t, refresh, backRef }: { link: LinkE
       {paired && <button className="icon-btn" aria-label="Refresh PC library" disabled={!!t.active || !!t.loading} onClick={refresh}><IconRefresh/></button>}
     </div>
     {!paired && <p className="sheet-note">{link.state === "removed" ? `${link.name} removed this device.` : "Kinokoi can’t read the saved pairing any more."} To
-      pair again, open Settings, Phone access on the PC and choose Pair a phone. Scan the code, or copy the link here and paste it.</p>}
+      pair again, open Settings, Device access on the PC and choose Pair a device. Scan the code, or copy the link here and paste it.</p>}
     <div className="sheet-actions">
       <button className="btn" onClick={() => setAsking(true)}>{paired ? "Unpair" : "Forget PC"}</button>
       {paired && <button className="btn" onClick={() => post({ action: "scanLink" })}>Scan new code</button>}
@@ -60,7 +60,7 @@ export function PcSection({ link, transfer: t, refresh, backRef }: { link: LinkE
       <div className="dialog" role="alertdialog" onClick={e => e.stopPropagation()}>
         <h3>{paired ? "Unpair from" : "Forget"} “{link.name}”?</h3>
         <p>Episodes that are only on the PC leave the library. Downloads and progress stay on this device.</p>
-        {paired && <p>To remove this device from the PC’s list as well, open Settings, Phone access there.</p>}
+        {paired && <p>To remove this device from the PC’s list as well, open Settings, Device access there.</p>}
         <div className="dialog-actions">
           <button className="btn" onClick={() => setAsking(false)}>Cancel</button>
           <button className="btn danger" onClick={() => { post({ action: "unpair" }); setAsking(false); }}>{paired ? "Unpair" : "Forget"}</button>

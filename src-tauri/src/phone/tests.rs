@@ -137,10 +137,9 @@ impl Fixture {
     }
 
     /// Connects as a phone that is already paired.
-    async fn paired(&self, manage: bool) -> Client {
+    async fn paired(&self) -> Client {
         let pin = self.start().await;
-        let (id, token) = self.phone.service.add_device("Phone".into()).unwrap();
-        self.phone.service.set_manage(&id, manage).unwrap();
+        let (_, token) = self.phone.service.add_device("Phone".into()).unwrap();
         let mut client = pin.connect(self.port()).await;
         client.token = Some(token);
         client
@@ -305,9 +304,9 @@ fn pairing_codes_work_once_expire_and_stop_guessing() {
         assert!(super::files::is_hex(&token, 64));
         assert_eq!(client.pair(&code).await.status, 403, "used");
 
-        // The device is there, without manage, and its token isn't stored.
+        // The device is there, and its token isn't stored.
         let device = &service.devices()[0];
-        assert_eq!((&*device.name, device.manage), ("My phone", false));
+        assert_eq!(device.name, "My phone");
         assert_eq!(device.id, answer["device"]);
         let stored = fs::read(&f.phone.database).unwrap();
         let holds = |text: &str| stored.windows(text.len()).any(|w| w == text.as_bytes());
@@ -315,7 +314,7 @@ fn pairing_codes_work_once_expire_and_stop_guessing() {
 
         client.token = Some(token);
         let hello = client.get("hello").await.json();
-        assert_eq!((&hello["name"], &hello["manage"]), (&json!("Test PC"), &json!(false)));
+        assert_eq!((&hello["name"], &hello["manage"]), (&json!("Test PC"), &json!(true)));
         assert!(hello["addresses"].is_array());
 
         let code = service.new_code().unwrap();
@@ -342,7 +341,7 @@ fn every_other_route_needs_a_current_device() {
     f.series(1, "Show");
     f.episode(1, 1, &f.video("a.mkv", b"video"), Some(1.0));
     block_on(async {
-        let mut client = f.paired(false).await;
+        let mut client = f.paired().await;
         let id = client.get("library").await.json()[0]["id"].as_str().unwrap().to_string();
         let paths = ["hello", "browse", "library", &format!("episode/{id}/0"), &format!("op-ed/{id}"), "nothing"];
         let token = client.token.take().unwrap();
@@ -351,18 +350,15 @@ fn every_other_route_needs_a_current_device() {
             for path in paths {
                 assert_eq!(client.get(path).await.status, 401, "{path}");
             }
+            // Nothing on the PC can change without a token.
+            for (path, action) in [(format!("removal/{id}"), "trash"), (format!("op-ed/{id}"), "detect")] {
+                assert_eq!(client.call("POST", &path, &[("X-Anime-Action", action)], "").await.status, 401, "{path}");
+            }
         }
         client.token = Some(token);
         assert_eq!(client.call("GET", "hello", &[("Origin", "https://example.com")], "").await.status, 403);
         assert_eq!(client.get("hello").await.status, 200);
 
-        // Without manage, nothing on the PC can change.
-        let (removal, op_ed) = (format!("removal/{id}"), format!("op-ed/{id}"));
-        let (trash, detect) = ([("X-Anime-Action", "trash")], [("X-Anime-Action", "detect")]);
-        assert_eq!(client.get(&removal).await.status, 403);
-        assert_eq!(client.call("POST", &removal, &trash, "").await.status, 403);
-        assert_eq!(client.call("POST", &op_ed, &detect, "").await.status, 403);
-        assert_eq!(client.get(&op_ed).await.json()["state"], "idle");
         assert_eq!(f.host.started.load(Ordering::SeqCst), 0);
 
         // Removing the device works on a connection that is already open.
@@ -380,7 +376,7 @@ fn chunks_carry_their_hash_and_notice_changes() {
     f.series(1, "Show");
     f.episode(1, 1, &path, Some(1.0));
     block_on(async {
-        let mut client = f.paired(false).await;
+        let mut client = f.paired().await;
         let id = client.get("library").await.json()[0]["id"].as_str().unwrap().to_string();
         let mut all = Vec::new();
         for offset in [0, MIB8] {
@@ -424,7 +420,7 @@ fn nothing_outside_a_library_folder_is_served() {
         f.episode(i as i64 + 1, 1, path, None);
     }
     block_on(async {
-        let mut client = f.paired(true).await;
+        let mut client = f.paired().await;
         assert_eq!(client.get("library").await.json(), json!([]));
         for (i, path) in paths.iter().enumerate() {
             // Even with the id such a file would have.
@@ -451,7 +447,7 @@ fn removal_trashes_exactly_what_was_confirmed() {
         f.episode(i as i64 + 1, 1, path, Some(i as f64));
     }
     block_on(async {
-        let mut client = f.paired(true).await;
+        let mut client = f.paired().await;
         let library = client.get("library").await.json();
         let path = format!("removal/{}", library[0]["id"].as_str().unwrap());
         let review = client.get(&path).await.json();
@@ -501,7 +497,7 @@ fn detection_uses_the_app_and_runs_one_title_at_a_time() {
         }
     }
     block_on(async {
-        let mut client = f.paired(true).await;
+        let mut client = f.paired().await;
         let library = client.get("library").await.json();
         let path = |title: &str| {
             let list = library.as_array().unwrap();
@@ -558,7 +554,7 @@ fn starts_stops_and_keeps_its_port_and_certificate() {
         let taken = TcpListener::bind("0.0.0.0:0").await.unwrap();
         let port = taken.local_addr().unwrap().port();
         f.phone.save_setting(super::PORT_KEY, &port.to_string()).unwrap();
-        let mut client = f.paired(false).await;
+        let mut client = f.paired().await;
         let used = f.port();
         assert_ne!(used, port, "the taken port");
         let pin = f.pin().await;
@@ -775,7 +771,7 @@ fn answers_match_the_node_service() {
     f.sql("INSERT INTO episode_op_ed_segments(episode_id,kind,status,start_sec,end_sec) VALUES(1,'op','matched',10,99.5),(1,'ed','pending',1,2)", []);
 
     block_on(async {
-        let mut client = f.paired(true).await;
+        let mut client = f.paired().await;
         let library = client.get("library").await.json();
         let ids: Vec<&str> = library.as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap()).collect();
         assert_eq!(ids.len(), names.len());

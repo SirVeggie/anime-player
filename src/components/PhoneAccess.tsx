@@ -7,7 +7,6 @@ import {
   phoneDisconnectRelay,
   phoneGetState,
   phoneRemoveDevice,
-  phoneSetDeviceManage,
   phoneSetEnabled,
 } from "../api";
 import type { LibraryState, PhoneDevice, PhonePairing, PhoneState } from "../types";
@@ -87,7 +86,7 @@ export function PhoneAccess(props: {
   const disconnect = async () => {
     const confirmed = await confirmDialog({
       title: "Disconnect from the server?",
-      description: "Phones can then only reach this PC on the same network.",
+      description: "Your devices can then only reach this PC on the same network.",
       warning: "You need a new invite to connect again.",
       confirmLabel: "Disconnect",
     });
@@ -97,7 +96,7 @@ export function PhoneAccess(props: {
   const remove = async (device: PhoneDevice) => {
     const confirmed = await confirmDialog({
       title: `Remove ${device.name}?`,
-      description: "It can no longer reach this PC. Episodes already on the phone stay there.",
+      description: "It can no longer reach this PC. Episodes already on the device stay there.",
       confirmLabel: "Remove",
     });
     if (confirmed) void run(() => phoneRemoveDevice(device.id));
@@ -111,30 +110,30 @@ export function PhoneAccess(props: {
   return (
     <section className="panel">
       <div className="panel-heading">
-        <h2>Phone access</h2>
+        <h2>Device access</h2>
         <span className="muted">{state ? summary(state) : ""}</span>
       </div>
-      <p className="muted">Watch and download this PC's library in Kinokoi on your Android phone.</p>
+      <p className="muted">Watch and download this PC's library in Kinokoi on your Android phone or tablet.</p>
       {error ? <p className="error">{error}</p> : null}
       <div className="settings-item settings-item--stacked">
         <CustomCheckbox
           checked={on}
           disabled={busy || !state}
           onChange={(enabled) => void run(() => phoneSetEnabled(enabled))}
-          label="Let paired phones use this library"
-          tooltip="Only phones you pair here can connect. Turning this off disconnects them right away, and they work again when you turn it back on."
+          label="Let paired devices use this library"
+          tooltip="Only devices you pair here can connect. They can also move videos to this PC's trash. Turning this off disconnects them right away, and they work again when you turn it back on."
         />
       </div>
       {ON_WINDOWS ? (
         <p className="muted">
-          Windows may ask whether Kinokoi can use the network. Allow private networks, or phones can't connect.
+          Windows may ask whether Kinokoi can use the network. Allow private networks, or your devices can't connect.
         </p>
       ) : null}
 
       {on && !(library.close_into_tray && library.launch_at_startup) ? (
         <div className="settings-item phone-hint">
           <p>
-            Phones can only connect while Kinokoi is running. It can start when you sign in and stay in the tray when
+            Devices can only connect while Kinokoi is running. It can start when you sign in and stay in the tray when
             you close the window.
           </p>
           <button type="button" onClick={() => void run(onKeepRunning)} disabled={busy}>
@@ -152,7 +151,7 @@ export function PhoneAccess(props: {
                 <strong>On this network</strong>
                 <p className="muted">
                   {state?.addresses.length
-                    ? `Phones on the same network can connect. Address: ${state.addresses.join(", ")}`
+                    ? `Devices on the same network can connect. Address: ${state.addresses.join(", ")}`
                     : "This PC isn't connected to a network."}
                 </p>
               </div>
@@ -196,10 +195,10 @@ export function PhoneAccess(props: {
       {on || devices.length > 0 ? (
         <>
           <div className="phone-heading">
-            <h3>Paired phones</h3>
+            <h3>Paired devices</h3>
             {on ? (
               <button type="button" className="button-primary" onClick={() => void pair()} disabled={busy}>
-                Pair a phone
+                Pair a device
               </button>
             ) : null}
           </div>
@@ -210,13 +209,7 @@ export function PhoneAccess(props: {
                   <strong>{device.name}</strong>
                   <p className="muted">{lastSeen(device.lastSeenAt)}</p>
                 </div>
-                <div className="settings-actions phone-device-actions">
-                  <CustomCheckbox
-                    checked={device.manage}
-                    disabled={busy}
-                    onChange={(manage) => void run(() => phoneSetDeviceManage(device.id, manage))}
-                    label="Can manage files on this PC"
-                  />
+                <div className="settings-actions">
                   <button type="button" onClick={() => void remove(device)} disabled={busy}>
                     Remove
                   </button>
@@ -224,11 +217,7 @@ export function PhoneAccess(props: {
               </div>
             ))}
           </div>
-          <p className="muted">
-            {devices.length > 0
-              ? "A phone that can manage files may move a series' videos to this PC's trash and start opening/ending detection. Other phones can only watch and download."
-              : "No phones paired yet."}
-          </p>
+          {devices.length > 0 ? null : <p className="muted">No devices paired yet.</p>}
         </>
       ) : null}
 
@@ -279,11 +268,11 @@ function PairModal(props: { pairing: PhonePairing; onClose: () => void; onRenew:
       <section className="modal phone-pair-modal" role="dialog" aria-modal="true" aria-labelledby="phone-pair-title">
         <div className="modal-heading">
           <div>
-            <h2 id="phone-pair-title">Pair a phone</h2>
+            <h2 id="phone-pair-title">Pair a device</h2>
             <p className="muted">
               {expired
                 ? "This code has expired."
-                : "Scan this with the phone's camera, or open the link on the phone. It works once, for 10 minutes. Only share it with someone who may use your library."}
+                : "Scan this in Kinokoi on your phone or tablet or with its camera, or open the link there. It works once, for 10 minutes. Only share it with someone who may use your library."}
             </p>
           </div>
         </div>
@@ -323,10 +312,10 @@ function PairModal(props: { pairing: PhonePairing; onClose: () => void; onRenew:
 }
 
 const RELAY_TEXT: Record<PhoneState["relay"], string> = {
-  off: "Phones only work on this network. To use them anywhere, open an invite link on this PC or paste it here.",
+  off: "Devices only work on this network. To use them anywhere, open an invite link on this PC or paste it here.",
   connecting: "Connecting to the server…",
-  connected: "Phones can connect from any network. Phones you paired earlier switch over the next time they connect at home.",
-  unreachable: "The server can't be reached right now. Kinokoi keeps trying. Phones on this network still work.",
+  connected: "Devices can connect from any network. Those you paired earlier switch over the next time they connect at home.",
+  unreachable: "The server can't be reached right now. Kinokoi keeps trying. Devices on this network still work.",
   rejected: "The server no longer accepts this PC. Ask for a new invite and paste it here.",
 };
 

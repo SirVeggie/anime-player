@@ -575,9 +575,9 @@ function App() {
   const handleInvite = useCallback(
     async (url: string) => {
       const confirmed = await confirmDialog({
-        title: "Let your phones connect from anywhere?",
+        title: "Let your devices connect from anywhere?",
         description:
-          "This uses your invite to connect this PC to the Kinokoi server. Only phones you pair can see your library, and the server can't read what they watch.",
+          "This uses your invite to connect this PC to the Kinokoi server. Only devices you pair can see your library, and the server can't read what they watch.",
         confirmLabel: "Connect",
         danger: false,
       });
@@ -586,7 +586,7 @@ function App() {
       try {
         await phoneSetEnabled(true);
         await phoneConnectRelay(url);
-        showToast("success", "Connected. Now choose Pair a phone under Phone access.");
+        showToast("success", "Connected. Now choose Pair a device under Device access.");
       } catch (e) {
         showToast("error", errorMessage(e));
       }

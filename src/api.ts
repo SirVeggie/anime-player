@@ -618,10 +618,6 @@ export function phoneCreatePairing(): Promise<PhonePairing> {
   return invoke("phone_create_pairing");
 }
 
-export function phoneSetDeviceManage(id: string, manage: boolean): Promise<PhoneState> {
-  return invoke("phone_set_device_manage", { id, manage });
-}
-
 export function phoneRemoveDevice(id: string): Promise<PhoneState> {
   return invoke("phone_remove_device", { id });
 }

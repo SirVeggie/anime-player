@@ -543,7 +543,6 @@ export type PhoneDevice = {
   id: string;
   name: string;
   /** May trash files and start OP/ED detection. */
-  manage: boolean;
   /** Unix seconds. */
   lastSeenAt: number | null;
 };

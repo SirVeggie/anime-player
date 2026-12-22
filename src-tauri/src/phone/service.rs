@@ -46,7 +46,7 @@ pub trait Host: Send + Sync + 'static {
     /// Moves to the trash, never deletes for good.
     fn trash(&self, path: &Path) -> Result<(), String>;
     fn library_changed(&self);
-    /// Something the Phone access screen shows has changed.
+    /// Something the Device access screen shows has changed.
     fn phones_changed(&self);
 }
 
@@ -55,7 +55,6 @@ pub trait Host: Send + Sync + 'static {
 pub struct Device {
     pub id: String,
     pub name: String,
-    pub manage: bool,
     pub last_seen_at: Option<i64>,
     #[serde(skip)]
     digest: String,
@@ -118,14 +117,13 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 impl Service {
     pub fn new(database: PathBuf, name: String, host: Arc<dyn Host>) -> catalog::Result<Arc<Self>> {
         let devices = catalog::write(&database)?
-            .prepare("SELECT id,name,manage,last_seen_at,token_sha256 FROM phone_devices ORDER BY created_at,rowid")?
+            .prepare("SELECT id,name,last_seen_at,token_sha256 FROM phone_devices ORDER BY created_at,rowid")?
             .query_map([], |row| {
                 Ok(Device {
                     id: row.get(0)?,
                     name: row.get(1)?,
-                    manage: row.get(2)?,
-                    last_seen_at: row.get(3)?,
-                    digest: row.get(4)?,
+                    last_seen_at: row.get(2)?,
+                    digest: row.get(3)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -182,15 +180,6 @@ impl Service {
 
     pub fn devices(&self) -> Vec<Device> {
         lock(&self.devices).clone()
-    }
-
-    pub fn set_manage(&self, id: &str, manage: bool) -> catalog::Result<()> {
-        catalog::write(&self.database)?
-            .execute("UPDATE phone_devices SET manage=?2 WHERE id=?1", params![id, manage])?;
-        if let Some(device) = lock(&self.devices).iter_mut().find(|device| device.id == id) {
-            device.manage = manage;
-        }
-        Ok(())
     }
 
     pub fn remove_device(&self, id: &str) -> catalog::Result<()> {
@@ -271,8 +260,10 @@ impl Service {
         if request.path == "/pc/pair" {
             return if request.method == "POST" { self.pair(&request.body).await } else { Response::empty(403) };
         }
-        let Some(manage) = self.device(request) else { return Response::empty(401) };
-        self.route(request, manage).await.unwrap_or_else(|| Response::empty(503))
+        if !self.is_paired(request) {
+            return Response::empty(401);
+        }
+        self.route(request).await.unwrap_or_else(|| Response::empty(503))
     }
 
     /// Runs file and database work off the async threads. `None` after an error.
@@ -314,7 +305,7 @@ impl Service {
             .filter(|c| !c.is_control())
             .take(MAX_NAME)
             .collect();
-        let name = if name.trim().is_empty() { "Phone".to_string() } else { name.trim().to_string() };
+        let name = if name.trim().is_empty() { "Device".to_string() } else { name.trim().to_string() };
         let paired = self.work(move |service| service.add_device(name)).await;
         let Some((device, token)) = paired else { return Response::empty(503) };
         self.host.phones_changed();
@@ -329,14 +320,15 @@ impl Service {
             "INSERT INTO phone_devices(id,name,token_sha256,created_at,last_seen_at) VALUES(?1,?2,?3,?4,?4)",
             params![id, name, digest, seen],
         )?;
-        let device = Device { id: id.clone(), name, manage: false, last_seen_at: Some(seen), digest };
+        let device = Device { id: id.clone(), name, last_seen_at: Some(seen), digest };
         lock(&self.devices).push(device);
         Ok((id, token))
     }
 
-    /// Whether the device behind this request's token may manage files. `None` without one.
-    fn device(self: &Arc<Self>, request: &Request) -> Option<bool> {
-        let token = request.header("authorization")?.strip_prefix("Bearer ")?;
+    /// Whether the request has a paired device's token.
+    fn is_paired(self: &Arc<Self>, request: &Request) -> bool {
+        let header = request.header("authorization");
+        let Some(token) = header.and_then(|header| header.strip_prefix("Bearer ")) else { return false };
         let digest = hex(&sha256(token.as_bytes()));
         let seen = now();
         let mut devices = lock(&self.devices);
@@ -346,7 +338,7 @@ impl Service {
                 found = Some(device);
             }
         }
-        let device = found?;
+        let Some(device) = found else { return false };
         if seen - device.last_seen_at.unwrap_or(0) >= LAST_SEEN_STEP {
             device.last_seen_at = Some(seen);
             let (service, id) = (self.clone(), device.id.clone());
@@ -357,23 +349,23 @@ impl Service {
                 service.host.phones_changed();
             });
         }
-        Some(device.manage)
+        true
     }
 
     /// `None` is an error on this side, 503.
-    async fn route(self: &Arc<Self>, request: &Request, manage: bool) -> Option<Response> {
+    async fn route(self: &Arc<Self>, request: &Request) -> Option<Response> {
         let get = request.method == "GET";
         let post = |action| request.method == "POST" && request.header("x-anime-action") == Some(action);
         let path = &*request.path;
         if let Some(id) = path.strip_prefix("/pc/removal/").filter(|id| catalog::is_id(id)) {
-            if !manage || !(get || post("trash")) {
+            if !(get || post("trash")) {
                 return Some(Response::empty(403));
             }
             let (id, confirm) = (id.to_string(), request.header("x-confirm-series").unwrap_or("").to_string());
             return self.work(move |service| service.removal(&id, (!get).then_some(&*confirm))).await;
         }
         if let Some(id) = path.strip_prefix("/pc/op-ed/").filter(|id| catalog::is_id(id)) {
-            if get || (post("detect") && manage) {
+            if get || post("detect") {
                 let id = id.to_string();
                 return self.work(move |service| service.op_ed(&id, !get)).await;
             }
@@ -403,8 +395,9 @@ impl Service {
             "/pc/hello" => {
                 let addresses = self.work(|service| Ok(service.addresses())).await?;
                 let relay = self.relay();
+                // Every paired device may manage the library. Apps before 0.7.3 look for this.
                 return Some(Response::json(
-                    &json!({"name": self.name, "addresses": addresses, "relay": relay, "manage": manage}),
+                    &json!({"name": self.name, "addresses": addresses, "relay": relay, "manage": true}),
                 ));
             }
             "/pc/library" => {

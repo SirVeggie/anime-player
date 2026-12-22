@@ -61,9 +61,9 @@ the device was removed and has to pair again.
 
 | Request | Meaning |
 |---|---|
-| `GET /pc/hello` | `{"name": string, "addresses": ["ip:port"], "relay": {"url", "host"} or null, "manage": bool}`. Phones refresh their saved addresses and relay from it. A missing `relay` changes nothing. |
+| `GET /pc/hello` | `{"name": string, "addresses": ["ip:port"], "relay": {"url", "host"} or null, "manage": bool}`. Phones refresh their saved addresses and relay from it. A missing `relay` changes nothing. `manage` is always true now, and `false` came from older desktop apps. |
 | `GET /pc/browse`, `/pc/poster/…`, `/pc/episode/…`, `/pc/library` | As in `android/pc-library.mjs`, with the same payloads, ids, headers and status codes. |
-| `GET` and `POST /pc/op-ed/…`, `/pc/removal/…` | The same. `POST` op-ed and all of removal need the device's **manage** permission, off for new devices. Otherwise `403`. |
+| `GET` and `POST /pc/op-ed/…`, `/pc/removal/…` | The same. Every paired device may use them. |
 
 Addresses are numeric, `ipv4:port` or `[ipv6]:port` without a zone, at most 16, and never
 loopback. The service ignores the `Host` header, since clients may send any value.

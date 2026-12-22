@@ -138,7 +138,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     /** Google's scanner has its own screen, so the app needs no camera permission. */
     private fun scanLink() {
-        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         // Not tied to this activity: such listeners are dropped once the scanner covers it.
         GmsBarcodeScanning.getClient(this, options).startScan()
             .addOnSuccessListener { code ->

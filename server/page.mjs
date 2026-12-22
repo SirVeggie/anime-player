@@ -79,12 +79,12 @@ section a:not(.button){color:#8ab7ff}
 `
 export function invitePage() {
   return document('Join Kinokoi', `<main>
-<header><img src="${icon}" alt=""><h1>You’re invited</h1><p>Watch the anime on your PC from your phone, wherever you are.</p></header>
+<header><img src="${icon}" alt=""><h1>You’re invited</h1><p>Watch the anime on your PC from your phone or tablet, wherever you are.</p></header>
 <section id="join"><h2>Open this on your PC</h2><p>Use the PC that has your anime. The invite works for one PC.</p>
 <a class="button" id="open" href="#">Open in Kinokoi</a>
 <ol><li>No Kinokoi on this PC yet? <a href="https://github.com/SirVeggie/anime-player/releases/latest" rel="noreferrer">Get it here</a>, start it once, then come back to this page.</li>
-<li>In Kinokoi, choose Pair a phone and scan the code with your phone.</li></ol>
-<details><summary>The button does nothing?</summary>In Kinokoi, open Settings, Phone access, turn it on and paste this under From anywhere:<code id="code"></code></details></section>
+<li>In Kinokoi, choose Pair a device and scan the code with your phone or tablet.</li></ol>
+<details><summary>The button does nothing?</summary>In Kinokoi, open Settings, Device access, turn it on and paste this under From anywhere:<code id="code"></code></details></section>
 <section id="broken"><h2>This link is incomplete</h2><p>Copy the whole link, or ask for a new one.</p></section>
 </main>`, inviteScript, {css: inviteStyle})
 }
@@ -134,7 +134,7 @@ function row(item, detail, online, verb, question, action) {
 let state = null
 function draw() {
   $('hosts').replaceChildren(...state.hosts.map(h => row(h, h.online ? 'Online now' : h.seen ? 'Last online ' + day(h.seen) : 'Joined ' + day(h.created),
-    h.online, 'Remove', 'Its phones will only work at home. It needs a new invite to come back.', 'revoke')))
+    h.online, 'Remove', 'Its devices will only work at home. It needs a new invite to come back.', 'revoke')))
   $('invites').replaceChildren(...state.invites.map(i => row(i, i.created ? 'Made ' + day(i.created) : 'Not used yet',
     false, 'Delete', 'The link stops working.', 'cancel')))
   $('noHosts').hidden = state.hosts.length > 0
@@ -212,7 +212,7 @@ export function adminPage() {
 <p id="error" role="alert" hidden></p>
 <form id="login" hidden><input id="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required><button class="primary" id="enter">Sign in</button></form>
 <div id="panel" hidden>
-<section><h2>Invite a PC</h2><p>Each PC needs its own invite before its phones can connect from anywhere.</p>
+<section><h2>Invite a PC</h2><p>Each PC needs its own invite before its devices can connect from anywhere.</p>
 <form id="create"><input id="label" maxlength="60" placeholder="Whose PC is it?" aria-label="Whose PC is it?" autocomplete="off" required><button class="primary" id="make">Create invite</button></form>
 <div id="fresh" hidden><strong id="for"></strong><p>Send this link. It works for one PC, and you can’t see it again later.</p>
 <form><input id="link" readonly aria-label="Invite link"><button type="button" class="primary" id="copy">Copy link</button></form></div></section>

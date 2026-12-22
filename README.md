@@ -70,15 +70,15 @@ anime-player://anilist-auth
 
 After login, you can link local titles to AniList entries, import watched progress, sync completed episodes, and adjust AniList scores from the title page.
 
-## Phone access
+## Device access
 
-The Android app can watch and download this PC's library. Open Settings, turn on **Let paired phones use this library**, press **Pair a phone** and scan the code with the phone's camera. Nothing else has to be installed.
+The Android app can watch and download this PC's library. Open Settings, turn on **Let paired devices use this library**, press **Pair a device** and scan the code in Kinokoi on your phone or tablet, or with its camera. Nothing else has to be installed.
 
 - It is off by default and only works while Kinokoi is running, so consider closing into the tray and launching at startup.
-- On Linux, a firewall may block phones. With ufw, allow your own network: `sudo ufw allow from 192.168.1.0/24 to any port 47630 proto tcp` (use your network's range and the port shown under Phone access).
+- On Linux, a firewall may block your devices. With ufw, allow your own network: `sudo ufw allow from 192.168.1.0/24 to any port 47630 proto tcp` (use your network's range and the port shown under Device access).
 - Windows may ask whether Kinokoi can use the network. Allow private networks.
-- Each phone can be removed at any time. A phone can only move files to the trash or start OP/ED detection if you allow it for that phone.
-- With an invite, phones can also connect away from home. Open the invite link on the PC, or paste it under **From anywhere**. Phones you paired earlier switch over the next time they connect at home. The connection stays encrypted between the phone and the PC.
+- Each device can be removed at any time. Paired devices can also move videos to this PC's trash and start OP/ED detection, so only pair your own.
+- With an invite, devices can also connect away from home. Open the invite link on the PC, or paste it under **From anywhere**. Devices you paired earlier switch over the next time they connect at home. The connection stays encrypted between the device and the PC.
 
 ## Keybindings
 
