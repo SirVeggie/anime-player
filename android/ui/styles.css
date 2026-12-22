@@ -738,7 +738,26 @@ label:active > input[role=switch]::before { width: 25px; }
 label:active > input[role=switch]:checked::before { transform: translateX(15px); }
 input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { input[role=switch], input[role=switch]::before { transition: none; } }
-.destination { width: 100%; justify-content: space-between; margin-bottom: 10px; height: auto; padding-block: 10px; }
+.select { --item: 62px; position: relative; height: var(--item); margin-bottom: 10px; }
+.select-scrim { position: fixed; inset: 0; z-index: 1; }
+.select-box {
+  position: absolute; inset: 0 0 auto; z-index: 2; overflow: hidden; border-radius: 12px;
+  background: linear-gradient(var(--surface-3), var(--surface-3)) #121722; transition: box-shadow .22s ease;
+}
+.select-box.open { box-shadow: 0 0 0 1px #ffffff1a, 0 14px 34px 4px #000000a6; }
+.select-item { width: 100%; height: var(--item); display: flex; align-items: center; gap: 12px; padding: 0 16px; text-align: left; }
+.select-item:active { background: var(--surface-hover); }
+.select-item:disabled { opacity: .45; }
+.select-item .location-text { flex: 1; }
+.select-item svg { flex: none; width: 20px; height: 20px; }
+.select-item > svg { transition: transform .22s ease; }
+.select-box.open > .select-item > svg { transform: rotate(180deg); }
+.select-item.add { color: var(--focus-color); font-weight: 500; }
+.select-more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .22s ease; }
+.select-box.open .select-more { grid-template-rows: 1fr; }
+.select-more > div { min-height: 0; max-height: min(calc(5.5 * var(--item)), 50vh); overflow: hidden auto; }
+.select-more .select-item { border-top: 1px solid #ffffff12; }
+@media (prefers-reduced-motion: reduce) { .select-more, .select-item > svg { transition: none; } }
 .presets { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 .track-row:disabled { opacity: .5; }
 .app:not(.no-dim) .unavailable .poster { opacity: .45; }

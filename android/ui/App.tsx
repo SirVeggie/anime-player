@@ -58,6 +58,7 @@ export function App() {
   const state = useRef({ seriesName, tab, picking, confirmForget, session, editing, remove, menu });
   state.current = { seriesName, tab, picking, confirmForget, session, editing, remove, menu };
   const playerBack = useRef<(() => boolean) | null>(null);
+  const sheetBack = useRef<(() => boolean) | null>(null);
 
   const closePlayer = useCallback(() => {
     post({ action: "close" });
@@ -116,7 +117,7 @@ export function App() {
         else if (s.menu) closeMenu();
         else if (s.editing) setEditing(false);
         else if (s.confirmForget) setConfirmForget(null);
-        else if (s.picking) setPicking(false);
+        else if (s.picking) { if (!sheetBack.current?.()) setPicking(false); }
         else if (s.tab !== "library") setTab("library");
         else if (s.seriesName) setSeriesName(null);
         else post({ action: "exit" });
@@ -236,7 +237,7 @@ export function App() {
         />
       )}
 
-      {picking && current && <DownloadSheet series={current} storage={storage} transfer={transfer} start={download} close={() => setPicking(false)}/>}
+      {picking && current && <DownloadSheet series={current} storage={storage} transfer={transfer} start={download} backRef={sheetBack} close={() => setPicking(false)}/>}
 
       {remove && <div className="dialog-backdrop" onClick={() => setRemove(null)}>
         <div className="dialog" role="alertdialog" onClick={e => e.stopPropagation()}>

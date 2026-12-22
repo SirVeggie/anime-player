@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { post, type Location } from "./bridge";
 import { size } from "./format";
-import { IconCheck, IconTrash } from "./Icons";
+import { IconChevron, IconPlus, IconTrash } from "./Icons";
 
 const GIB = 2 ** 30;
 
@@ -34,23 +34,53 @@ function stateOf(l: Location): string {
   return `${size(l.free)} free${l.total ? ` of ${size(l.total)}` : ""}` + (l.status === "readonly" ? " · Read only" : "");
 }
 
-export function LocationPicker({ locations, value, change, close }: {
-  locations: Location[]; value: string; change: (id: string) => void; close: () => void;
+/**
+ * Where to download to. The field is the first item of its own list, which unrolls below it
+ * over the rest of the sheet, with every item the same size.
+ */
+export function LocationSelect({ locations, value, change, room, backRef }: {
+  locations: Location[]; value: string; change: (id: string) => void;
+  /** Space left once the queue is done, or null when unknown. */
+  room: (l: Location) => number | null;
+  backRef: MutableRefObject<(() => boolean) | null>;
 }) {
-  return <Sheet title="Download to" onClose={close}>
-    {locations.map(l => <button key={l.id} className={`track-row${l.id === value ? " selected" : ""}`}
-      disabled={l.status === "disconnected" || l.status === "no_access"}
-      onClick={() => {
-        if (l.status === "readonly") post({ action: "grantFolder", folder: l.id });
-        else { change(l.id); close(); }
-      }}>
-      <span className="track-check">{l.id === value && <IconCheck/>}</span>
-      <span className="location-text"><span>{locationName(l)}</span>
-        <small>{l.status === "readonly" ? "Tap to allow downloads here" : stateOf(l)}</small></span>
-    </button>)}
-    <button className="btn" onClick={() => post({ action: "addFolder" })}>Add another folder</button>
-    <p className="sheet-note">This choice applies to these downloads. Change the default in Data & Storage.</p>
-  </Sheet>;
+  const [open, setOpen] = useState(false);
+  const known = useRef<Set<string> | null>(null);
+  const current = locations.find(l => l.id === value);
+  const pick = (id: string) => { change(id); setOpen(false); };
+
+  useEffect(() => {
+    backRef.current = () => { if (open) setOpen(false); return open; };
+    return () => { backRef.current = null; };
+  }, [open, backRef]);
+  // A folder added from this list is the one the user wants.
+  useEffect(() => {
+    const added = known.current && locations.find(l => l.status === "ready" && !known.current!.has(l.id));
+    if (!added) return;
+    known.current = null;
+    pick(added.id);
+  }, [locations]);
+
+  const item = (l: Location) => {
+    const space = room(l);
+    return <span className="location-text"><span className="ellipsis">{locationName(l)}</span>
+      <small className="ellipsis">{l.status === "readonly" ? "Tap to allow downloads here" : l.status === "no_access" ? "Access removed" :
+        l.status !== "ready" ? "Not connected" : space == null ? "Free space unknown" : `Room for ${size(space)}`}</small></span>;
+  };
+  return <div className="select">
+    {open && <div className="select-scrim" onClick={() => setOpen(false)}/>}
+    <div className={`select-box${open ? " open" : ""}`}>
+      <button className="select-item" aria-expanded={open} aria-label={`Download to ${current ? locationName(current) : "a missing folder"}`} onClick={() => setOpen(!open)}>
+        {current ? item(current) : <span className="location-text"><span>Missing folder</span><small>Choose another</small></span>}
+        <IconChevron/>
+      </button>
+      <div className="select-more" inert={!open}><div>
+        {locations.filter(l => l !== current).map(l => <button key={l.id} className="select-item" disabled={l.status === "disconnected" || l.status === "no_access"}
+          onClick={() => l.status === "readonly" ? post({ action: "grantFolder", folder: l.id }) : pick(l.id)}>{item(l)}</button>)}
+        <button className="select-item add" onClick={() => { known.current = new Set(locations.map(l => l.id)); post({ action: "addFolder" }); }}><IconPlus/> Add another folder</button>
+      </div></div>
+    </div>
+  </div>;
 }
 
 export function StorageLocation({ l, isDefault, busy, forget }: { l: Location; isDefault: boolean; busy: boolean; forget?: () => void }) {

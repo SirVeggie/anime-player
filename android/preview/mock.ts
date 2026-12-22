@@ -163,6 +163,11 @@ async function start() {
       case "scan": library(true); setTimeout(() => library(),900); break;
       case "addFolder":
         if (!folders.length) folders.push({id:"demo",name:"Series"});
+        else if (!locations.some(l => l.id === "new")) {
+          folders.push({id:"new",name:"New folder"});
+          locations.push({id:"new",name:"New folder",volume:"primary",status:"ready",free:42*GB,total:256*GB,used:0,budget:0,reserve:1024**3});
+          storage();
+        }
         catalog.slice(0,12).forEach(f => imported.add(f.id)); library(); break;
       case "forget": folders.splice(0); imported.clear(); library(); break;
       case "update": demo("Updates are disabled"); break;

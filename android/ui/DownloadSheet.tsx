@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, type MutableRefObject } from "react";
 import type { Episode, Location, StorageEvent, Transfer } from "./bridge";
 import { formatTime, isInProgress, isWatched, size, type Series } from "./format";
 import { remaining } from "./select";
 import { isRemoteOnly } from "./unify";
 import { IconCheck } from "./Icons";
-import { LocationPicker, locationName, roomIn, Sheet } from "./Storage";
+import { LocationSelect, roomIn, Sheet } from "./Storage";
 
 const copiesOf = (ep: Episode) => (ep.copies ?? [ep]).filter(c => !isRemoteOnly(c));
 export const placeOf = (ep: Episode) => ep.folder === "pc" ? "app" : ep.folder;
@@ -20,12 +20,12 @@ export function placeNames(ep: Episode, locations: Location[]): string {
     .filter(Boolean).join(", ");
 }
 
-export function DownloadSheet({ series, storage, transfer: t, start, close }: {
+export function DownloadSheet({ series, storage, transfer: t, start, close, backRef }: {
   series: Series; storage: StorageEvent; transfer: Transfer;
   start: (ids: string[], location: string) => void; close: () => void;
+  backRef: MutableRefObject<(() => boolean) | null>;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<string[] | null>(null);
   const { locations } = storage;
   const target = picked ?? targetFor(series, storage);
@@ -43,23 +43,19 @@ export function DownloadSheet({ series, storage, transfer: t, start, close }: {
   const partial = (id: string, at: string) => at === "app" ? saved.get(id)?.bytes ?? 0 : 0;
   const bytes = selected.reduce((sum, ep) => sum + Math.max(0, ep.remote!.size - partial(ep.remote!.id, target)), 0);
   // Queued episodes going to the same physical drive have already claimed their space.
-  const reserved = [...queued].reduce((sum, id) => {
+  const claimed = (l?: Location) => [...queued].reduce((sum, id) => {
     const at = t.targets?.[id] ?? "app";
-    if (locations.find(l => l.id === at)?.volume !== place?.volume) return sum;
+    if (locations.find(o => o.id === at)?.volume !== l?.volume) return sum;
     return sum + Math.max(0, (files.get(id)?.size ?? 0) - (id === t.active ? t.bytes ?? 0 : partial(id, at)));
   }, 0);
   const space = place ? roomIn(place) : 0;
   const ready = place?.status === "ready";
-  const fits = ready && (space == null || reserved + bytes <= space);
+  const fits = ready && (space == null || claimed(place) + bytes <= space);
   const same = (list: Episode[]) => list.length > 0 && list.length === selected.length && list.every(ep => selected.includes(ep));
 
-  if (picking) return <LocationPicker locations={locations} value={target} change={id => { setPicked(id); setChosen(null); }} close={() => setPicking(false)}/>;
-  return <Sheet title="Download" onClose={close} tall>
-    <button className="btn destination" onClick={() => setPicking(true)}>
-      <span className="location-text"><span>To {place ? locationName(place) : "a missing folder"}</span>
-        <small>{!place || place.status === "disconnected" ? "Not connected" : !ready ? "Needs access" :
-          space == null ? "Free space unknown" : `Room for ${size(Math.max(0, space - reserved))}`}</small></span>▾
-    </button>
+  return <Sheet title="Download to" onClose={close} tall>
+    <LocationSelect locations={locations} value={target} change={id => { setPicked(id); setChosen(null); }} backRef={backRef}
+      room={l => { const free = roomIn(l); return free == null ? null : Math.max(0, free - claimed(l)); }}/>
     <div className="presets">
       <button className="chip" aria-pressed={same(rest)} disabled={!rest.length} onClick={() => setChosen(rest.map(e => e.id))}>Remaining · {rest.length}</button>
       <button className="chip" aria-pressed={same(all) && !same(rest)} disabled={!all.length} onClick={() => setChosen(all.map(e => e.id))}>All · {all.length}</button>
