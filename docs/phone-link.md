@@ -1,0 +1,94 @@
+# Phone link, version 1
+
+How a phone or tablet reaches the desktop app, on the same network or through a
+relay. The desktop app, the Android app and the server all follow this contract.
+
+```text
+phone ── TLS, pinned ─────────────── desktop app      same network
+phone ── TLS, pinned ── [ relay ] ── desktop app      anywhere
+```
+
+The TLS session is always between the phone and the desktop app. The relay copies
+bytes and can't read them. The desktop service runs inside the desktop app process,
+so there is nothing else to install.
+
+`SITE` is the public HTTPS origin of the server, one constant in each app.
+Hex values are lowercase. Secrets come from the system's secure random source,
+are compared in constant time, never appear in logs or URLs sent to a server, and
+are stored as SHA-256 digests by the side that only has to check them.
+
+## Relay
+
+Plain HTTP/1.1 behind the server's TLS. `Upgrade` requests send `Connection: Upgrade`
+and `Upgrade: kinokoi-link`. After `101` both directions carry raw bytes without framing.
+
+| Request | Meaning |
+|---|---|
+| `POST /link/v1/hosts` with JSON `{"invite": string}` | Uses up a single-use invite. Returns `{"hostId": 32 hex, "hostKey": 64 hex}`. `403` for a bad invite. |
+| `GET /link/v1/control` + upgrade + host auth | The desktop's standing connection. A new one replaces the old one. |
+| `GET /link/v1/connect/<hostId>` + upgrade | From a phone. Answers `101` only after the desktop accepts, within 10 s. `404` when the host is unknown or offline, without telling which. |
+| `GET /link/v1/accept/<stream>` + upgrade + host auth | The desktop's side of one phone connection. |
+
+Host auth is `Authorization: Bearer <hostId>.<hostKey>`. Failure is `401`.
+`429` and `503` mean try later. Hosts reconnect with jittered backoff, 1 s to 60 s.
+
+The control connection carries one JSON object per line. The relay sends
+`{"type":"open","stream":"<32 hex>"}` and `{"type":"ping"}` every 25 s. The desktop
+answers `{"type":"pong"}`. Either side closes after 60 s of silence. Ignore unknown types.
+
+When one side of a stream ends, the relay flushes, then closes the other. It applies
+backpressure, closes streams after 120 s without bytes, and limits streams per host
+(16), attempts per address and pending accepts. A `hostId` is an unguessable address,
+not a credential: access is decided by the desktop inside TLS.
+
+## Desktop service
+
+HTTP/1.1 with keep-alive over TLS 1.2 or later, the same on the LAN port and on relay
+streams. The certificate is self-signed and kept in the app's data folder. Clients
+accept exactly the certificate whose DER SHA-256 they were paired with, and ignore
+its name and dates.
+
+`POST /pc/pair` with `{"code": 32 hex, "name": string}` returns `{"device": string,
+"token": 64 hex, "name": string}`. Codes last 10 minutes, work once, and all outstanding
+codes are dropped after 5 failures. Failure is `403`.
+
+Every other request needs `Authorization: Bearer <token>`. Failure is `401`, which means
+the device was removed and has to pair again.
+
+| Request | Meaning |
+|---|---|
+| `GET /pc/hello` | `{"name": string, "addresses": ["ip:port"], "manage": bool}`. Phones refresh their saved addresses from it. |
+| `GET /pc/browse`, `/pc/poster/…`, `/pc/episode/…`, `/pc/library` | As in `android/pc-library.mjs`, with the same payloads, ids, headers and status codes. |
+| `GET` and `POST /pc/op-ed/…`, `/pc/removal/…` | The same. `POST` op-ed and all of removal need the device's **manage** permission, off for new devices. Otherwise `403`. |
+
+Reject requests with an `Origin` header. Bound request heads (16 KiB), bodies (4 KiB),
+connections and time to first byte.
+
+## Pairing
+
+The desktop shows a QR code and a copyable link:
+
+```text
+SITE/pair#<payload>            opens the install page, which offers the app and "Open in Kinokoi"
+kinokoi://pair#<payload>       opens the app
+```
+
+`payload` is unpadded base64url of UTF-8 JSON:
+
+```json
+{"v":1,"name":"My PC","cert":"<64 hex>","addresses":["192.168.1.5:47630"],
+ "relay":{"url":"https://…","host":"<32 hex>"},"code":"<32 hex>"}
+```
+
+`relay` is absent without one. The part after `#` never reaches the server. The app shows
+the PC's name and asks before pairing. It accepts only an `https` relay.
+A new pairing replaces the old PC.
+
+Phones try the saved addresses first, all at once with a 1.5 s limit, then the relay.
+They keep using what worked until it fails.
+
+## Releases
+
+`GET SITE/android/latest.json` returns `{"version","code","size","sha256"}` and
+`GET SITE/android/latest.apk` the matching file. Both use normal certificate validation.
+Android also requires the update to have the installed app's signing key.
