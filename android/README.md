@@ -80,7 +80,10 @@ trust anchor requires a manual upgrade or a transition build via the old feed.
 
 On the tablet enable Tailscale, open Folders and tap Check for updates.
 Allow installs from Anime Player when prompted and repeat the check. Android
-asks for confirmation before installing. Playback never requires a connection.
+asks for confirmation the first time. From 0.6.1 the app updates itself
+through a PackageInstaller session, which Android 12 and later may install
+without a prompt. Play Protect can still step in. The app closes to update.
+Playback never requires a connection.
 
 ## Private PC downloads
 

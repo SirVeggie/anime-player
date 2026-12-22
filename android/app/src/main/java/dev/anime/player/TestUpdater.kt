@@ -2,13 +2,18 @@ package dev.anime.player
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.util.Base64
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
 import java.net.URL
@@ -114,7 +119,7 @@ internal class TestUpdater(private val activity: Activity) {
                 message("Anime Player ${BuildConfig.VERSION_NAME} is up to date.")
             } else {
                 AlertDialog.Builder(activity).setTitle("Update Anime Player?")
-                    .setMessage("${BuildConfig.VERSION_NAME} → ${build.version}  ·  ${(build.size + 1048575) / 1048576} MiB")
+                    .setMessage("${BuildConfig.VERSION_NAME} → ${build.version}  ·  ${(build.size + 1048575) / 1048576} MiB\n\nThe app closes to update. Open it again afterwards.")
                     .setNegativeButton("Later", null)
                     .setPositiveButton("Update") { _, _ -> download(build) }.show()
             }
@@ -142,11 +147,56 @@ internal class TestUpdater(private val activity: Activity) {
             require(update.packageName == installed.packageName && update.versionCode == build.code &&
                 update.versionName == build.version && update.versionCode > installed.versionCode)
             require(!installed.signatures.isNullOrEmpty() && installed.signatures.contentEquals(update.signatures))
-            FileProvider.getUriForFile(activity, "${activity.packageName}.updates", apk)
-        }) { uri ->
-            launch(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            install(apk)
+        }) {}
+    }
+
+    /** An app may update itself without a prompt since Android 12. Android still decides, and asks when it wants to. */
+    private fun install(apk: File) {
+        val context = activity.applicationContext
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(apk.length())
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
+        val id = installer.createSession(params)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("base.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                session.commit(result(context, id).intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }
+            throw e
+        }
+    }
+
+    private fun result(context: Context, session: Int): PendingIntent {
+        val action = "${context.packageName}.UPDATE_RESULT.$session"
+        val receiver = object : BroadcastReceiver() {
+            @Suppress("DEPRECATION")
+            override fun onReceive(c: Context, intent: Intent) {
+                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let(::launch)
+                    return
+                }
+                context.unregisterReceiver(this)
+                if (status == PackageInstaller.STATUS_SUCCESS || status == PackageInstaller.STATUS_FAILURE_ABORTED) return
+                android.util.Log.w("TestUpdater", "Install failed: $status ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                message("Android refused the update (code $status). Check Play Protect and Auto Blocker.")
+            }
+        }
+        val filter = IntentFilter(action)
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") context.registerReceiver(receiver, filter)
+        // The installer fills in the status, so the intent has to be mutable.
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        return PendingIntent.getBroadcast(context, session, Intent(action).setPackage(context.packageName), flags)
     }
 
     private fun launch(intent: Intent) {
