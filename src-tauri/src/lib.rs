@@ -401,6 +401,10 @@ fn diagnostic_log(message: String, level: Option<String>) -> Result<(), String> 
 #[cfg(windows)]
 fn install_webview2_process_diagnostics(window: &tauri::WebviewWindow) {
     let install_result = window.with_webview(|platform_webview| {
+        let Some(platform_webview) = platform_webview.downcast_ref::<tauri_runtime_wry::Webview>() else {
+            crash_log::log("ERROR", "WebView2 diagnostics need the wry runtime");
+            return;
+        };
         let result: windows::core::Result<()> = unsafe {
             let environment = platform_webview.environment();
             let mut version = windows::core::PWSTR::null();
