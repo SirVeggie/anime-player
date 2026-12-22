@@ -208,7 +208,7 @@ async function start() {
         const f = files.get(m.id.replace(/^(pc|usb)-/, ""))!;
         const frame = frames[1]?.poster ?? details.get(f.series)?.poster;
         if (frame) document.documentElement.style.background = 'black url("/poster/' + frame + '") center / contain no-repeat';
-        player = {type:"player",id:m.id,position:progress.get(f.id) ?? 0,duration:duration(f),paused:screen === "player",ended:false,fill:false,
+        player = {type:"player",id:m.id,position:m.start ?? progress.get(f.id) ?? 0,duration:duration(f),paused:screen === "player",ended:false,fill:false,
           stats:{codec:"HEVC",decoder:"Preview",resolution:"1920 × 1080",dropped:"0",sync:0},
           tracks:[{id:1,type:"audio",title:"Japanese",selected:true},{id:2,type:"audio",title:"English",selected:false},
             {id:3,type:"sub",title:"English · ASS",selected:true}]};

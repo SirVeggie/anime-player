@@ -26,7 +26,7 @@ export function Player(props: {
   onPrevious?: () => void;
   onClose: () => void;
   onNext?: () => void;
-  /** The video ended with nothing to play after it. */
+  /** The video ended. */
   onEnd: () => void;
   /** Whether the controls show, kept from one episode to the next. */
   controls: MutableRefObject<boolean>;
@@ -171,9 +171,9 @@ export function Player(props: {
   useEffect(() => {
     if (st?.ended && !advanced.current && scrub === null && !pendingSeek && !session.error && !document.hidden) {
       advanced.current = true;
-      (props.onNext ?? props.onEnd)();
+      props.onEnd();
     }
-  }, [st, props.onNext, props.onEnd, scrub, pendingSeek, session.error]);
+  }, [st, props.onEnd, scrub, pendingSeek, session.error]);
 
   const lastPreview = useRef(-Infinity);
   const original = useRef<number | null>(null);

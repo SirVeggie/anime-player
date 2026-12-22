@@ -176,7 +176,7 @@ export function App() {
     post({ action: "autoSkip", enabled });
   }, []);
 
-  const play = useCallback((ep: Episode) => {
+  const play = useCallback((ep: Episode, start = ep.start) => {
     if (!isAvailable(ep)) {
       setToast(!isRemoteOnly(ep) ? "Connect the drive with this episode to play it."
         : transfer.online === false ? "This episode is only on your PC, which can’t be reached right now." : "This episode is only on your PC. Download it to watch.");
@@ -184,7 +184,7 @@ export function App() {
     }
     if (!state.current.session) controls.current = false;
     setSession({ id: ep.id, state: null, error: null, receivedAt: performance.now() });
-    post({ action: "play", id: ep.id, start: ep.start });
+    post({ action: "play", id: ep.id, start });
   }, [transfer.online]);
 
   const sort = library.sort ?? "watched";
@@ -240,6 +240,8 @@ export function App() {
         onPrevious={idx > 0 && isAvailable(list[idx - 1]) ? () => play(list[idx - 1]) : undefined}
         onClose={closePlayer}
         onEnd={() => {
+          // Whatever was watched of it before, the next episode follows from its beginning.
+          if (next) return play(next, 0);
           if (playing) setSeriesName(playing.name);
           setTab("library");
           closePlayer();
