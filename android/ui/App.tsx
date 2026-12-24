@@ -28,6 +28,7 @@ interface Library {
   scanError?: string;
   autoSkip?: boolean;
   dimAway?: boolean;
+  rotate?: boolean;
   sort?: Sort;
   flat?: Sort[];
   version?: string;
@@ -122,7 +123,7 @@ export function App() {
         setUpdate(event);
         break;
       case "library":
-        setLibrary({ loaded: true, history: event.history, chosen: event.chosen, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, sort: event.sort, flat: event.flat, version: event.version });
+        setLibrary({ loaded: true, history: event.history, chosen: event.chosen, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, rotate: event.rotate, sort: event.sort, flat: event.flat, version: event.version });
         break;
       case "player":
         // Right after a quality change, the last events of the old stream can still arrive.
@@ -288,6 +289,7 @@ export function App() {
           refresh={refreshPc} resume={ids => download(ids, storage.destination)} forget={setConfirmForget}/>
       ) : tab === "settings" ? (
         <SettingsPage streaming={streaming} version={library.version} update={update.version} backRef={pageBack} dimAway={library.dimAway !== false}
+          rotate={library.rotate !== false} setRotate={enabled => { setLibrary(l => ({ ...l, rotate: enabled })); post({ action: "rotate", enabled }); }}
           setDimAway={enabled => { setLibrary(l => ({ ...l, dimAway: enabled })); post({ action: "dimAway", enabled }); }} autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
           setSkipWatched={enabled => { setStorage(s => ({ ...s, skipWatched: enabled })); post({ action: "skipWatched", enabled }); }}/>
       ) : current ? (

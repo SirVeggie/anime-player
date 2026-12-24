@@ -131,8 +131,8 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
   </div>;
 }
 
-export function SettingsPage({ streaming, version, update, backRef, dimAway, setDimAway, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
-  streaming: Streaming; version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
+export function SettingsPage({ streaming, version, update, backRef, dimAway, setDimAway, rotate, setRotate, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
+  streaming: Streaming; version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; rotate: boolean; setRotate: (on: boolean) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
 }) {
   const [notices, setNotices] = useState(false);
   useEffect(() => {
@@ -150,6 +150,7 @@ export function SettingsPage({ streaming, version, update, backRef, dimAway, set
       <section>
         <h2 className="section-title">Playback</h2>
         <Check label="Auto-skip openings and endings" note="Also in the player. Applies to every series." on={autoSkip} change={setAutoSkip}/>
+        <Check label="Force rotation" note="Turns the screen to landscape or portrait to match the video." on={rotate} change={setRotate}/>
       </section>
       <StreamSettings state={streaming}/>
       <section>

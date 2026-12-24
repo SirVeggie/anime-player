@@ -84,6 +84,8 @@ export interface LibraryEvent {
   autoSkip?: boolean;
   /** Fade what cannot play from this device. On unless turned off. */
   dimAway?: boolean;
+  /** Turn the screen to match the video. On unless turned off. */
+  rotate?: boolean;
   sort?: Sort;
   /** Sorts that mix all categories on the All tab. */
   flat?: Sort[];
@@ -186,7 +188,7 @@ export type NativeAction =
   | { action: "streaming"; quality: Streaming["quality"]; limit: number; preload: boolean }
   | { action: "removal"; id: string; token?: string }
   | { action: "deleteOriginals"; ids: string[] }
-  | { action: "autoSkip" | "dimAway"; enabled: boolean }
+  | { action: "autoSkip" | "dimAway" | "rotate"; enabled: boolean }
   | { action: "sort"; value: Sort }
   | { action: "flat"; sort: Sort; enabled: boolean }
   | { action: "analysis"; id: string; start: boolean }

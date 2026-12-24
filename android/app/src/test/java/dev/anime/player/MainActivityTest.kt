@@ -1,6 +1,7 @@
 package dev.anime.player
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -32,6 +33,33 @@ class MainActivityTest {
         assertFalse(web.settings.allowFileAccess)
         assertFalse(web.settings.allowContentAccess)
         assertNotNull(shadowOf(web).getJavascriptInterface("Native"))
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun playerTurnsTheScreenToTheVideoUntilItCloses() {
+        assertFalse(isPortrait(1920, 1080, 0))
+        assertTrue(isPortrait(1080, 1920, 0))
+        assertTrue("recorded upright", isPortrait(1920, 1080, 270))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val free = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity.turn(true)
+        assertEquals("nothing plays", free, activity.requestedOrientation)
+        activity.hold()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.requestedOrientation)
+        activity.turn(true)
+        activity.hold()
+        assertEquals("kept for the next episode", ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, activity.requestedOrientation)
+        activity.release()
+        activity.turn(false)
+        assertEquals("a late event changes nothing", free, activity.requestedOrientation)
+        val library = Library(activity)
+        library.setRotate(false)
+        activity.hold()
+        activity.turn(true)
+        assertEquals("turned off", free, activity.requestedOrientation)
+        library.setRotate(true)
+        library.close()
         controller.pause().stop().destroy()
     }
 

@@ -3,6 +3,7 @@ package dev.anime.player
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.*
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.media.*
 import android.os.*
@@ -254,7 +255,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         runOnUiThread {
             if (isDestroyed) return@runOnUiThread
             when (data.optString("type")) {
-                "player" -> watching = !data.getBoolean("paused")
+                "player" -> {
+                    watching = !data.getBoolean("paused")
+                    if (data.has("portrait")) turn(data.getBoolean("portrait"))
+                }
                 "transfer" -> downloading = data.has("active")
             }
             root.keepScreenOn = watching || downloading
@@ -299,7 +303,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun driveLost(id: String) {
         requested = null
         runCatching { stopPlayback() }.onFailure { Log.w("AnimePlayer", "Cannot stop playback", it) }
-        runOnUiThread { immersive(false) }
+        runOnUiThread { immersive(false); release() }
         returnTo(id, "The drive was disconnected. Your progress is saved.")
     }
 
@@ -357,6 +361,27 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val data = library.snapshot(artwork).put("scanning", false).put("scanError", scanError)
         emit(data)
         if (cachePosters) posters.prefetch(data.getJSONArray("episodes"))
+    }
+
+    /** From play until the player closes, also while it shows an error. Only for the UI thread. */
+    private var turning = false
+
+    /** Turns the screen to the video's shape, whichever way up the device is held. */
+    internal fun turn(portrait: Boolean) {
+        if (!turning) return
+        val wanted = if (portrait) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (requestedOrientation != wanted) requestedOrientation = wanted
+    }
+
+    /** Most videos are wide, so don't wait for the first picture. The next episode keeps what the last one had. */
+    internal fun hold() {
+        turning = library.rotate
+        if (turning && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) turn(false)
+    }
+
+    internal fun release() {
+        turning = false
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
     private fun immersive(enabled: Boolean) {
@@ -456,6 +481,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 library.setDimAway(message.getBoolean("enabled"))
                 snapshot()
             }
+            "rotate" -> enqueue {
+                library.setRotate(message.getBoolean("enabled"))
+                snapshot()
+            }
             "sort" -> enqueue { library.setSort(message.getString("value")) }
             "flat" -> enqueue { library.setFlat(message.getString("sort"), message.getBoolean("enabled")) }
             "syncProgress" -> enqueue {
@@ -512,6 +541,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             "forget" -> enqueue { library.forget(message.getString("id")); scanError = null; snapshot(); transfers.value.refreshStorage() }
             "play" -> {
                 immersive(true)
+                hold()
                 val granted = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
                 enqueue {
                     val previous = playback
@@ -529,6 +559,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
             "close" -> {
                 immersive(false)
+                release()
                 enqueue {
                     requested = null
                     stopPlayback()

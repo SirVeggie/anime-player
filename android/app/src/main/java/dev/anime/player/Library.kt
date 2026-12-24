@@ -55,6 +55,12 @@ class Library internal constructor(private val context: Context, private val pos
         categories.edit().putBoolean("dimAway", enabled).apply()
     }
 
+    /** Whether the player turns the screen to match the video. */
+    fun setRotate(enabled: Boolean) {
+        categories.edit().putBoolean("rotate", enabled).apply()
+    }
+    val rotate get() = categories.getBoolean("rotate", true)
+
     /** The order of the library grid, as named in android/ui/sort.ts. */
     fun setSort(value: String) {
         categories.edit().putString("sort", value).apply()
@@ -283,7 +289,7 @@ class Library internal constructor(private val context: Context, private val pos
                 .put("watched", if (c.isNull(4)) null else c.getInt(4) != 0))
         }
         return JSONObject().put("history", history).put("chosen", JSONObject(overrides.all.toMap())).put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
-            .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true))
+            .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true)).put("rotate", rotate)
             .put("sort", categories.getString("sort", null)).put("flat", JSONArray(categories.getStringSet("flat", null).orEmpty())).put("folders", folders).put("episodes", episodes)
     }
 

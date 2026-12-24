@@ -17,6 +17,9 @@ private object Engine {
     external fun poll(handle: Long): Int
 }
 
+/** Decoded size and the turn a phone recording asks for, in degrees. */
+internal fun isPortrait(width: Int, height: Int, turn: Int) = if (turn % 180 == 0) height > width else width > height
+
 private const val PEEK = 5 * 60 * 1000L
 
 // A session belongs to one Surface, and can hand its engine to the next one there. All methods run on the same worker,
@@ -47,6 +50,8 @@ internal class Playback(
     private val retired = mutableListOf<DriveFile>()
     var loaded = false
         private set
+    /** Unknown until the first picture. */
+    private var portrait: Boolean? = null
     private var stats = JSONObject()
     private var lastStats = -1000L
     private var paused = true
@@ -237,6 +242,11 @@ internal class Playback(
                     .put("title", title).put("selected", read(key + "selected") == "yes"))
             }
         }
+        if (portrait == null) {
+            val w = read("video-params/dw")?.toIntOrNull()
+            val h = read("video-params/dh")?.toIntOrNull()
+            if (w != null && h != null) portrait = isPortrait(w, h, read("video-params/rotate")?.toIntOrNull() ?: 0)
+        }
         if (now - lastStats >= 1000) {
             lastStats = now
             stats = JSONObject()
@@ -247,8 +257,8 @@ internal class Playback(
                 .put("decoderDropped", read("decoder-frame-drop-count"))
                 .put("sync", read("avsync")?.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toInt() })
         }
-        // Null leaves it out for local files.
-        emit(JSONObject().put("quality", media?.quality).put("stats", stats).put("type", "player").put("id", id).put("paused", paused)
+        // Null leaves a field out: the quality of a local file, a shape that isn't known yet.
+        emit(JSONObject().put("quality", media?.quality).put("portrait", portrait).put("stats", stats).put("type", "player").put("id", id).put("paused", paused)
             .put("ended", ended).put("fill", fill)
             .put("position", position).put("duration", duration).put("tracks", tracks))
     }
