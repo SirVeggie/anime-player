@@ -960,3 +960,55 @@ fn works_with_the_real_relay() {
         assert!(f.phone.join_relay(&code).await.unwrap_err().contains("invite"), "used invite");
     });
 }
+
+#[test]
+fn paired_streams_are_seekable_and_version_bound() {
+    use crate::media_tools::{ffmpeg_path, hidden_command};
+    let Ok(tool) = ffmpeg_path() else { return };
+    let f = Fixture::new();
+    let path = f.video("silent.mkv", b"");
+    assert!(hidden_command(&tool)
+        .args([
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=960x540:rate=12",
+            "-t",
+            "10",
+            "-c:v",
+            "mpeg4",
+            "-y"
+        ])
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+    f.series(1, "Show");
+    f.episode(1, 1, &path, Some(1.0));
+    block_on(async {
+        let mut client = f.paired().await;
+        let id = client.get("library").await.json()[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let base = format!("stream/{id}");
+        assert_eq!(
+            client.get(&format!("{base}/duration")).await.json()["seconds"],
+            10.0
+        );
+        for part in ["480/1", "480/0", "720/0"] {
+            let reply = client.get(&format!("{base}/{part}")).await;
+            assert_eq!(reply.status, 200);
+            assert_eq!(reply.body[0], 0x47);
+            assert_eq!(
+                reply.header("x-chunk-sha256").unwrap(),
+                hex(&sha256(&reply.body))
+            );
+        }
+        assert_eq!(client.get(&format!("{base}/1080/0")).await.status, 404);
+        fs::write(path, "changed").unwrap();
+        assert_eq!(client.get(&format!("{base}/480/0")).await.status, 409);
+    });
+}

@@ -379,6 +379,10 @@ impl Service {
             let image = self.work(move |_| catalog::read_poster(&file, &id)).await?;
             return Some(image.map_or_else(|| Response::empty(404), |(kind, bytes)| Response::ok(kind, bytes)));
         }
+        if let Some(rest) = path.strip_prefix("/pc/stream/") {
+            let Some((id, part)) = super::transcode::parse(rest) else { return Some(Response::empty(404)) };
+            return self.work(move |service| super::transcode::serve(&service.database, &id, part)).await;
+        }
         if let Some((id, offset)) = path.strip_prefix("/pc/episode/").and_then(|rest| rest.split_once('/')) {
             let digits = (1..=16).contains(&offset.len()) && offset.bytes().all(|b| b.is_ascii_digit());
             if !catalog::is_id(id) || !digits {

@@ -499,3 +499,14 @@ pub fn remove(
     crate::db::refresh_anime_latest_episode_at(&conn)?;
     Ok(moved)
 }
+
+/// Resolve a version exactly as for original chunks. No paths or FFmpeg arguments
+/// are accepted from the phone.
+pub fn stream_path(database: &Path, id: &str) -> Result<Option<PathBuf>> {
+    let Some(row) = by_id(&read(database)?, id)? else { return Ok(None) };
+    let Some(file) = open_inside(&row.root, &row.path)? else { return Ok(None) };
+    if version(&row, &file.metadata()?).as_deref() != Some(id) {
+        return Ok(None);
+    }
+    Ok(Some(fs::canonicalize(row.path)?))
+}

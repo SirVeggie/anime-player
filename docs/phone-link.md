@@ -63,6 +63,9 @@ the device was removed and has to pair again.
 |---|---|
 | `GET /pc/hello` | `{"name": string, "addresses": ["ip:port"], "relay": {"url", "host"} or null, "manage": bool}`. Phones refresh their saved addresses and relay from it. A missing `relay` changes nothing. `manage` is always true now, and `false` came from older desktop apps. |
 | `GET /pc/browse`, `/pc/poster/…`, `/pc/episode/…`, `/pc/library` | As in `android/pc-library.mjs`, with the same payloads, ids, headers and status codes. In `browse`, a series can also have `displayTitle`, the AniList title when the PC is set to show those, and `added`, when its newest episode came in, in milliseconds. `series` stays the name that identifies it. |
+| `GET /pc/stream/<id>/duration` | FFprobe duration in seconds as `{"seconds": 1440.0}`. |
+| `GET /pc/stream/<id>/<height>/<index>` | One eight-second MPEG-TS segment (the last may be shorter). Height is 480 or 720, index starts at zero. H.264 and the first audio track as stereo AAC. |
+| `GET /pc/stream/<id>/subtitles` | First subtitle track as ASS when convertible. Segments and subtitles use the original file version ID, the same SHA-256 response header as downloads and an 8 MiB cap. A changed video returns 409. An unavailable track or failed conversion returns 422. |
 | `GET` and `POST /pc/op-ed/…`, `/pc/removal/…` | The same. Every paired device may use them. |
 
 Addresses are numeric, `ipv4:port` or `[ipv6]:port` without a zone, at most 16, and never

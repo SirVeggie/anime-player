@@ -7,6 +7,7 @@ mod files;
 mod http;
 mod relay;
 mod service;
+mod transcode;
 #[cfg(test)]
 mod tests;
 
