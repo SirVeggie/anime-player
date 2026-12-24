@@ -247,7 +247,8 @@ internal class Playback(
                 .put("decoderDropped", read("decoder-frame-drop-count"))
                 .put("sync", read("avsync")?.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toInt() })
         }
-        emit(JSONObject().put("stats", stats).put("type", "player").put("id", id).put("paused", paused)
+        // Null leaves it out for local files.
+        emit(JSONObject().put("quality", media?.quality).put("stats", stats).put("type", "player").put("id", id).put("paused", paused)
             .put("ended", ended).put("fill", fill)
             .put("position", position).put("duration", duration).put("tracks", tracks))
     }

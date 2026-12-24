@@ -125,7 +125,8 @@ export function App() {
         setLibrary({ loaded: true, history: event.history, chosen: event.chosen, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, sort: event.sort, flat: event.flat, version: event.version });
         break;
       case "player":
-        setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
+        // Right after a quality change, the last events of the old stream can still arrive.
+        setSession((s) => s?.id === event.id && (s.quality === undefined || s.quality === event.quality) ? { ...s, state: event, receivedAt: performance.now() } : s);
         break;
       case "closed":
         // With an id, playback was cut short. Show that episode's series.
@@ -196,6 +197,9 @@ export function App() {
     series.find(s => s.episodes.some(ep => ep.localSeries === seriesName)) ?? null : null;
   const categories = useMemo(() => [...new Set([...library.categories ?? [], ...transfer.categories ?? []])], [library.categories, transfer.categories]);
 
+  const preloaded = useCallback((next?: Episode | null) =>
+    next && streaming.preload && transfer.online && !isAvailable(next) ? next.remote?.id : undefined, [streaming.preload, transfer.online]);
+
   const play = useCallback((ep: Episode, start = ep.start, save = false) => {
     const stream = streamSource(ep, transfer.online);
     if (!isAvailable(ep) && !stream) {
@@ -207,11 +211,10 @@ export function App() {
     setSession({ id: ep.id, stream, state: null, error: null, receivedAt: performance.now() });
     const list = series.find(s => s.name === ep.series)?.episodes ?? [];
     const index = list.findIndex(e => e.id === ep.id);
-    const next = index >= 0 ? list[index + 1] : undefined;
-    const nextStream = next && streaming.preload && transfer.online && !isAvailable(next) ? next.remote?.id : undefined;
+    const nextStream = preloaded(index >= 0 ? list[index + 1] : undefined);
     const original = save || ep.remote?.quality === 0 || (!!stream && transfer.queued?.includes(stream));
     post({ action: "play", id: ep.id, start, stream, nextStream, original });
-  }, [transfer.online, transfer.queued, series, streaming.preload]);
+  }, [transfer.online, transfer.queued, series, preloaded]);
 
   const download = useCallback((ids: string[], location: string) => {
     setTransfer(t => {
@@ -244,6 +247,13 @@ export function App() {
     const ep = list[idx] ?? null;
     // Never jump over an episode that isn't here.
     const next = idx >= 0 && idx + 1 < list.length && canPlay(list[idx + 1], transfer.online) ? list[idx + 1] : null;
+    // The same setting as on the settings page. The stream starts again where it was.
+    const setQuality = (quality: Streaming["quality"], start: number | undefined, paused: boolean) => {
+      setStreaming(s => ({ ...s, quality }));
+      setSession({ id: session.id, stream: session.stream, quality, state: null, error: null, receivedAt: performance.now() });
+      post({ action: "streaming", quality, preload: streaming.preload, limit: streaming.limit });
+      post({ action: "play", id: session.id, stream: session.stream, start, paused, original: quality === 0, nextStream: preloaded(list[idx + 1]) });
+    };
     return <>
       <Player
         key={session.id}
@@ -252,6 +262,7 @@ export function App() {
         series={playing?.title ?? ""}
         autoSkip={!!library.autoSkip}
         setAutoSkip={setAutoSkip}
+        setQuality={session.stream ? setQuality : undefined}
         onPrevious={idx > 0 && canPlay(list[idx - 1], transfer.online) ? () => play(list[idx - 1]) : undefined}
         onClose={closePlayer}
         onEnd={() => {

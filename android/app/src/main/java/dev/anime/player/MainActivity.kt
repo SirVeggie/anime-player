@@ -522,7 +522,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     streamId = message.optString("stream").ifBlank { null }
                     // Continues from the PC's position when that is newer than this device's.
                     requestedStart = message.optDouble("start").takeIf { it.isFinite() && it >= 0 }
-                    startPaused = !granted
+                    startPaused = !granted || message.optBoolean("paused")
                     try { attach(previous) } finally { previous?.close() }
                     if (previous != null) syncPc()
                 }

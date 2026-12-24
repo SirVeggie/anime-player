@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { post, type Episode, type Segment, type PlayerEvent, type Track } from "./bridge";
+import { post, type Episode, type Segment, type PlayerEvent, type Streaming, type Track } from "./bridge";
 import { SkipOpEdIcon } from "../../src/components/Icons";
 import { formatTime } from "./format";
 import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconForward, IconNext, IconPause, IconPlay, IconReplay, IconSubtitles } from "./Icons";
@@ -7,6 +7,8 @@ import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconForward, IconN
 export interface PlayerSession {
   stream?: string;
   id: string;
+  /** Set once picked in the player. */
+  quality?: Streaming["quality"];
   state: PlayerEvent | null;
   error: string | null;
   /** performance.now() when state arrived, for interpolating position. */
@@ -24,6 +26,8 @@ export function Player(props: {
   series: string;
   autoSkip: boolean;
   setAutoSkip: (enabled: boolean) => void;
+  /** Only for streams. */
+  setQuality?: (quality: Streaming["quality"], start: number | undefined, paused: boolean) => void;
   onPrevious?: () => void;
   onClose: () => void;
   onNext?: () => void;
@@ -41,7 +45,7 @@ export function Player(props: {
 
   const [visible, setVisible] = useState(props.controls.current);
   props.controls.current = visible;
-  const [menu, setMenu] = useState<"audio" | "sub" | "info" | null>(null);
+  const [menu, setMenu] = useState<"audio" | "sub" | "info" | "quality" | null>(null);
   const [scrub, setScrub] = useState<number | null>(null);
   /** A swipe on the video shows only the seek bar and the time. */
   const [swiping, setSwiping] = useState(false);
@@ -53,6 +57,7 @@ export function Player(props: {
   let position = st ? st.position + (st.paused ? 0 : (performance.now() - session.receivedAt) / 1000) : episode?.position ?? 0;
   if (pendingSeek) position = pendingSeek.to + (paused ? 0 : (performance.now() - pendingSeek.at) / 1000);
   if (duration > 0) position = Math.min(position, duration);
+  const quality = st?.quality ?? session.quality;
   const shown = scrub ?? position;
 
   useEffect(() => {
@@ -269,6 +274,9 @@ export function Player(props: {
         </div>
         {st && (
           <div className="player-top-actions">
+            {props.setQuality && !session.error && <button className="icon-btn on-video fit-mode quality"
+              aria-label={`Streaming quality: ${quality ? quality + "p" : "Original"}`}
+              onClick={() => setMenu("quality")}>{quality ? quality + "p" : "Orig."}</button>}
             <button className="icon-btn on-video fit-mode" aria-label={st.fill ? "Fit video" : "Fill screen"}
               onClick={() => post({ action: "fit" })}>{st.fill ? "Fit" : "Fill"}</button>
             <button className={`icon-btn on-video auto-skip${autoSkip ? " on" : ""}`} aria-label="Auto-skip openings and endings"
@@ -297,6 +305,7 @@ export function Player(props: {
           <div className="player-error">
             <h3>Playback failed</h3>
             <p>{session.error}</p>
+            {props.setQuality && <button className="btn" onClick={() => setMenu("quality")}>Change quality</button>}
             <button className="btn primary" onClick={props.onClose}>
               <IconClose /> Close
             </button>
@@ -359,6 +368,21 @@ export function Player(props: {
             </dl>}
           </div>
         </div>
+      )}
+      {menu === "quality" && props.setQuality && (
+        <TrackMenu
+          title="Streaming quality"
+          note="720p and 480p use the first audio and text subtitle tracks. Applies to all streams."
+          tracks={([0, 720, 480] as const).map(id => ({ type: "audio", id, title: id ? id + "p" : "Original", selected: id === quality }))}
+          allowOff={false}
+          onPick={(id) => {
+            setMenu(null);
+            // After an error, picking the same one tries again.
+            if (id === quality && !session.error) return;
+            props.setQuality!(id as Streaming["quality"], st ? (session.error ? st.position : position) : episode?.start, !!st && paused && !session.error);
+          }}
+          onClose={() => setMenu(null)}
+        />
       )}
       {(menu === "audio" || menu === "sub") && (
         <TrackMenu
@@ -426,13 +450,14 @@ function SeekBar(props: { segments: Segment[]; position: number; duration: numbe
   );
 }
 
-function TrackMenu(props: { title: string; tracks: Track[]; allowOff: boolean; onPick: (id: number) => void; onClose: () => void }) {
+function TrackMenu(props: { title: string; note?: string; tracks: Track[]; allowOff: boolean; onPick: (id: number) => void; onClose: () => void }) {
   const noneSelected = !props.tracks.some((t) => t.selected);
   return (
     <div className="sheet-backdrop player-sheet" onClick={props.onClose}>
       <div className="sheet" role="dialog" aria-label={props.title} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" />
         <h3 className="sheet-title">{props.title}</h3>
+        {props.note && <p className="sheet-note">{props.note}</p>}
         <ul className="track-list">
           {props.allowOff && (
             <li>

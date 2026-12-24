@@ -100,6 +100,8 @@ export interface PlayerEvent {
   ended: boolean;
   fill: boolean;
   tracks: Track[];
+  /** What is streaming. Missing for a file on this device. */
+  quality?: Streaming["quality"];
   stats?: { codec?: string; decoder: string; resolution: string; dropped?: string; decoderDropped?: string; sync?: number };
 }
 
@@ -206,7 +208,7 @@ export type NativeAction =
   | { action: "addFolder" }
   | { action: "scan" }
   | { action: "syncProgress"; folder: string }
-  | { action: "play"; id: string; stream?: string; nextStream?: string; original?: boolean; start?: number }
+  | { action: "play"; id: string; stream?: string; nextStream?: string; original?: boolean; start?: number; paused?: boolean }
   | { action: "close" }
   | { action: "toggle" }
   | { action: "fit" }
