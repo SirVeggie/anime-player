@@ -98,7 +98,21 @@ export interface PlayerEvent {
   stats?: { codec?: string; decoder: string; resolution: string; dropped?: string; decoderDropped?: string; sync?: number };
 }
 
+export interface Streaming {
+  type: "streaming";
+  quality: 0 | 480 | 720;
+  limit: number;
+  preload: boolean;
+  used: number;
+  cached: Record<string, number>;
+  complete: string[];
+}
+
 export interface RemoteFile {
+  cached?: number;
+  reduced?: number;
+  ready?: boolean;
+  quality?: number;
   segments?: Segment[];
   id: string;
   name: string;
@@ -146,6 +160,7 @@ export interface LinkEvent {
 export interface UpdateEvent { type: "update"; version?: string; hidden: boolean }
 
 export type NativeEvent =
+  | Streaming
   | LinkEvent
   | UpdateEvent
   | Removal
@@ -160,6 +175,7 @@ export type NativeEvent =
   | { type: "back" };
 
 export type NativeAction =
+  | { action: "streaming"; quality: Streaming["quality"]; limit: number; preload: boolean }
   | { action: "removal"; id: string; token?: string }
   | { action: "deleteOriginals"; ids: string[] }
   | { action: "autoSkip" | "dimAway"; enabled: boolean }
@@ -184,7 +200,7 @@ export type NativeAction =
   | { action: "addFolder" }
   | { action: "scan" }
   | { action: "syncProgress"; folder: string }
-  | { action: "play"; id: string; stream?: string; start?: number }
+  | { action: "play"; id: string; stream?: string; nextStream?: string; original?: boolean; start?: number }
   | { action: "close" }
   | { action: "toggle" }
   | { action: "fit" }

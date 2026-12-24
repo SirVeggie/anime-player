@@ -867,3 +867,9 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .notices section { line-height: 1.5; overflow-wrap: anywhere; }
 .notices p + p { margin-top: 8px; }
 .notices a { color: var(--focus-color); }
+
+.stream-settings .presets { display: flex; padding: 0; margin: 8px 0; }
+.stream-settings p { margin: 8px 0 14px; line-height: 1.45; }
+.stream-limit { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.stream-limit .location-text { flex: 1; }
+.stream-limit input { width: 76px; min-height: 42px; padding: 8px; border-radius: 10px; background: var(--surface-3); color: inherit; border: 0; font: inherit; }

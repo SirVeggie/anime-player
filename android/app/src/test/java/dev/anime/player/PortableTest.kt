@@ -148,6 +148,38 @@ class PortableTest {
         assertEquals("broken", file.readText())
     }
 
+    @Test fun promoteOnlyOriginalChunksToDrive() {
+        val id = item.getString("id")
+        val store = Streaming.get(context)
+        store.cache.get(Piece(id,0,0),Cancel()) { data.copyOf(CHUNK) }
+        store.cache.get(Piece(id,480,1),Cancel()) { "wrong".toByteArray() }
+        val folder = library.add(drive.tree)
+        assertEquals("Saved to Library", download(folder))
+        assertEquals(1,requests)
+        assertArrayEquals(data,anime.walk().first { it.name.endsWith(".mkv") }.readBytes())
+        assertFalse(store.cache.has(Piece(id,0,0)))
+        assertTrue(store.cache.has(Piece(id,480,1)))
+    }
+
+    @Test fun fullyCachedDownloadMakesNoEpisodeRequests() {
+        downloads.restore()
+        event { it.optString("type") == "storage" }
+        val id = item.getString("id")
+        val store = Streaming.get(context)
+        store.cache.get(Piece(id,0,0),Cancel()) { data.copyOf(CHUNK) }
+        store.cache.get(Piece(id,0,1),Cancel()) { data.copyOfRange(CHUNK,data.size) }
+        failAt = 0
+        store.open(id)
+        assertEquals("Saved to Library", download("app"))
+        assertFalse(store.cache.has(Piece(id,0,0)))
+        val player = StreamMedia(store,PcLink(PairingStore(context.noBackupFilesDir)),item,0)
+        assertArrayEquals(data.copyOfRange(CHUNK,data.size),player.read(1,Cancel()))
+        store.close(id)
+        assertFalse(store.completed.containsKey(id))
+        assertEquals(0,requests)
+        assertArrayEquals(data,File(context.filesDir,"episodes/$id").readBytes())
+    }
+
     @Test fun handCopiedSeasonsMatchThePc() {
         File(anime, "Copied").mkdirs()
         for (name in listOf("Show - 01.mkv", "Show S2 - 26.mkv", "Show S2 - 27.mkv")) File(anime, "Copied/$name").writeBytes(data)

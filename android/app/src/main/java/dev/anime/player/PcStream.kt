@@ -26,7 +26,7 @@ internal class StreamReader(val size: Long, private val load: (Long, Int, Cancel
         pending?.let {
             if (it.offset == offset) return it
             it.cancel.cancel()
-            it.result.cancel(true)
+            it.result.cancel(false)
         }
         val count = minOf(CHUNK.toLong(), size - offset).toInt()
         val cancel = Cancel()
@@ -64,13 +64,13 @@ internal class StreamReader(val size: Long, private val load: (Long, Int, Cancel
     @Synchronized override fun close() {
         closed = true
         pending?.cancel?.cancel()
-        pending?.result?.cancel(true)
-        worker.shutdownNow()
+        pending?.result?.cancel(false)
+        worker.shutdown()
     }
 }
 
-internal class PcStream(context: Context, link: PcLink, id: String, size: Long) : AutoCloseable {
-    private val reader = openStream(link, id, size)
+internal class PcStream(context: Context, media: StreamMedia) : AutoCloseable {
+    private val reader = openStream(media)
     private val thread = HandlerThread("PC stream").apply { start() }
     @Volatile var failed = false
         private set
@@ -97,12 +97,6 @@ internal class PcStream(context: Context, link: PcLink, id: String, size: Long) 
     override fun close() { cancel(); file.close() }
 }
 
-internal fun openStream(link: PcLink, id: String, size: Long): StreamReader {
-    require(pcId.matches(id) && size > 0)
-    return StreamReader(size) { offset, expected, cancel ->
-        val reply = link.request(Request("/pc/episode/$id/$offset", expected), cancel)
-        if (reply.code != 200) throw IOException("PC returned ${reply.code}")
-        verifyChunk(reply.body, reply["x-chunk-sha256"] ?: "")
-        reply.body
-    }
+internal fun openStream(media: StreamMedia) = StreamReader(media.size) { offset, _, cancel ->
+    media.read(offset / CHUNK, cancel)
 }

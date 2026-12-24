@@ -44,6 +44,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var width = 0
     private var height = 0
     private var requested: String? = null
+    private var nextStream: String? = null
+    private var original = false
     private var streamId: String? = null
     private var requestedStart: Double? = null
     private var pcLibrary: JSONObject? = null
@@ -262,7 +264,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 runOnUiThread { immersive(false) }
             }
             emit(JSONObject().put("type", "error").put("message", if (playing && streamId != null)
-                "Couldn’t stream this episode. Check the PC connection and refresh the library."
+                "Couldn’t stream this episode. Check the PC connection or try Original quality with the latest desktop app."
                 else if (playing)
                 "Couldn’t play this file. Check storage access and try again."
                 else "Couldn’t read this folder. Check access and add it again."))
@@ -422,6 +424,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 transfers.value.handle(message)
             }
             "removal", "analysis", "download", "stopDownloads", "removeDownload", "storage", "destination", "skipWatched", "clearQueue" -> transfers.value.handle(message)
+            "streaming" -> enqueue {
+                val store = Streaming.get(applicationContext)
+                store.configure(message)
+                emit(store.state())
+            }
             "autoSkip" -> enqueue {
                 library.setAutoSkip(message.getBoolean("enabled"))
                 snapshot()
@@ -490,6 +497,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     val previous = playback
                     playback = null
                     requested = message.getString("id")
+                    nextStream = message.optString("nextStream").ifBlank { null }
+                    original = message.optBoolean("original")
                     streamId = message.optString("stream").ifBlank { null }
                     // Continues from the PC's position when that is newer than this device's.
                     requestedStart = message.optDouble("start").takeIf { it.isFinite() && it >= 0 }
@@ -502,6 +511,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 enqueue {
                     requested = null
                     stopPlayback()
+                    emit(Streaming.get(applicationContext).state())
                     event("closed")
                     snapshot()
                 }
@@ -568,11 +578,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val current = playback
         if (current != null) current.resize(width, height)
         else {
-            val remote = streamId?.let { source ->
-                val files = checkNotNull(pcLibrary).getJSONArray("files")
-                (0 until files.length()).asSequence().map { files.getJSONObject(it) }.first { it.getString("id") == source }
+            fun item(source: String): JSONObject? {
+                val files = pcLibrary?.optJSONArray("files") ?: return null
+                return (0 until files.length()).asSequence().map { files.getJSONObject(it) }.firstOrNull { it.getString("id") == source }
             }
-            val session = Playback(applicationContext, library, id, requestedStart, ::emit, remote)
+            val remote = streamId?.let { checkNotNull(item(it)) }
+            val session = Playback(applicationContext, library, id, requestedStart, ::emit, remote, nextStream?.let(::item), original)
             requestedStart = null
             playback = session
             marker.edit().putString("id", id).apply()

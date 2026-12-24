@@ -151,9 +151,28 @@ destination and several episodes.
 
 Tap an episode to play a connected copy first. When only the paired PC has a
 playable copy, **Stream** reads verified chunks over the LAN or relay. Seeking
-does not require downloading the whole episode. This uses the original video
-bitrate and can consume mobile data. Automatic playback continues between
-streams, but stops before switching from local playback to the network.
+does not require downloading the whole episode. **Download & play** saves the
+original to the series destination while you watch. You can also tap the row
+of an episode already downloading. A download reuses verified original chunks
+and fetches gaps. After it succeeds, the original cache entries are released
+once playback can read directly from the saved copy. Automatic playback continues between streams, but stops
+before switching from local playback to the network.
+
+Under **Settings → Streaming**, choose Original (default), 720p or 480p.
+Reduced qualities require the updated desktop app with FFmpeg, FFprobe and
+libx264. They use H.264, stereo AAC when audio is present, and the first
+embedded subtitle track when convertible to text. Original keeps every track.
+A complete original cache takes precedence over conversion. Downloads always
+use original quality.
+
+The private stream cache has its own 8 GiB default limit. A stream fills the
+cache while the player is open, including while paused. **Preload next episode**
+is off by default. Turning it on can consume mobile data even when the current
+video is local. Preloads use available cache capacity and never enter the
+permanent download queue. Temporary encodes expire after 24 hours or a quality
+change. At the limit temporary entries go first, then original chunks in
+insertion order. Cache writes respect the free-space reserve for app storage.
+A fully cached episode plays offline while its PC catalog entry is available.
 Streamed episodes keep their resume position on Android. Use **Sync progress**
 in a storage folder to exchange progress and categories for its exported
 episodes with other devices using the same drive.

@@ -5,6 +5,7 @@ import { formatTime } from "./format";
 import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconForward, IconNext, IconPause, IconPlay, IconReplay, IconSubtitles } from "./Icons";
 
 export interface PlayerSession {
+  stream?: string;
   id: string;
   state: PlayerEvent | null;
   error: string | null;

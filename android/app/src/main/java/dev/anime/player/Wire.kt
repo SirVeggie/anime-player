@@ -115,7 +115,7 @@ internal class Reply(private val head: Head, val body: ByteArray) {
     operator fun get(name: String) = head[name]
 }
 
-private fun readLine(input: InputStream, limit: Int, deadline: Long = Long.MAX_VALUE): String {
+internal fun readLine(input: InputStream, limit: Int, deadline: Long = Long.MAX_VALUE): String {
     val line = ByteArrayOutputStream()
     while (true) {
         val b = input.read()

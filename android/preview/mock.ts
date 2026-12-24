@@ -162,6 +162,7 @@ async function start() {
         storage(); break;
       }
       case "destination": destination = m.id; storage(); break;
+      case "streaming": send({ ...m, type:"streaming", used:0, cached:{}, complete:[] }); break;
       case "skipWatched": skipWatched = m.enabled; storage(); break;
       case "clearQueue": queue=[]; transfer(); break;
       case "stopDownloads": paused = true; frozen = false; transfer("Paused"); break;

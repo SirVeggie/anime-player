@@ -117,6 +117,7 @@ internal class Downloads(
     private val indexSeries: (folder: String, docId: String, name: String) -> Unit,
     private val source: ((path: String, size: Int?) -> ByteArray)? = null,
 ) {
+    private val streams by lazy { Streaming.get(context) }
     private val limits = context.getSharedPreferences("download-limits", Context.MODE_PRIVATE)
     // App storage keeps the original keys. Free space is a floor per physical volume, a budget is per folder.
     private fun budget(location: String) = limits.getLong(if (location == APP) "budget" else "budget:$location", 0L)
@@ -163,6 +164,7 @@ internal class Downloads(
         val list = JSONArray()
         for (item in listOf(app) + folders) list.put(item.put("budget", budget(item.getString("id")))
             .put("reserve", reserve(item.getString("volume"))))
+        emit(streams.state())
         emit(JSONObject().put("type", "storage").put("locations", list)
             .put("destination", limits.getString("destination", APP))
             .put("skipWatched", limits.getBoolean("skipWatched", false)))
@@ -309,7 +311,13 @@ internal class Downloads(
                             } ?: break
                             val item = catalog[id] ?: error("Episode unavailable. Clear the queue and refresh the PC list.")
                             val target = targets[id] ?: APP
-                            if (target == APP) transfer(item) else transferTo(item, target)
+                            streams.writing.add(id)
+                            try {
+                                if (target == APP) transfer(item) else transferTo(item, target)
+                            } finally {
+                                streams.partial.remove(id)
+                                streams.writing.remove(id)
+                            }
                             queue.finish(id)
                             targets.remove(id)
                             storage()
@@ -396,13 +404,37 @@ internal class Downloads(
             .put("number", done + 1).put("total", done + pending.size))
     }
 
+    private fun FileChannel.range(start: Long, length: Int): ByteArray {
+        val bytes = ByteBuffer.allocate(length)
+        while (bytes.hasRemaining()) check(read(bytes, start + bytes.position()) > 0)
+        return bytes.array()
+    }
+
+    private fun copyChunks(id: String, size: Long, input: FileChannel, output: FileChannel, digest: MessageDigest?) {
+        fun paused() { if (stop || closed) throw IOException("Paused") }
+        // Only publish complete verified ranges. Independent positional reads never move the writer.
+        downloadTo(input, output, size, digest, ::paused) { offset, count ->
+            paused()
+            streams.partial[id] = { start, length ->
+                if (start + length > offset) null else runCatching { input.range(start,length) }.getOrNull()
+            }
+            progress(id, offset)
+            streams.download(id, offset, count) {
+                request("/pc/episode/$id/$offset", count) { attempt -> progress(id, offset, "Retrying chunk · $attempt/3") }
+            }
+        }
+    }
+
     private fun transfer(item: JSONObject) {
         val id = item.getString("id")
         val size = item.getLong("size")
         val destination = File(dir, id)
+        fun complete() = streams.downloaded(id) { start, length ->
+            runCatching { destination.inputStream().use { it.channel.range(start,length) } }.getOrNull()
+        }
         if (destination.exists()) {
             check(destination.length() == size) { "Damaged download. Remove it in Data & Storage and retry." }
-            return
+            return complete()
         }
         val partial = File(dir, "$id.part")
         val used = saved().sumOf { it.getLong("bytes") }
@@ -413,14 +445,11 @@ internal class Downloads(
             tmp.writeText(item.toString())
             check(tmp.renameTo(metadata)) { "Cannot save download details." }
         }
-        downloadFile(partial, size) { offset, count ->
-            if (stop || closed) throw IOException("Paused")
-            progress(id, offset)
-            request("/pc/episode/$id/$offset", count) { attempt ->
-                progress(id, offset, "Retrying chunk · $attempt/3")
-            }
+        RandomAccessFile(partial, "rw").use {
+            copyChunks(id, size, it.channel, it.channel, null)
         }
         check(partial.renameTo(destination)) { "Cannot finish download." }
+        complete()
         index(item, destination)
         val (done, pending) = queue.snapshot()
         emit(state().put("saved", JSONArray(saved())).put("active", id).put("bytes", size)
@@ -481,18 +510,13 @@ internal class Downloads(
             }
             partial = partial ?: tree.create(folder.id, Portable.partial(id))
             val digest = MessageDigest.getInstance("SHA-256")
-            fun paused() { if (stop || closed) throw IOException("Paused") }
             // A held file can't be shortened, so do that first.
             tree.open(partial.id, "rw").use { fd -> java.io.FileOutputStream(fd.fileDescriptor).use { trim(it.channel, size) } }
             tree.hold(partial.id, "rw").use { held ->
                 val fd = held.file
                 val input = java.io.FileInputStream(fd.fileDescriptor)
                 val output = java.io.FileOutputStream(fd.fileDescriptor)
-                downloadTo(input.channel, output.channel, size, digest, ::paused) { offset, count ->
-                    paused()
-                    progress(id, offset)
-                    request("/pc/episode/$id/$offset", count) { attempt -> progress(id, offset, "Retrying chunk · $attempt/3") }
-                }
+                copyChunks(id, size, input.channel, output.channel, digest)
             }
             check(tree.find(partial.id)?.size == size) { "The drive didn’t keep the whole file. Try again." }
             sha = Portable.hex(digest.digest())
@@ -507,6 +531,14 @@ internal class Downloads(
             }
         }.onFailure { Log.w("Downloads", "Cannot save cover", it) }
         tree.replace(folder.id, Portable.MANIFEST, Portable.STAGED, next.toString(1).toByteArray())
+        val doc = file.id
+        streams.downloaded(id) { start, length ->
+            runCatching {
+                tree.hold(doc, "r").use { held ->
+                    java.io.FileInputStream(held.file.fileDescriptor).channel.range(start,length)
+                }
+            }.getOrNull()
+        }
         indexSeries(location, folder.id, folder.name)
         val (done, pending) = queue.snapshot()
         emit(state().put("active", id).put("bytes", size).put("number", done + 1).put("total", done + pending.size))

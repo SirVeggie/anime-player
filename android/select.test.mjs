@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { unify, mergeCopies, streamSource } from './ui/unify.ts'
+import { unify, mergeCopies, streamSource, withCache } from './ui/unify.ts'
 import { remaining, currentIndex } from './ui/select.ts'
 import { sortSeries, latestOfEach, SORTS } from './ui/sort.ts'
 
@@ -86,4 +86,15 @@ test('stream progress survives refreshed catalog and an offline reset', () => {
   assert.equal(resume(120).position,120)
   assert.equal(resume(0).updated,0)
   assert.equal(resume(0).position,0)
+})
+test('cached video plays offline, partial caches never masquerade as complete or permanent', () => {
+  const view = (cached, complete = []) => unify([], withCache([file(1, {size:500})], {cached,complete,quality:480}), [])[0]
+  assert.equal(streamSource(view({'1-f.0':300}),false),undefined)
+  const full = view({'1-f.0':500})
+  assert.equal(full.remote.quality,0)
+  assert.equal(full.available,false)
+  assert.equal(streamSource(full,false),'1-f')
+  const reduced = view({'1-f.480':10},['1-f.480'])
+  assert.equal(reduced.remote.quality,480)
+  assert.equal(streamSource(reduced,false),'1-f')
 })

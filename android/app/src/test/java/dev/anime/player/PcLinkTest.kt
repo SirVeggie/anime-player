@@ -74,16 +74,50 @@ open class PcLinkTest {
         val pc = pc()
         val link = link(peer(pc.address))
         val out = ByteArray(16)
-        openStream(link, file, content.size.toLong()).use {
+        fun media(connection: PcLink) = StreamMedia(Streaming(RuntimeEnvironment.getApplication()), connection,
+            JSONObject().put("id",file).put("size",content.size), 0)
+        openStream(media(link)).use {
             assertEquals(16, it.read(CHUNK + 4L, 16, out))
             assertArrayEquals(content.copyOfRange(CHUNK + 4, CHUNK + 20), out)
             assertEquals(16, it.read(100, 16, out))
             assertArrayEquals(content.copyOfRange(100, 116), out)
         }
         val bad = pc { Answer(200, ByteArray(1234)) }
-        openStream(link(peer(bad.address)), file, content.size.toLong()).use {
+        Streaming(RuntimeEnvironment.getApplication()).cache.promoted(file)
+        val invalid = media(link(peer(bad.address)))
+        openStream(invalid).use {
             assertTrue(runCatching { it.read(CHUNK.toLong(), 16, out) }.isFailure)
         }
+    }
+
+    @Test fun reducedStreamPreloadsNextAndServesOffline() {
+        val other = "8-" + "bc".repeat(32)
+        val server = pc { seen ->
+            val route = seen.line.split(' ')[1]
+            val bytes = if (route.endsWith("/duration")) """{"seconds":10}""".toByteArray() else route.toByteArray()
+            Answer(200, bytes, mapOf("X-Chunk-SHA256" to sha256(bytes)))
+        }
+        val link = link(peer(server.address))
+        val store = Streaming(RuntimeEnvironment.getApplication())
+        store.configure(JSONObject("""{"quality":480,"limit":1,"preload":true}"""))
+        fun media(id: String) = StreamMedia(store,link,JSONObject().put("id",id).put("size",1000),480)
+        val first = media(file)
+        val second = media(other)
+        ReadAhead(store).use { ahead ->
+            ahead.begin(first,second)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (store.cache.complete().size < 2 && System.nanoTime() < deadline) Thread.sleep(25)
+            assertEquals(2,store.cache.complete().size)
+        }
+        val requests = server.seen.size
+        LocalPlaylist(second).use { source ->
+            val manifest = java.net.URL(source.url).readText()
+            assertTrue(manifest.contains("#EXTINF:2.0,"))
+            assertEquals("/pc/stream/$other/480/1",java.net.URL(java.net.URL(source.url),"1.ts").readText())
+        }
+        assertEquals(requests,server.seen.size)
+        store.configure(JSONObject("""{"quality":720,"limit":1,"preload":true}"""))
+        assertEquals(0L,store.cache.bytes())
     }
 
     @Test fun usesThisNetworkFirstAndKeepsTheConnection() {

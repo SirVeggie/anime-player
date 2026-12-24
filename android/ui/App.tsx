@@ -4,12 +4,12 @@ import { formatRemaining, groupSeries, isAvailable, isInProgress, isWatched, pro
 import { IconBack, IconCheck, IconClock, IconClose, IconDownload, IconFolder, IconPlay, IconPlus, IconRefresh, IconSearch, IconSort, IconTrash } from "./Icons";
 import { DataPage, DownloadStatus, Nav, SettingsPage, Check, type Tab } from "./Pages";
 import { DownloadSheet, placeNames, targetFor } from "./DownloadSheet";
-import { isRemoteOnly, streamSource, unify } from "./unify";
+import { isRemoteOnly, streamSource, unify, withCache } from "./unify";
 import { latestOfEach, sortSeries, SORTS, type Sort } from "./sort";
 import { Poster, CategoryBar, sections } from "./Collection";
 import { Sheet } from "./Storage";
 import { SeriesSettings, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
-import type { Analysis, LinkEvent, Removal, StorageEvent, Transfer, UpdateEvent } from "./bridge";
+import type { Streaming, Analysis, LinkEvent, Removal, StorageEvent, Transfer, UpdateEvent } from "./bridge";
 import { PairDialog } from "./Pairing";
 import { Player, type PlayerSession } from "./Player";
 
@@ -49,6 +49,7 @@ export function App() {
   const [sorting, setSorting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [removeId, setRemove] = useState<string | null>(null);
+  const [streaming, setStreaming] = useState<Streaming>({ type: "streaming", quality: 0, limit: 8, preload: false, used: 0, cached: {}, complete: [] });
   const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "" });
   const [storage, setStorage] = useState<StorageEvent>({ type: "storage", locations: [], destination: "app", skipWatched: false });
   const remove = removeId ? library.episodes.find(ep => ep.id === removeId) : undefined;
@@ -106,6 +107,7 @@ export function App() {
       case "transfer":
         setTransfer(t => ({ ...event, categories: event.categories ?? t.categories, series: event.series ?? t.series, catalog: event.catalog ?? t.catalog, saved: event.saved ?? t.saved }));
         break;
+      case "streaming": setStreaming(event); break;
       case "storage":
         setStorage(event);
         break;
@@ -180,7 +182,18 @@ export function App() {
     post({ action: "autoSkip", enabled });
   }, []);
 
-  const play = useCallback((ep: Episode, start = ep.start) => {
+  const sort = library.sort ?? "watched";
+  const flat = !!library.flat?.includes(sort);
+  const grouped = useMemo(() => groupSeries(unify(library.episodes, withCache(transfer.catalog ?? [], streaming), transfer.series ?? [], library.history)),
+    [library.episodes, transfer.catalog, transfer.series, library.history, streaming]);
+  const series = useMemo(() => sortSeries(grouped, sort), [grouped, sort]);
+  const titles = useMemo(() => new Map(grouped.map(s => [s.name, s.title])), [grouped]);
+  // A series can take the PC's title while its page is open.
+  const current = seriesName ? series.find(s => s.name === seriesName) ??
+    series.find(s => s.episodes.some(ep => ep.localSeries === seriesName)) ?? null : null;
+  const categories = useMemo(() => [...new Set([...library.categories ?? [], ...transfer.categories ?? []])], [library.categories, transfer.categories]);
+
+  const play = useCallback((ep: Episode, start = ep.start, save = false) => {
     const stream = streamSource(ep, transfer.online);
     if (!isAvailable(ep) && !stream) {
       setToast(!isRemoteOnly(ep) ? "Connect the drive with this episode to play it."
@@ -188,20 +201,14 @@ export function App() {
       return;
     }
     if (!state.current.session) controls.current = false;
-    setSession({ id: ep.id, state: null, error: null, receivedAt: performance.now() });
-    post({ action: "play", id: ep.id, start, stream });
-  }, [transfer.online]);
-
-  const sort = library.sort ?? "watched";
-  const flat = !!library.flat?.includes(sort);
-  const grouped = useMemo(() => groupSeries(unify(library.episodes, transfer.catalog ?? [], transfer.series ?? [], library.history)),
-    [library.episodes, transfer.catalog, transfer.series, library.history]);
-  const series = useMemo(() => sortSeries(grouped, sort), [grouped, sort]);
-  const titles = useMemo(() => new Map(grouped.map(s => [s.name, s.title])), [grouped]);
-  // A series can take the PC's title while its page is open.
-  const current = seriesName ? series.find(s => s.name === seriesName) ??
-    series.find(s => s.episodes.some(ep => ep.localSeries === seriesName)) ?? null : null;
-  const categories = useMemo(() => [...new Set([...library.categories ?? [], ...transfer.categories ?? []])], [library.categories, transfer.categories]);
+    setSession({ id: ep.id, stream, state: null, error: null, receivedAt: performance.now() });
+    const list = series.find(s => s.name === ep.series)?.episodes ?? [];
+    const index = list.findIndex(e => e.id === ep.id);
+    const next = index >= 0 ? list[index + 1] : undefined;
+    const nextStream = next && streaming.preload && transfer.online && !isAvailable(next) ? next.remote?.id : undefined;
+    const original = save || ep.remote?.quality === 0 || (!!stream && transfer.queued?.includes(stream));
+    post({ action: "play", id: ep.id, start, stream, nextStream, original });
+  }, [transfer.online, transfer.queued, series, streaming.preload]);
 
   const download = useCallback((ids: string[], location: string) => {
     setTransfer(t => {
@@ -227,7 +234,7 @@ export function App() {
   }, [seriesName, current, removeId, remove]);
 
   if (session) {
-    const is = (e: Episode) => e.id === session.id || !!e.copies?.some(c => c.id === session.id);
+    const is = (e: Episode) => e.id === session.id || (!!session.stream && e.remote?.id === session.stream) || !!e.copies?.some(c => c.id === session.id);
     const playing = series.find(s => s.episodes.some(is));
     const list = playing?.episodes ?? [];
     const idx = list.findIndex(is);
@@ -246,7 +253,7 @@ export function App() {
         onClose={closePlayer}
         onEnd={() => {
           // Whatever was watched of it before, the next episode follows from its beginning.
-          if (next && (isAvailable(next) || (ep && !isAvailable(ep)))) return play(next, 0);
+          if (next && (isAvailable(next) || session.stream || next.remote?.ready)) return play(next, 0);
           if (playing) setSeriesName(playing.name);
           setTab("library");
           closePlayer();
@@ -266,13 +273,14 @@ export function App() {
         <DataPage titles={titles} link={link} backRef={pageBack} transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
           refresh={refreshPc} resume={ids => download(ids, storage.destination)} forget={setConfirmForget}/>
       ) : tab === "settings" ? (
-        <SettingsPage version={library.version} update={update.version} backRef={pageBack} dimAway={library.dimAway !== false}
+        <SettingsPage streaming={streaming} version={library.version} update={update.version} backRef={pageBack} dimAway={library.dimAway !== false}
           setDimAway={enabled => { setLibrary(l => ({ ...l, dimAway: enabled })); post({ action: "dimAway", enabled }); }} autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
           setSkipWatched={enabled => { setStorage(s => ({ ...s, skipWatched: enabled })); post({ action: "skipWatched", enabled }); }}/>
       ) : current ? (
         <SeriesView settings={() => setMenu("settings")} transfer={transfer} storage={storage} remove={setRemove} edit={() => setEditing(true)}
           series={current} source={source} hideAway={hideAway} showAll={() => setSource("all")}
           onBack={() => setSeriesName(null)} onPlay={play} pick={() => setPicking(true)}
+          saveAndPlay={ep => { download([ep.remote!.id], targetFor(current, storage)); play(ep, ep.start, true); }}
           fetch={ep => download([ep.remote!.id], targetFor(current, storage))} />
       ) : (
         <LibraryView
@@ -537,7 +545,7 @@ function LibraryView(props: {
                   <div className="continue-info">
                     <span className="continue-series">{s.title}</span>
                     <span className="continue-title">{ep.title}</span>
-                    <span className="muted small">{formatRemaining(ep)}{isAvailable(ep) ? "" : isRemoteOnly(ep) ? " · PC only" : " · Drive not connected"}</span>
+                    <span className="muted small">{formatRemaining(ep)}{isAvailable(ep) ? "" : ep.remote?.ready ? " · Cached" : isRemoteOnly(ep) ? " · PC only" : " · Drive not connected"}</span>
                   </div>
                   <Progress value={progressOf(ep)} />
                 </button>
@@ -552,7 +560,7 @@ function LibraryView(props: {
           </h2>
           <div className="series-grid">
             {list.map((s) => (
-              <button key={s.name} className={`series-card${s.playable || (online && s.episodes.some(e => e.remote)) ? "" : " unavailable"}`} onClick={() => props.onOpenSeries(s.name)}>
+              <button key={s.name} className={`series-card${s.playable || s.episodes.some(e => canPlay(e, online)) ? "" : " unavailable"}`} onClick={() => props.onOpenSeries(s.name)}>
                 <Poster name={s.title} art={s.episodes.find(ep => ep.art)?.art} poster={s.next.poster} pc={online} />
                 <div className="series-meta">
                   <span className="series-name">{s.title}</span>
@@ -604,7 +612,8 @@ function LibraryView(props: {
   );
 }
 
-function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPlay, edit, transfer, storage, remove, pick, fetch }: {
+function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPlay, edit, transfer, storage, remove, pick, fetch, saveAndPlay }: {
+  saveAndPlay: (ep: Episode) => void;
   settings: () => void; transfer: Transfer; storage: StorageEvent; remove: (id: string) => void; edit: () => void; series: Series;
   source: Source; hideAway: boolean; showAll: () => void; onBack: () => void; onPlay: (ep: Episode) => void; pick: () => void; fetch: (ep: Episode) => void;
 }) {
@@ -615,6 +624,8 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
   const keys = new Set<string>();
   const partial = new Map(transfer.saved?.filter(f => !f.complete).map(f => [f.id, f]));
   const here = availability(series);
+  const stream = streamSource(next, transfer.online);
+  const saving = !!stream && queued.has(stream);
   const fetchable = !canPlay(next, transfer.online) && !!next.remote && !queued.has(next.remote.id);
   return (
     <div className="view">
@@ -641,8 +652,9 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
           <div className="hero-actions">
             {fetchable ? <button className="btn primary large" onClick={() => fetch(next)}><IconDownload /> Get <span className="btn-sub">{next.title}</span></button> :
               <button className="btn primary large" disabled={!canPlay(next, transfer.online)} onClick={() => onPlay(next)}>
-                <IconPlay /> {streamSource(next, transfer.online) ? (resume ? "Resume stream" : "Stream") : resume ? "Resume" : "Play"} <span className="btn-sub">{next.title}</span>
+                <IconPlay /> {stream && !saving && !next.remote?.ready ? (resume ? "Resume stream" : "Stream") : resume ? "Resume" : "Play"} <span className="btn-sub">{next.title}</span>
               </button>}
+            {stream && !saving && !next.remote?.ready && <button className="btn large" onClick={() => saveAndPlay(next)}><IconDownload /> Download &amp; play</button>}
             {series.episodes.some(ep => ep.remote) && <button className="btn large" onClick={pick}><IconDownload /> Download…</button>}
           </div>
         </div>
@@ -658,8 +670,10 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
             const waiting = !!file && queued.has(file.id);
             const part = file && partial.get(file.id);
             const status = watched ? "Watched" : isInProgress(ep) ? formatRemaining(ep) : ep.duration > 1 ? `${Math.round(ep.duration / 60)} min` : "";
+            const cache = file?.cached ? (file.cached === file.size ? "Cached" : `${Math.floor(file.cached * 100 / file.size)}% cached`) : "";
+            const low = file?.reduced ? `${file.quality}p · ${file.ready ? "Cached" : "Partly cached"}` : "";
             const where = active ? "Downloading" : waiting ? "Queued" : here ? placeNames(ep, storage.locations) :
-              streamSource(ep, transfer.online) ? "Stream from PC" : isRemoteOnly(ep) ? (part ? `${Math.floor(100 * part.bytes / part.size)}% downloaded` : "PC only") : "Drive not connected";
+              low || cache || (streamSource(ep, transfer.online) ? (file?.quality ? "Stream · " + file.quality + "p" : "Stream from PC") : isRemoteOnly(ep) ? (part ? `${Math.floor(100 * part.bytes / part.size)}% downloaded` : "PC only") : "Drive not connected");
             // The row outlives the download, which gives the episode a new id.
             const key = file && !keys.has(file.id) ? file.id : ep.id;
             keys.add(key);

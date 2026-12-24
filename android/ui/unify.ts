@@ -1,12 +1,23 @@
 /** One library from local copies and the PC catalog. Pure, so android/select.test.mjs can cover it. */
-import type { Episode, RemoteFile, History } from "./bridge";
+import type { Episode, RemoteFile, History, Streaming } from "./bridge";
 import type { Details } from "./Collection";
 
 /** An episode without any copy on this device. */
 export const isRemoteOnly = (ep: Episode) => ep.id.startsWith("remote-");
 
 export function streamSource(ep: Episode, online?: boolean) {
-  return ep.available === false && online && ep.remote?.size ? ep.remote.id : undefined;
+  return ep.available === false && (online || ep.remote?.ready) && ep.remote?.size ? ep.remote.id : undefined;
+}
+
+export function withCache(files: RemoteFile[], state: Streaming): RemoteFile[] {
+  const complete = new Set(state.complete);
+  return files.map(f => {
+    const cached = state.cached[f.id + ".0"] ?? 0;
+    const quality = cached === f.size ? 0 : state.quality;
+    const key = f.id + "." + quality;
+    return { ...f, cached, quality, reduced: quality ? state.cached[key] : undefined,
+      ready: cached === f.size || complete.has(key) };
+  });
 }
 
 function remoteProgress(f: RemoteFile) {

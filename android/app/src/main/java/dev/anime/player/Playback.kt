@@ -25,8 +25,16 @@ internal class Playback(
     val id: String,
     private val start: Double?,
     private val emit: (JSONObject) -> Unit,
-    private val remote: JSONObject? = null
+    private val remote: JSONObject? = null,
+    private val next: JSONObject? = null,
+    private val original: Boolean = false
 ) : AutoCloseable {
+    private val store by lazy { Streaming.get(context) }
+    private var media: StreamMedia? = null
+    private var subtitlesAdded = false
+    private var initialPosition = 0.0
+    private var playlist: LocalPlaylist? = null
+    private var ahead: ReadAhead? = null
     private var stream: PcStream? = null
     private val progressKey = remote?.optString("episodeId")?.ifBlank { null } ?: id
     private var handle = 0L
@@ -91,11 +99,19 @@ internal class Playback(
     fun open(surface: Surface, width: Int, height: Int, startPaused: Boolean, previous: Playback? = null) {
         previous?.let(::take)
         val resume = start ?: library.resume(progressKey)
+        initialPosition = resume
         paused = startPaused
         val video = if (remote == null) descriptor(library.uri(id)) else {
-            val source = PcStream(context, PcLink.get(context), remote.getString("id"), remote.getLong("size"))
-            stream = source
-            "fd://${source.file.fd}"
+            val item = StreamMedia(store, PcLink.get(context), remote, if (original) 0 else store.quality)
+            media = item
+            if (item.quality != 0) {
+                LocalPlaylist(item).also { playlist = it }.url
+            } else {
+                store.open(item.id)
+                val source = PcStream(context, item)
+                stream = source
+                "fd://${source.file.fd}"
+            }
         }
         if (handle == 0L) handle = Engine.create(context.applicationContext, surface)
         check(handle != 0L) { "Cannot initialize mpv" }
@@ -156,13 +172,17 @@ internal class Playback(
     }
 
     fun tick() {
-        check(stream?.failed != true) { "PC stream interrupted" }
+        check(stream?.failed != true && playlist?.failed != true) { "PC stream interrupted" }
         if (files.firstOrNull()?.lost == true) throw DriveLostException()
         when (Engine.poll(handle)) {
             -1 -> error("Media failed to load")
             1 -> {
                 loaded = true
                 release(retired)
+                val upcoming = next?.takeIf { store.preload }?.let { StreamMedia(store, PcLink.get(context), it, store.quality) }
+                if (media != null || upcoming != null) {
+                    ahead = ReadAhead(store).also { it.begin(media, upcoming, initialPosition) { emit(store.state()) } }
+                }
                 applyFit()
                 if (remote == null) for ((i, uri) in library.subtitles(id).withIndex()) {
                     runCatching {
@@ -174,6 +194,10 @@ internal class Playback(
             }
         }
         if (!loaded || previewing) return
+        playlist?.takeIf { it.hasSubtitles && !subtitlesAdded }?.let {
+            subtitlesAdded = true
+            runCatching { command("sub-add", it.subtitles, "select", "Embedded subtitles") }
+        }
         val now = SystemClock.elapsedRealtime()
         val wasPaused = paused
         paused = read("pause") == "yes"
@@ -233,10 +257,16 @@ internal class Playback(
         try {
             save()
         } finally {
+            ahead?.close()
+            ahead = null
+            playlist?.close()
+            playlist = null
             stream?.cancel()
             if (handle != 0L) Engine.destroy(handle)
             stream?.close()
             stream = null
+            media?.takeIf { it.quality == 0 }?.let { store.close(it.id) }
+            media = null
             handle = 0L
             release(retired)
             release(files)

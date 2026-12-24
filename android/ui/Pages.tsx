@@ -1,5 +1,5 @@
 import { useEffect, useState, type MutableRefObject } from "react";
-import { post, type Folder, type LinkEvent, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
+import { post, type Streaming, type Folder, type LinkEvent, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
 import { Poster } from "./Collection";
 import { naturalCompare, size } from "./format";
 import { IconChevron, IconPlus, IconRefresh, IconTrash, IconLibrary, IconStorage, IconSettings } from "./Icons";
@@ -131,8 +131,8 @@ export function DataPage({ titles, link, backRef, transfer: t, storage, folders,
   </div>;
 }
 
-export function SettingsPage({ version, update, backRef, dimAway, setDimAway, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
-  version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
+export function SettingsPage({ streaming, version, update, backRef, dimAway, setDimAway, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
+  streaming: Streaming; version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
 }) {
   const [notices, setNotices] = useState(false);
   useEffect(() => {
@@ -151,6 +151,7 @@ export function SettingsPage({ version, update, backRef, dimAway, setDimAway, au
         <h2 className="section-title">Playback</h2>
         <Check label="Auto-skip openings and endings" note="Also in the player. Applies to every series." on={autoSkip} change={setAutoSkip}/>
       </section>
+      <StreamSettings state={streaming}/>
       <section>
         <h2 className="section-title">Downloads</h2>
         <Check label="“Remaining” skips watched episodes" note="The episode you’re on is always included." on={skipWatched} change={setSkipWatched}/>
@@ -171,4 +172,30 @@ export function SettingsPage({ version, update, backRef, dimAway, setDimAway, au
 export function Check({ label, note, on, change }: { label: string; note: string; on: boolean; change: (on: boolean) => void }) {
   return <label className="check-row"><span className="location-text"><span>{label}</span><small>{note}</small></span>
     <input type="checkbox" role="switch" checked={on} onChange={e => change(e.target.checked)}/></label>;
+}
+
+function StreamSettings({ state }: { state: Streaming }) {
+  const [limit, setLimit] = useState(String(state.limit));
+  useEffect(() => setLimit(String(state.limit)), [state.limit]);
+  const change = (values: Partial<Pick<Streaming, "quality" | "preload" | "limit">>) =>
+    post({ action: "streaming", quality: state.quality, preload: state.preload, limit: state.limit, ...values });
+  return <section className="stream-settings">
+    <h2 className="section-title">Streaming</h2>
+    <div className="presets" role="group" aria-label="Streaming quality">
+      {([0,720,480] as const).map(q => <button key={q} className="chip" aria-pressed={q === state.quality}
+        onClick={() => change({ quality: q })}>{q ? q + "p" : "Original"}</button>)}
+    </div>
+    <p className="muted small">{state.quality
+      ? "Your PC converts video as needed. Uses the first audio and text subtitle tracks. Downloads always keep the original."
+      : "Original video, audio and subtitles. Streams keep loading while paused."}</p>
+    <Check label="Preload next episode" note="Save the next episode in the cache while watching, even on mobile data."
+      on={state.preload} change={preload => change({ preload })}/>
+    <form className="stream-limit" onSubmit={e => { e.preventDefault(); change({ limit: +limit }); }}>
+      <label className="location-text"><span>Cache limit (GiB)</span>
+        <small>{state.used ? size(state.used) : "0 B"} used on this device</small></label>
+      <input type="number" aria-label="Cache limit in GiB" min="1" max="512" required value={limit} onChange={e => setLimit(e.target.value)}/>
+      {+limit !== state.limit && <button className="btn">Save</button>}
+    </form>
+    <p className="muted small">Oldest cached chunks go first when space runs out. Lower qualities expire after a day or when you switch quality. Downloads stay saved.</p>
+  </section>;
 }
