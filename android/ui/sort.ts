@@ -37,10 +37,20 @@ export function sortSeries<T extends Sortable>(list: T[], sort: Sort): T[] {
   return [...list].sort((a, b) => order[sort](a, b) || byTitle(a, b));
 }
 
-/** The matching episode each series played last, most recent series first. */
-export function latestOfEach<E extends { updated: number }, S extends { episodes: E[] }>(list: S[], matches: (ep: E) => boolean) {
+/**
+ * One episode per series, most recently played series first: the one to go on with after the last played.
+ * That is `next`, unless everything after it is watched. Otherwise the last one left halfway.
+ */
+export function continueWith<E extends { updated: number }, S extends { episodes: E[]; next: E; updated: number }>(
+  list: S[], matches: (ep: E) => boolean, halfway: (ep: E) => boolean, watched: (ep: E) => boolean) {
   return list.flatMap(series => {
-    const found = series.episodes.filter(matches);
-    return found.length ? [{ series, ep: found.reduce((a, b) => b.updated > a.updated ? b : a) }] : [];
-  }).sort((a, b) => b.ep.updated - a.ep.updated);
+    const { next, episodes } = series;
+    // After the last episode, next starts over.
+    const goesOn = episodes.indexOf(next) >= episodes.findIndex(ep => ep.updated === series.updated);
+    if (series.updated > 0 && goesOn && !watched(next) && matches(next)) return [{ series, ep: next, at: series.updated }];
+    const found = series.episodes.filter(ep => halfway(ep) && matches(ep));
+    if (!found.length) return [];
+    const ep = found.reduce((a, b) => b.updated > a.updated ? b : a);
+    return [{ series, ep, at: ep.updated }];
+  }).sort((a, b) => b.at - a.at);
 }

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { unify, mergeCopies, streamSource, withCache } from './ui/unify.ts'
 import { remaining, currentIndex } from './ui/select.ts'
-import { sortSeries, latestOfEach, SORTS } from './ui/sort.ts'
+import { sortSeries, continueWith, SORTS } from './ui/sort.ts'
 
 const series = (edit = {}) => Array.from({length:12}, (_, i) => ({id:String(i+1), watched:i < 5, position:0, updated:0, ...edit[i+1]}))
 const ids = list => list.map(e => Number(e.id))
@@ -60,9 +60,20 @@ test('the library sorts like the desktop grid', () => {
   assert.deepEqual(sorted,{title:'AbcD', recent:'cDbA', watched:'bAcD', episodes:'cbDA', remaining:'cDAb', progress:'DAcb'})
 })
 test('continue watching has one episode per series, the last played', () => {
-  const eps = (...updated) => ({episodes:updated.map(updated => ({updated}))})
-  const found = latestOfEach([eps(3,8,5), eps(0), eps(9,1)], ep => ep.updated > 0)
-  assert.deepEqual(found.map(f => f.ep.updated),[9,8])
+  // Each episode as [when it played, position, watched].
+  const show = (...list) => {
+    const episodes = list.map(([updated, position = 0, watched = false], i) => ({id:String(i+1), updated, position, watched}))
+    return {episodes, next:episodes[currentIndex(episodes)], updated:Math.max(...episodes.map(e => e.updated))}
+  }
+  const pick = (list, matches = () => true) => continueWith(list, matches, e => e.position > 0 && !e.watched, e => e.watched).map(f => f.ep.id + '@' + f.at)
+  assert.deepEqual(pick([show([3,90],[8,90],[5,90]), show([0],[0]), show([9,90],[1,90])]),['1@9','2@8'])
+  // Finished one and stopped there: the next one, also when an older one was left halfway.
+  assert.deepEqual(pick([show([4,0,true],[7,0,true],[0]), show([2,90],[6,0,true],[0])]),['3@7','3@6'])
+  // Nothing follows, or it is filtered out.
+  assert.deepEqual(pick([show([4,0,true],[7,0,true])]),[])
+  assert.deepEqual(pick([show([2,90],[7,0,true])]),['1@2'])
+  assert.deepEqual(pick([show([0],[7,0,true])]),[])
+  assert.deepEqual(pick([show([7,0,true],[0])], e => e.id !== '2'),[])
 })
 test('the title of the PC is shown, and dropped with its setting', () => {
   const local = {id:'pc-1', pcId:'1', series:'Raw', displayTitle:'Old', title:'', position:0, duration:0, updated:0}

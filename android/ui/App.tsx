@@ -5,7 +5,7 @@ import { IconBack, IconCheck, IconClock, IconClose, IconDownload, IconFolder, Ic
 import { DataPage, DownloadStatus, Nav, SettingsPage, Check, type Tab } from "./Pages";
 import { DownloadSheet, placeNames, targetFor } from "./DownloadSheet";
 import { isRemoteOnly, streamSource, unify, withCache } from "./unify";
-import { latestOfEach, sortSeries, SORTS, type Sort } from "./sort";
+import { continueWith, sortSeries, SORTS, type Sort } from "./sort";
 import { Browse, Poster, CategoryBar, sections } from "./Collection";
 import { Sheet } from "./Storage";
 import { SeriesSettings, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
@@ -539,8 +539,8 @@ function LibraryView(props: {
     [props.series, source, hideAway, words]);
   const groups = sections(series, props.categories, s => s.next.category);
   const selected = groups.some(([name]) => name === props.category) ? props.category : "";
-  const continueList = useMemo(() => words ? [] : latestOfEach(series, (ep: Episode) =>
-    (!selected || ep.category === selected) && visible(ep, source, hideAway) && isInProgress(ep)).slice(0, 12), [series, selected, source, hideAway, words]);
+  const continueList = useMemo(() => words ? [] : continueWith(series, (ep: Episode) =>
+    (!selected || ep.category === selected) && visible(ep, source, hideAway), isInProgress, isWatched).slice(0, 12), [series, selected, source, hideAway, words]);
   const online = !!transfer.online;
   const short = useShort();
 
@@ -583,7 +583,7 @@ function LibraryView(props: {
                   <div className="continue-info">
                     <span className="continue-series">{s.title}</span>
                     <span className="continue-title">{ep.title}</span>
-                    <span className="muted small">{formatRemaining(ep)}{isAvailable(ep) ? "" : ep.remote?.ready ? " · Cached" : isRemoteOnly(ep) ? " · PC only" : " · Drive not connected"}</span>
+                    <span className="muted small">{isInProgress(ep) ? formatRemaining(ep) : "Up next"}{isAvailable(ep) ? "" : ep.remote?.ready ? " · Cached" : isRemoteOnly(ep) ? " · PC only" : " · Drive not connected"}</span>
                   </div>
                   <Progress value={progressOf(ep)} />
                 </button>
