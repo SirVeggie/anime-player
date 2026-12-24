@@ -346,6 +346,7 @@ export function Player(props: {
           </div>
           <SeekBar
             segments={segments}
+            loaded={st.loaded}
             position={shown}
             duration={duration}
             onScrub={preview}
@@ -402,7 +403,7 @@ export function Player(props: {
   );
 }
 
-function SeekBar(props: { segments: Segment[]; position: number; duration: number; onScrub: (s: number | null) => void; onCommit: (s: number) => void }) {
+function SeekBar(props: { segments: Segment[]; loaded?: [number, number][]; position: number; duration: number; onScrub: (s: number | null) => void; onCommit: (s: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const last = useRef(0);
@@ -443,6 +444,7 @@ function SeekBar(props: { segments: Segment[]; position: number; duration: numbe
       }}
     >
       <div className="seek-track">
+        {props.loaded?.map(([from, to], i) => <span key={i} className="seek-loaded" style={{ left: `${100 * from}%`, width: `${100 * (to - from)}%` }} />)}
         <div className="seek-fill" style={{ width: `${pct}%` }} />
         {props.duration > 0 && props.segments.map(s => <span key={s.kind} className={"segment " + s.kind}
           style={{left: (100*s.start/props.duration)+"%",width:(100*(s.end-s.start)/props.duration)+"%"}} />)}

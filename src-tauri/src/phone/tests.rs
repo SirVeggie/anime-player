@@ -1046,6 +1046,60 @@ fn works_with_the_real_relay() {
     });
 }
 
+/// Times of a segment's packets, in seconds.
+fn packets(tool: &std::path::Path, file: &std::path::Path, stream: &str) -> Vec<f64> {
+    let probe = tool.with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" });
+    let out = crate::media_tools::hidden_command(&probe)
+        .args(["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time", "-of", "csv=p=0"])
+        .arg(file)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    text.lines().filter_map(|l| l.trim_end_matches(',').parse().ok()).collect()
+}
+
+#[test]
+fn stream_segments_join_without_a_gap() {
+    use crate::media_tools::{ffmpeg_path, hidden_command};
+    let Ok(tool) = ffmpeg_path() else { return };
+    let f = Fixture::new();
+    // The sound starts late and has another sample rate.
+    let path = f.video("tone.mkv", b"");
+    assert!(hidden_command(&tool)
+        .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24000/1001"])
+        .args(["-itsoffset", "0.3", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100"])
+        .args(["-t", "20", "-c:v", "mpeg4", "-c:a", "flac", "-y"])
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+    f.series(1, "Show");
+    f.episode(1, 1, &path, Some(1.0));
+    block_on(async {
+        let mut client = f.paired().await;
+        let id = client.get("library").await.json()[0]["id"].as_str().unwrap().to_string();
+        let (mut sound, mut video) = (vec![], vec![]);
+        for index in 0..3 {
+            let reply = client.get(&format!("stream/{id}/480/{index}")).await;
+            assert_eq!(reply.status, 200);
+            let part = path.with_file_name(format!("{index}.ts"));
+            fs::write(&part, &reply.body).unwrap();
+            let times = packets(&tool, &part, "a");
+            assert!((times[0] - f64::from(index * 8 + 1)).abs() < 0.001, "{}", times[0]);
+            sound.extend(times);
+            video.extend(packets(&tool, &part, "v"));
+        }
+        assert!(sound.len() > 900);
+        for pair in sound.windows(2) {
+            assert!((pair[1] - pair[0] - 1024.0 / 48000.0).abs() < 0.0001, "{pair:?}");
+        }
+        assert_eq!(video.len(), 480);
+        for pair in video.windows(2) {
+            assert!((pair[1] - pair[0] - 1001.0 / 24000.0).abs() < 0.002, "{pair:?}");
+        }
+    });
+}
+
 #[test]
 fn paired_streams_are_seekable_and_version_bound() {
     use crate::media_tools::{ffmpeg_path, hidden_command};

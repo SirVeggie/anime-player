@@ -39,6 +39,26 @@ pub fn parse(path: &str) -> Option<(String, Part)> {
     args.next().is_none().then(|| (id.into(), part))
 }
 
+/// Makes the audio of separately encoded segments join as if encoded in one go: where to seek, the
+/// filter, and which packets to keep. An AAC frame overlaps the one before it, so every segment
+/// starts encoding about a second early, on the same frame grid, and the extra frames are dropped.
+/// At 48 kHz, eight seconds are exactly 375 frames.
+fn audio(start: u32) -> (u32, String, String) {
+    const RATE: u32 = 48_000;
+    const FRAME: u32 = 1024;
+    let first = if start == 0 { 0 } else { start * RATE - 48 * FRAME };
+    let last = (start + 8) * RATE + 4 * FRAME;
+    // Matroska rounds times to milliseconds. Undo that, or segments differ by a few samples.
+    // The second aresample fills in silence when the track starts later or has a gap.
+    let filter = format!(
+        "asetpts='if(lt(abs(PTS-round(PTS/S)*S),SR*0.0006),round(PTS/S)*S,PTS)',\
+         aresample={RATE},atrim=start_pts={first}:end_pts={last},aresample=async=1:first_pts={first}"
+    );
+    let from = f64::from(start) - 0.01;
+    let keep = format!("noise=drop='lt(pts*tb\\,{from})+gte(pts*tb\\,{})'", from + 8.0);
+    (start.saturating_sub(3), filter, keep)
+}
+
 pub fn serve(database: &Path, id: &str, part: Part) -> catalog::Result<Response> {
     let Some(path) = catalog::stream_path(database, id)? else {
         return Ok(Response::empty(409));
@@ -62,57 +82,70 @@ pub fn serve(database: &Path, id: &str, part: Part) -> catalog::Result<Response>
     ]);
     let kind = match part {
         Part::Video { height, index } => {
-            let start = (index * 8).to_string();
+            let start = index * 8;
             let (width, rate, buffer) = if height == 480 {
                 (854, "700k", "1400k")
             } else {
                 (1280, "1600k", "3200k")
             };
-            let scale = format!("scale=w='min(iw,{width})':h='min(ih,{height})':force_original_aspect_ratio=decrease:force_divisible_by=2");
-            cmd.args(["-ss", &start, "-i"]).arg(&path).args([
-                "-t",
-                "8",
-                "-map",
-                "0:V:0",
-                "-map",
-                "0:a:0?",
-                "-vf",
-                &scale,
-                "-pix_fmt",
-                "yuv420p",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-threads",
-                "3",
-                // No B-frame timestamp shift on the first independent segment.
-                "-bf",
-                "0",
-                "-crf",
-                "23",
-                "-maxrate",
-                rate,
-                "-bufsize",
-                buffer,
-                "-c:a",
-                "aac",
-                "-ac",
-                "2",
-                "-b:a",
-                "96k",
-                "-muxdelay",
-                "0",
-                // All segments share a time base, including room for encoder delay.
-                // Continuity counters restart with every independent FFmpeg invocation.
-                "-mpegts_flags",
-                "+initial_discontinuity",
-                "-output_ts_offset",
-                &(index * 8 + 1).to_string(),
-                "-f",
-                "mpegts",
-                "pipe:1",
-            ]);
+            let scale = format!("trim=start={start}:end={},scale=w='min(iw,{width})':h='min(ih,{height})':force_original_aspect_ratio=decrease:force_divisible_by=2", start + 8);
+            let (from, sound, keep) = audio(start);
+            // One clock for every segment: the file's own.
+            cmd.args(["-copyts", "-start_at_zero", "-noaccurate_seek", "-ss", &start.to_string(), "-i"])
+                .arg(&path)
+                .args(["-noaccurate_seek", "-ss", &from.to_string(), "-vn", "-i"])
+                .arg(&path)
+                .args([
+                    "-map",
+                    "0:V:0",
+                    "-map",
+                    "1:a:0?",
+                    "-vf",
+                    &scale,
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-threads",
+                    "3",
+                    // Keep the times of the file. Fitting them to a frame rate repeats or drops
+                    // frames where segments meet.
+                    "-fps_mode",
+                    "passthrough",
+                    "-enc_time_base:v",
+                    "1:90000",
+                    // No B-frame timestamp shift on the first independent segment.
+                    "-bf",
+                    "0",
+                    "-crf",
+                    "23",
+                    "-maxrate",
+                    rate,
+                    "-bufsize",
+                    buffer,
+                    "-af",
+                    &sound,
+                    "-c:a",
+                    "aac",
+                    "-ac",
+                    "2",
+                    "-b:a",
+                    "96k",
+                    "-bsf:a",
+                    &keep,
+                    "-muxdelay",
+                    "0",
+                    // Continuity counters restart with every independent FFmpeg invocation.
+                    "-mpegts_flags",
+                    "+initial_discontinuity",
+                    "-output_ts_offset",
+                    "1",
+                    "-f",
+                    "mpegts",
+                    "pipe:1",
+                ]);
             "video/mp2t"
         }
         Part::Subtitles => {

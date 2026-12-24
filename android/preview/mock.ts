@@ -104,6 +104,10 @@ async function start() {
     if (!player) return;
     player.ended = player.position >= player.duration;
     if (player.ended) player.paused = true;
+    if (player.quality !== undefined) {
+      const at = player.position / player.duration;
+      player.loaded = [[0, .08], [Math.max(.12, at - .05), Math.min(1, at + .2)]];
+    }
     progress.set(player.id.replace(/^(pc|usb|remote)-/, ""), player.position < 60 ? 0 : player.position);
     send({...player});
   };

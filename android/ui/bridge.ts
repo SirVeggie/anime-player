@@ -104,6 +104,8 @@ export interface PlayerEvent {
   ended: boolean;
   fill: boolean;
   tracks: Track[];
+  /** What of a stream is on this device, as [from, to] between 0 and 1. */
+  loaded?: [number, number][];
   /** What is streaming. Missing for a file on this device. */
   quality?: Streaming["quality"];
   stats?: { codec?: string; decoder: string; resolution: string; dropped?: string; decoderDropped?: string; sync?: number };

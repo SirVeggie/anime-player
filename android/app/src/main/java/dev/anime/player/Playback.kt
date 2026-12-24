@@ -54,6 +54,8 @@ internal class Playback(
     /** Unknown until the first picture. */
     private var portrait: Boolean? = null
     private var stats = JSONObject()
+    /** Null for a file on this device. */
+    private var parts: JSONArray? = null
     private var lastStats = -1000L
     private var paused = true
     private var position = 0.0
@@ -250,6 +252,7 @@ internal class Playback(
         }
         if (now - lastStats >= 1000) {
             lastStats = now
+            parts = media?.loaded(duration)?.let { list -> JSONArray(list.map { JSONArray(listOf(it.first, it.second)) }) }
             stats = JSONObject()
                 .put("codec", read("video-format"))
                 .put("decoder", read("hwdec-current") ?: "no")
@@ -259,7 +262,7 @@ internal class Playback(
                 .put("sync", read("avsync")?.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toInt() })
         }
         // Null leaves a field out: the quality of a local file, a shape that isn't known yet.
-        emit(JSONObject().put("quality", media?.quality).put("portrait", portrait).put("stats", stats).put("type", "player").put("id", id).put("paused", paused)
+        emit(JSONObject().put("quality", media?.quality).put("portrait", portrait).put("loaded", parts).put("stats", stats).put("type", "player").put("id", id).put("paused", paused)
             .put("ended", ended).put("fill", fill)
             .put("position", position).put("duration", duration).put("tracks", tracks))
     }

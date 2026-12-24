@@ -326,6 +326,7 @@ internal class Downloads(
                                 if (target == APP) transfer(item) else transferTo(item, target)
                             } finally {
                                 streams.partial.remove(id)
+                                streams.written.remove(id)
                                 streams.writing.remove(id)
                             }
                             queue.finish(id)
@@ -437,6 +438,7 @@ internal class Downloads(
             streams.partial[id] = { start, length ->
                 if (start + length > offset) null else runCatching { input.range(start,length) }.getOrNull()
             }
+            streams.written[id] = offset
             progress(id, offset)
             streams.download(id, offset, count) {
                 request("/pc/episode/$id/$offset", count) { attempt -> progress(id, offset, "Retrying chunk · $attempt/3") }

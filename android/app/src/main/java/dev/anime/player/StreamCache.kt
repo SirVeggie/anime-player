@@ -81,6 +81,8 @@ internal class StreamCache(private val dir: File, limit: Long, private val reser
     @Synchronized fun length(key: Piece) = entries[key]?.length()
     @Synchronized fun has(key: Piece) = entries.containsKey(key)
     @Synchronized fun bytes() = used
+    @Synchronized fun indexes(id: String, quality: Int) =
+        entries.keys.filter { it.index >= 0 && it.quality == quality && it.id == id }.map { it.index }.sorted()
     @Synchronized fun complete(): List<String> = entries.keys.filter { it.index == -1L }.mapNotNull { key ->
         val seconds = runCatching { JSONObject(entries.getValue(key).readText()).getDouble("seconds") }.getOrNull()
             ?: return@mapNotNull null
@@ -169,6 +171,8 @@ internal class Streaming(context: Context) {
     val writing = ConcurrentHashMap.newKeySet<String>()
     /** Downloaded in full since the app started. */
     val saved = ConcurrentHashMap.newKeySet<String>()
+    /** Bytes a running download has from the start of the file. */
+    val written = ConcurrentHashMap<String, Long>()
     val partial = ConcurrentHashMap<String, (Long,Int) -> ByteArray?>()
 
     @Synchronized fun open(id: String) { readers.add(id) }

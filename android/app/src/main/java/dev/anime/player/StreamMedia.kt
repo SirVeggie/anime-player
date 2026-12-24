@@ -46,6 +46,26 @@ internal class StreamMedia(private val store: Streaming, private val link: PcLin
         fetch("/pc/stream/$id/subtitles",CHUNK,cancel)
     }
 
+    /**
+     * What is on this device, as parts of the whole from 0 to 1. For the original that goes by bytes,
+     * so it can be a little off from the time.
+     */
+    fun loaded(seconds: Double): List<Pair<Double, Double>> {
+        val whole = if (quality == 0) size.toDouble() else seconds
+        val piece = if (quality == 0) CHUNK.toDouble() else SEGMENT_SECONDS.toDouble()
+        if (whole <= 0) return emptyList()
+        if (quality == 0 && (store.completed.containsKey(id) || id in store.saved)) return listOf(0.0 to 1.0)
+        val parts = store.cache.indexes(id, quality).map { it * piece / whole to minOf(1.0, (it + 1) * piece / whole) }
+        val start = if (quality == 0) (store.written[id] ?: 0) / whole else 0.0
+        val out = mutableListOf<Pair<Double, Double>>()
+        for (p in (if (start > 0) listOf(0.0 to minOf(1.0, start)) else emptyList()) + parts) {
+            val last = out.lastOrNull()
+            if (last != null && p.first <= last.second + 1e-9) out[out.size - 1] = last.first to maxOf(last.second, p.second)
+            else if (p.first < 1) out += p
+        }
+        return out
+    }
+
     /** One forward pass, independent of pause. Stop before cycling through our own buffer. */
     fun fill(cancel: Cancel, available: Long, resumeSeconds: Double = 0.0): Long {
         val count = if (quality == 0) (size-1)/CHUNK+1 else ceil(duration(cancel)/SEGMENT_SECONDS).toLong()

@@ -53,6 +53,23 @@ class StreamCacheTest {
         reader.join()
     }
 
+    @Test fun loadedPartsJoinUp() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Streaming(context)
+        val item = org.json.JSONObject().put("id",id).put("size",CHUNK * 4L)
+        fun media(quality: Int) = StreamMedia(store,PcLink.get(context),item,quality)
+        assertEquals(emptyList<Any>(),media(0).loaded(80.0))
+        for (n in listOf(3L,1L)) store.cache.get(Piece(id,0,n),Cancel()) { byteArrayOf(1) }
+        assertEquals(listOf(.25 to .5,.75 to 1.0),media(0).loaded(80.0))
+        store.written[id] = CHUNK.toLong()
+        assertEquals("a download fills up from the start",listOf(0.0 to .5,.75 to 1.0),media(0).loaded(80.0))
+        for (n in listOf(0L,1L,9L)) store.cache.get(Piece(id,480,n),Cancel()) { byteArrayOf(1) }
+        assertEquals(listOf(0.0 to .2,.9 to 1.0),media(480).loaded(80.0).map { Math.round(it.first*1000)/1000.0 to Math.round(it.second*1000)/1000.0 })
+        assertEquals(emptyList<Any>(),media(720).loaded(80.0))
+        store.downloaded(id) { _, _ -> null }
+        assertEquals(listOf(0.0 to 1.0),media(0).loaded(80.0))
+    }
+
     @Test fun preloadingWaitsForTheDownloadOfTheCurrentEpisode() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val store = Streaming(context)
