@@ -66,7 +66,10 @@ export interface Track {
   selected: boolean;
 }
 
+export type History = Record<string, Pick<Episode, "position" | "duration" | "watched"> & { changedAt: number }>;
+
 export interface LibraryEvent {
+  history?: History;
   type: "library";
   categories?: string[];
   folders: Folder[];
@@ -96,6 +99,7 @@ export interface PlayerEvent {
 }
 
 export interface RemoteFile {
+  segments?: Segment[];
   id: string;
   name: string;
   series: string;
@@ -180,7 +184,7 @@ export type NativeAction =
   | { action: "addFolder" }
   | { action: "scan" }
   | { action: "syncProgress"; folder: string }
-  | { action: "play"; id: string; start?: number }
+  | { action: "play"; id: string; stream?: string; start?: number }
   | { action: "close" }
   | { action: "toggle" }
   | { action: "fit" }

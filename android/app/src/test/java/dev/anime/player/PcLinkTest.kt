@@ -70,6 +70,22 @@ open class PcLinkTest {
     private fun PcLink.get(path: String, limit: Int = 1 shl 24, cancel: Cancel = Cancel()) = request(Request(path, limit, timeout = 5000), cancel)
     private fun PcLink.route() = state().optString("route")
 
+    @Test fun streamingSeeksOverPairedConnectionAndRejectsBadChunks() {
+        val pc = pc()
+        val link = link(peer(pc.address))
+        val out = ByteArray(16)
+        openStream(link, file, content.size.toLong()).use {
+            assertEquals(16, it.read(CHUNK + 4L, 16, out))
+            assertArrayEquals(content.copyOfRange(CHUNK + 4, CHUNK + 20), out)
+            assertEquals(16, it.read(100, 16, out))
+            assertArrayEquals(content.copyOfRange(100, 116), out)
+        }
+        val bad = pc { Answer(200, ByteArray(1234)) }
+        openStream(link(peer(bad.address)), file, content.size.toLong()).use {
+            assertTrue(runCatching { it.read(CHUNK.toLong(), 16, out) }.isFailure)
+        }
+    }
+
     @Test fun usesThisNetworkFirstAndKeepsTheConnection() {
         val pc = pc()
         val relay = relay { pc.port }

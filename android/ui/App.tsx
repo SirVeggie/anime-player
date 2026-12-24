@@ -4,7 +4,7 @@ import { formatRemaining, groupSeries, isAvailable, isInProgress, isWatched, pro
 import { IconBack, IconCheck, IconClock, IconClose, IconDownload, IconFolder, IconPlay, IconPlus, IconRefresh, IconSearch, IconSort, IconTrash } from "./Icons";
 import { DataPage, DownloadStatus, Nav, SettingsPage, Check, type Tab } from "./Pages";
 import { DownloadSheet, placeNames, targetFor } from "./DownloadSheet";
-import { isRemoteOnly, unify } from "./unify";
+import { isRemoteOnly, streamSource, unify } from "./unify";
 import { latestOfEach, sortSeries, SORTS, type Sort } from "./sort";
 import { Poster, CategoryBar, sections } from "./Collection";
 import { Sheet } from "./Storage";
@@ -15,7 +15,10 @@ import { Player, type PlayerSession } from "./Player";
 
 type Source = "all" | "local" | "pc";
 
+const canPlay = (ep: Episode, online?: boolean) => isAvailable(ep) || !!streamSource(ep, online);
+
 interface Library {
+  history?: import("./bridge").History;
   loaded: boolean;
   categories?: string[];
   folders: Folder[];
@@ -114,7 +117,7 @@ export function App() {
         setUpdate(event);
         break;
       case "library":
-        setLibrary({ loaded: true, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, sort: event.sort, flat: event.flat, version: event.version });
+        setLibrary({ loaded: true, history: event.history, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, sort: event.sort, flat: event.flat, version: event.version });
         break;
       case "player":
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
@@ -178,20 +181,21 @@ export function App() {
   }, []);
 
   const play = useCallback((ep: Episode, start = ep.start) => {
-    if (!isAvailable(ep)) {
+    const stream = streamSource(ep, transfer.online);
+    if (!isAvailable(ep) && !stream) {
       setToast(!isRemoteOnly(ep) ? "Connect the drive with this episode to play it."
-        : transfer.online === false ? "This episode is only on your PC, which can’t be reached right now." : "This episode is only on your PC. Download it to watch.");
+        : transfer.online === false ? "This episode is only on your PC, which can’t be reached right now." : "Refresh the PC library to stream this episode.");
       return;
     }
     if (!state.current.session) controls.current = false;
     setSession({ id: ep.id, state: null, error: null, receivedAt: performance.now() });
-    post({ action: "play", id: ep.id, start });
+    post({ action: "play", id: ep.id, start, stream });
   }, [transfer.online]);
 
   const sort = library.sort ?? "watched";
   const flat = !!library.flat?.includes(sort);
-  const grouped = useMemo(() => groupSeries(unify(library.episodes, transfer.catalog ?? [], transfer.series ?? [])),
-    [library.episodes, transfer.catalog, transfer.series]);
+  const grouped = useMemo(() => groupSeries(unify(library.episodes, transfer.catalog ?? [], transfer.series ?? [], library.history)),
+    [library.episodes, transfer.catalog, transfer.series, library.history]);
   const series = useMemo(() => sortSeries(grouped, sort), [grouped, sort]);
   const titles = useMemo(() => new Map(grouped.map(s => [s.name, s.title])), [grouped]);
   // A series can take the PC's title while its page is open.
@@ -229,7 +233,7 @@ export function App() {
     const idx = list.findIndex(is);
     const ep = list[idx] ?? null;
     // Never jump over an episode that isn't here.
-    const next = idx >= 0 && idx + 1 < list.length && isAvailable(list[idx + 1]) ? list[idx + 1] : null;
+    const next = idx >= 0 && idx + 1 < list.length && canPlay(list[idx + 1], transfer.online) ? list[idx + 1] : null;
     return <>
       <Player
         key={session.id}
@@ -238,11 +242,11 @@ export function App() {
         series={playing?.title ?? ""}
         autoSkip={!!library.autoSkip}
         setAutoSkip={setAutoSkip}
-        onPrevious={idx > 0 && isAvailable(list[idx - 1]) ? () => play(list[idx - 1]) : undefined}
+        onPrevious={idx > 0 && canPlay(list[idx - 1], transfer.online) ? () => play(list[idx - 1]) : undefined}
         onClose={closePlayer}
         onEnd={() => {
           // Whatever was watched of it before, the next episode follows from its beginning.
-          if (next) return play(next, 0);
+          if (next && (isAvailable(next) || (ep && !isAvailable(ep)))) return play(next, 0);
           if (playing) setSeriesName(playing.name);
           setTab("library");
           closePlayer();
@@ -527,8 +531,8 @@ function LibraryView(props: {
             <h2 className="section-title">Continue watching</h2>
             <div className="continue-row">
               {continueList.map(({ series: s, ep }) => (
-                <button key={ep.id} className={`continue-card${isAvailable(ep) ? "" : " unavailable"}`}
-                  onClick={() => isAvailable(ep) ? props.onPlay(ep) : props.onOpenSeries(s.name)}>
+                <button key={ep.id} className={`continue-card${canPlay(ep, online) ? "" : " unavailable"}`}
+                  onClick={() => canPlay(ep, online) ? props.onPlay(ep) : props.onOpenSeries(s.name)}>
                   <Poster name={s.title} art={ep.art} poster={ep.poster} pc={online} small />
                   <div className="continue-info">
                     <span className="continue-series">{s.title}</span>
@@ -548,7 +552,7 @@ function LibraryView(props: {
           </h2>
           <div className="series-grid">
             {list.map((s) => (
-              <button key={s.name} className={`series-card${s.playable ? "" : " unavailable"}`} onClick={() => props.onOpenSeries(s.name)}>
+              <button key={s.name} className={`series-card${s.playable || (online && s.episodes.some(e => e.remote)) ? "" : " unavailable"}`} onClick={() => props.onOpenSeries(s.name)}>
                 <Poster name={s.title} art={s.episodes.find(ep => ep.art)?.art} poster={s.next.poster} pc={online} />
                 <div className="series-meta">
                   <span className="series-name">{s.title}</span>
@@ -611,7 +615,7 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
   const keys = new Set<string>();
   const partial = new Map(transfer.saved?.filter(f => !f.complete).map(f => [f.id, f]));
   const here = availability(series);
-  const fetchable = !isAvailable(next) && !!next.remote && !queued.has(next.remote.id);
+  const fetchable = !canPlay(next, transfer.online) && !!next.remote && !queued.has(next.remote.id);
   return (
     <div className="view">
       <header className="topbar">
@@ -636,8 +640,8 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
           </div>
           <div className="hero-actions">
             {fetchable ? <button className="btn primary large" onClick={() => fetch(next)}><IconDownload /> Get <span className="btn-sub">{next.title}</span></button> :
-              <button className="btn primary large" disabled={!isAvailable(next)} onClick={() => onPlay(next)}>
-                <IconPlay /> {resume ? "Resume" : "Play"} <span className="btn-sub">{next.title}</span>
+              <button className="btn primary large" disabled={!canPlay(next, transfer.online)} onClick={() => onPlay(next)}>
+                <IconPlay /> {streamSource(next, transfer.online) ? (resume ? "Resume stream" : "Stream") : resume ? "Resume" : "Play"} <span className="btn-sub">{next.title}</span>
               </button>}
             {series.episodes.some(ep => ep.remote) && <button className="btn large" onClick={pick}><IconDownload /> Download…</button>}
           </div>
@@ -655,12 +659,12 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
             const part = file && partial.get(file.id);
             const status = watched ? "Watched" : isInProgress(ep) ? formatRemaining(ep) : ep.duration > 1 ? `${Math.round(ep.duration / 60)} min` : "";
             const where = active ? "Downloading" : waiting ? "Queued" : here ? placeNames(ep, storage.locations) :
-              isRemoteOnly(ep) ? (part ? `${Math.floor(100 * part.bytes / part.size)}% downloaded` : "PC only") : "Drive not connected";
+              streamSource(ep, transfer.online) ? "Stream from PC" : isRemoteOnly(ep) ? (part ? `${Math.floor(100 * part.bytes / part.size)}% downloaded` : "PC only") : "Drive not connected";
             // The row outlives the download, which gives the episode a new id.
             const key = file && !keys.has(file.id) ? file.id : ep.id;
             keys.add(key);
             return (
-              <li key={key} className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}${here ? "" : " unavailable"}`}>
+              <li key={key} className={`episode-row${ep.id === next.id ? " is-next" : ""}${watched ? " watched" : ""}${canPlay(ep, transfer.online) ? "" : " unavailable"}`}>
                 <button className="episode-play" onClick={() => onPlay(ep)}>
                   <span className="ep-body">
                     <span className="ep-title">{ep.title}</span>

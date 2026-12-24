@@ -273,7 +273,14 @@ class Library internal constructor(private val context: Context, private val pos
         artwork?.sources = first.values.toMap()
         val order = JSONArray(categories.getString("order", "[]"))
         overrides.all.values.distinct().sortedBy { it.toString() }.forEach { order.put(it) }
-        return JSONObject().put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
+        // Progress for streamed episodes can exist before there is a local video.
+        val history = JSONObject()
+        db.rawQuery("SELECT id,position,duration,updated,watched FROM progress WHERE instr(id,'#')>0 OR id LIKE 'remote-%'", null).use { c ->
+            while (c.moveToNext()) history.put(c.getString(0), JSONObject().put("position", c.getDouble(1))
+                .put("duration", c.getDouble(2)).put("changedAt", c.getLong(3))
+                .put("watched", if (c.isNull(4)) null else c.getInt(4) != 0))
+        }
+        return JSONObject().put("history", history).put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
             .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true))
             .put("sort", categories.getString("sort", null)).put("flat", JSONArray(categories.getStringSet("flat", null).orEmpty())).put("folders", folders).put("episodes", episodes)
     }

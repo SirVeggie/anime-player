@@ -1,9 +1,13 @@
 /** One library from local copies and the PC catalog. Pure, so android/select.test.mjs can cover it. */
-import type { Episode, RemoteFile } from "./bridge";
+import type { Episode, RemoteFile, History } from "./bridge";
 import type { Details } from "./Collection";
 
 /** An episode without any copy on this device. */
 export const isRemoteOnly = (ep: Episode) => ep.id.startsWith("remote-");
+
+export function streamSource(ep: Episode, online?: boolean) {
+  return ep.available === false && online && ep.remote?.size ? ep.remote.id : undefined;
+}
 
 function remoteProgress(f: RemoteFile) {
   const duration = f.duration || 1;
@@ -12,7 +16,7 @@ function remoteProgress(f: RemoteFile) {
   return null;
 }
 
-export function unify(local: Episode[], catalog: RemoteFile[], series: Details[]): Episode[] {
+export function unify(local: Episode[], catalog: RemoteFile[], series: Details[], history: History = {}): Episode[] {
   const details = new Map(series.map(s => [s.series, s]));
   const byFile = new Map<string, Episode[]>();
   const byKey = new Map<string, Episode[]>();
@@ -34,12 +38,15 @@ export function unify(local: Episode[], catalog: RemoteFile[], series: Details[]
     if (copies.size) continue;
     const info = details.get(f.series);
     const number = f.number == null ? undefined : f.number - (info?.offset ?? 0);
-    const progress = remoteProgress(f);
+    const saved = history[f.episodeId ?? "remote-" + f.id];
+    const progress = saved && saved.changedAt >= (f.played ?? 0)
+      ? { ...saved, updated: saved.position ? saved.changedAt : 0 }
+      : remoteProgress(f);
     missing.push({
       ...info, series: f.series, id: "remote-" + f.id, key: f.episodeId ?? f.id, pcId: f.id, pcSeries: f.series,
-      remote: f, available: false, name: f.name, number, segments: [],
+      remote: f, available: false, name: f.name, number, segments: f.segments ?? [],
       title: number == null ? f.name.replace(/\.[^.]*$/, "") : `Episode ${number}`,
-      position: progress?.position ?? 0, duration: progress?.duration ?? f.duration ?? 0, updated: progress?.updated ?? 0,
+      position: 0, duration: f.duration ?? 0, updated: 0, ...progress,
     });
   }
   return [...local.map(ep => {

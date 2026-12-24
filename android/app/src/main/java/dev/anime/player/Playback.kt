@@ -19,13 +19,16 @@ private object Engine {
 
 // A session belongs to one Surface, and can hand its engine to the next one there. All methods run on the same worker,
 // including teardown, so no native call can outlive the handle.
-class Playback(
+internal class Playback(
     private val context: Context,
     private val library: Library,
     val id: String,
     private val start: Double?,
-    private val emit: (JSONObject) -> Unit
+    private val emit: (JSONObject) -> Unit,
+    private val remote: JSONObject? = null
 ) : AutoCloseable {
+    private var stream: PcStream? = null
+    private val progressKey = remote?.optString("episodeId")?.ifBlank { null } ?: id
     private var handle = 0L
     private val files = mutableListOf<DriveFile>()
     /** Files of the session before, which mpv may read until the new one has loaded. */
@@ -87,9 +90,13 @@ class Playback(
     /** Continues with the engine of a previous session on the same surface, if there is one. */
     fun open(surface: Surface, width: Int, height: Int, startPaused: Boolean, previous: Playback? = null) {
         previous?.let(::take)
-        val resume = start ?: library.resume(id)
+        val resume = start ?: library.resume(progressKey)
         paused = startPaused
-        val video = descriptor(library.uri(id))
+        val video = if (remote == null) descriptor(library.uri(id)) else {
+            val source = PcStream(context, PcLink.get(context), remote.getString("id"), remote.getLong("size"))
+            stream = source
+            "fd://${source.file.fd}"
+        }
         if (handle == 0L) handle = Engine.create(context.applicationContext, surface)
         check(handle != 0L) { "Cannot initialize mpv" }
         resize(width, height)
@@ -149,6 +156,7 @@ class Playback(
     }
 
     fun tick() {
+        check(stream?.failed != true) { "PC stream interrupted" }
         if (files.firstOrNull()?.lost == true) throw DriveLostException()
         when (Engine.poll(handle)) {
             -1 -> error("Media failed to load")
@@ -156,7 +164,7 @@ class Playback(
                 loaded = true
                 release(retired)
                 applyFit()
-                for ((i, uri) in library.subtitles(id).withIndex()) {
+                if (remote == null) for ((i, uri) in library.subtitles(id).withIndex()) {
                     runCatching {
                         command("sub-add", descriptor(uri), "auto", "External ${i + 1}")
                     }.onFailure { Log.w("AnimePlayer", "Cannot add subtitle", it) }
@@ -174,6 +182,7 @@ class Playback(
         // Losing the drive also looks like the end of the file. Never record that as watched.
         // Android can take a moment to notice, so an early end on a drive has to last before it counts.
         if (ended && (seconds("time-pos") ?: position) < duration - 10) {
+            check(remote == null) { "Incomplete PC stream" }
             if (!library.reachable(id)) throw DriveLostException()
             if (files.first().proxied && ++earlyEnds <= 10) ended = false
         } else earlyEnds = 0
@@ -215,7 +224,7 @@ class Playback(
 
     private fun save() {
         if (!changed) return
-        library.save(id, position, duration)
+        library.save(progressKey, position, duration)
         changed = false
         lastSave = SystemClock.elapsedRealtime()
     }
@@ -224,7 +233,10 @@ class Playback(
         try {
             save()
         } finally {
+            stream?.cancel()
             if (handle != 0L) Engine.destroy(handle)
+            stream?.close()
+            stream = null
             handle = 0L
             release(retired)
             release(files)

@@ -121,7 +121,7 @@ It binds only the Tailscale address in the ignored `.android.local/updates` dire
 and serves the PC library to the addresses listed in its `peers` file.
 Restart it after changing that file.
 
-## Pairing and PC downloads
+## Pairing, streaming and downloads
 
 The desktop app serves the library while it runs. On the PC, open Settings, Device
 access and choose Pair a device. Tap Scan QR code in Data & Storage or use the device's
@@ -147,8 +147,18 @@ Library shows PC series beside local ones. All shows everything, Local shows
 copies on this device or its drives, and PC shows items with a PC copy. Hide
 unavailable leaves only local episodes that can play now. The download button
 beside an episode queues that file. Download on the series page picks a
-destination and several episodes. PC-only episodes must be downloaded before
-they play. The last catalog is saved, so PC entries stay listed while the PC
+destination and several episodes.
+
+Tap an episode to play a connected copy first. When only the paired PC has a
+playable copy, **Stream** reads verified chunks over the LAN or relay. Seeking
+does not require downloading the whole episode. This uses the original video
+bitrate and can consume mobile data. Automatic playback continues between
+streams, but stops before switching from local playback to the network.
+Streamed episodes keep their resume position on Android. Use **Sync progress**
+in a storage folder to exchange progress and categories for its exported
+episodes with other devices using the same drive.
+
+The last catalog is saved, so PC entries stay listed while the PC
 is away. The app refreshes it at startup and with Refresh. An episode
 downloaded from the PC resumes from the PC position when the device has none
 of its own. Keep the app open during transfers. Add more episodes while

@@ -44,6 +44,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var width = 0
     private var height = 0
     private var requested: String? = null
+    private var streamId: String? = null
     private var requestedStart: Double? = null
     private var pcLibrary: JSONObject? = null
     private var playback: Playback? = null
@@ -251,7 +252,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             val id = requested
             val playing = id != null
             if (id != null) {
-                if (e is DriveLostException || runCatching { !library.reachable(id) }.getOrDefault(false)) {
+                if (streamId == null && (e is DriveLostException || runCatching { !library.reachable(id) }.getOrDefault(false))) {
                     driveLost(id)
                     drivesChanged()
                     return
@@ -260,7 +261,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 runCatching { stopPlayback() }
                 runOnUiThread { immersive(false) }
             }
-            emit(JSONObject().put("type", "error").put("message", if (playing)
+            emit(JSONObject().put("type", "error").put("message", if (playing && streamId != null)
+                "Couldn’t stream this episode. Check the PC connection and refresh the library."
+                else if (playing)
                 "Couldn’t play this file. Check storage access and try again."
                 else "Couldn’t read this folder. Check access and add it again."))
         }
@@ -297,7 +300,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun drivesChanged() = enqueue {
         val added = library.reconnect()
         val playing = requested
-        if (playing != null && !library.reachable(playing)) {
+        if (playing != null && streamId == null && !library.reachable(playing)) {
             driveLost(playing)
         }
         if (added.isNotEmpty()) rescan { library.scan(added) } else snapshot()
@@ -487,6 +490,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     val previous = playback
                     playback = null
                     requested = message.getString("id")
+                    streamId = message.optString("stream").ifBlank { null }
                     // Continues from the PC's position when that is newer than this device's.
                     requestedStart = message.optDouble("start").takeIf { it.isFinite() && it >= 0 }
                     startPaused = !granted
@@ -564,7 +568,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val current = playback
         if (current != null) current.resize(width, height)
         else {
-            val session = Playback(applicationContext, library, id, requestedStart, ::emit)
+            val remote = streamId?.let { source ->
+                val files = checkNotNull(pcLibrary).getJSONArray("files")
+                (0 until files.length()).asSequence().map { files.getJSONObject(it) }.first { it.getString("id") == source }
+            }
+            val session = Playback(applicationContext, library, id, requestedStart, ::emit, remote)
             requestedStart = null
             playback = session
             marker.edit().putString("id", id).apply()

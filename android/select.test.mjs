@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { unify, mergeCopies } from './ui/unify.ts'
+import { unify, mergeCopies, streamSource } from './ui/unify.ts'
 import { remaining, currentIndex } from './ui/select.ts'
 import { sortSeries, latestOfEach, SORTS } from './ui/sort.ts'
 
@@ -70,4 +70,20 @@ test('the title of the PC is shown, and dropped with its setting', () => {
   assert.equal(shown([]),'Old')
   assert.equal(shown([{series:'Raw'}]),undefined)
   assert.equal(shown([{series:'Raw',displayTitle:'New'}]),'New')
+})
+test('stream only when online and no connected copy can play', () => {
+  const [pc] = unify([], [file(1, {position:220, played:4})], [])
+  assert.equal(streamSource(pc, true), '1-f')
+  assert.equal(pc.start, 220)
+  assert.equal(streamSource(pc, false), undefined)
+  const [copy] = unify([local('a',{pcId:'1-f'})], [file(1)], [])
+  assert.equal(streamSource(copy,true), undefined)
+  assert.equal(streamSource({...copy,available:false},true), '1-f')
+})
+test('stream progress survives refreshed catalog and an offline reset', () => {
+  const remote = file(1, {position:700, played:4})
+  const resume = position => unify([], [remote], [], {'lib:1#1':{position, duration:1440, changedAt:5}})[0]
+  assert.equal(resume(120).position,120)
+  assert.equal(resume(0).updated,0)
+  assert.equal(resume(0).position,0)
 })

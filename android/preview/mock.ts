@@ -102,7 +102,7 @@ async function start() {
     if (!player) return;
     player.ended = player.position >= player.duration;
     if (player.ended) player.paused = true;
-    progress.set(player.id.replace(/^(pc|usb)-/, ""), player.position < 60 ? 0 : player.position);
+    progress.set(player.id.replace(/^(pc|usb|remote)-/, ""), player.position < 60 ? 0 : player.position);
     send({...player});
   };
   const written = new Map<string, number>();
@@ -204,8 +204,9 @@ async function start() {
       case "forget": folders.splice(0); imported.clear(); library(); break;
       case "update": demo("Updates are disabled"); break;
       case "exit": demo("Already at Library"); break;
+      case "syncProgress": demo("Sync requires a connected drive"); break;
       case "play": {
-        const f = files.get(m.id.replace(/^(pc|usb)-/, ""))!;
+        const f = files.get(m.id.replace(/^(pc|usb|remote)-/, ""))!;
         const frame = frames[1]?.poster ?? details.get(f.series)?.poster;
         if (frame) document.documentElement.style.background = 'black url("/poster/' + frame + '") center / contain no-repeat';
         player = {type:"player",id:m.id,position:m.start ?? progress.get(f.id) ?? 0,duration:duration(f),paused:screen === "player",ended:false,fill:false,

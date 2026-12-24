@@ -13,7 +13,7 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 internal const val CHUNK = 8 * 1024 * 1024
-private val pcId = Regex("[1-9][0-9]{0,14}-[a-f0-9]{64}")
+internal val pcId = Regex("[1-9][0-9]{0,14}-[a-f0-9]{64}")
 
 internal fun verifyChunk(bytes: ByteArray, sha: String) {
     val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
