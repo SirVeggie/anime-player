@@ -207,25 +207,6 @@ export function App() {
     series.find(s => s.episodes.some(ep => ep.localSeries === seriesName)) ?? null : null;
   const categories = useMemo(() => [...new Set([...library.categories ?? [], ...transfer.categories ?? []])], [library.categories, transfer.categories]);
 
-  const preloaded = useCallback((next?: Episode | null) =>
-    next && streaming.preload && transfer.online && !isAvailable(next) ? next.remote?.id : undefined, [streaming.preload, transfer.online]);
-
-  const play = useCallback((ep: Episode, start = ep.start, save = false) => {
-    const stream = streamSource(ep, transfer.online);
-    if (!isAvailable(ep) && !stream) {
-      setToast(!isRemoteOnly(ep) ? "Connect the drive with this episode to play it."
-        : transfer.online === false ? "This episode is only on your PC, which can’t be reached right now." : "Refresh the PC library to stream this episode.");
-      return;
-    }
-    if (!state.current.session) controls.current = false;
-    setSession({ id: ep.id, stream, state: null, error: null, receivedAt: performance.now() });
-    const list = series.find(s => s.name === ep.series)?.episodes ?? [];
-    const index = list.findIndex(e => e.id === ep.id);
-    const nextStream = preloaded(index >= 0 ? list[index + 1] : undefined);
-    const original = save || ep.remote?.quality === 0 || (!!stream && transfer.queued?.includes(stream));
-    post({ action: "play", id: ep.id, start, stream, nextStream, original });
-  }, [transfer.online, transfer.queued, series, preloaded]);
-
   const download = useCallback((ids: string[], location: string) => {
     setTransfer(t => {
       const queued = [...new Set([...(t.queued ?? []), ...ids])];
@@ -236,6 +217,29 @@ export function App() {
     });
     post({ action: "download", ids, location });
   }, []);
+
+  /** Which file to load ahead, and whether it will play in original quality. */
+  const ahead = useCallback((next: Episode | undefined, save?: boolean) => {
+    const file = next && streaming.preload && transfer.online && !isAvailable(next) ? next.remote : undefined;
+    return file && { nextStream: file.id, nextOriginal: save || file.quality === 0 || !!transfer.queued?.includes(file.id) };
+  }, [streaming.preload, transfer.online, transfer.queued]);
+
+  const play = useCallback((ep: Episode, start = ep.start, save = false) => {
+    const stream = streamSource(ep, transfer.online);
+    if (!isAvailable(ep) && !stream) {
+      setToast(!isRemoteOnly(ep) ? "Connect the drive with this episode to play it."
+        : transfer.online === false ? "This episode is only on your PC, which can’t be reached right now." : "Refresh the PC library to stream this episode.");
+      return;
+    }
+    if (!state.current.session) controls.current = false;
+    setSession({ id: ep.id, stream, save, state: null, error: null, receivedAt: performance.now() });
+    const from = series.find(s => s.name === ep.series);
+    const list = from?.episodes ?? [];
+    const index = list.findIndex(e => e.id === ep.id);
+    if (save && from && stream && transfer.online && !transfer.queued?.includes(stream)) download([stream], targetFor(from, storage));
+    const original = save || ep.remote?.quality === 0 || (!!stream && transfer.queued?.includes(stream));
+    post({ action: "play", id: ep.id, start, stream, original, ...ahead(index >= 0 ? list[index + 1] : undefined, save) });
+  }, [transfer.online, transfer.queued, series, ahead, download, storage]);
 
   useEffect(() => {
     if (!returnTo || !library.loaded) return;
@@ -260,9 +264,11 @@ export function App() {
     // The same setting as on the settings page. The stream starts again where it was.
     const setQuality = (quality: Streaming["quality"], start: number | undefined, paused: boolean) => {
       setStreaming(s => ({ ...s, quality }));
-      setSession({ id: session.id, stream: session.stream, quality, state: null, error: null, receivedAt: performance.now() });
+      // Picking a lower one means the connection is too slow to also download what follows.
+      const save = session.save && quality === 0;
+      setSession({ id: session.id, stream: session.stream, save, quality, state: null, error: null, receivedAt: performance.now() });
       post({ action: "streaming", quality, preload: streaming.preload, limit: streaming.limit });
-      post({ action: "play", id: session.id, stream: session.stream, start, paused, original: quality === 0, nextStream: preloaded(list[idx + 1]) });
+      post({ action: "play", id: session.id, stream: session.stream, start, paused, original: quality === 0, ...ahead(list[idx + 1], save) });
     };
     return <>
       <Player
@@ -273,17 +279,17 @@ export function App() {
         autoSkip={!!library.autoSkip}
         setAutoSkip={setAutoSkip}
         setQuality={session.stream ? setQuality : undefined}
-        onPrevious={idx > 0 && canPlay(list[idx - 1], transfer.online) ? () => play(list[idx - 1]) : undefined}
+        onPrevious={idx > 0 && canPlay(list[idx - 1], transfer.online) ? () => play(list[idx - 1], undefined, session.save) : undefined}
         onClose={closePlayer}
         onEnd={() => {
           // Whatever was watched of it before, the next episode follows from its beginning.
-          if (next && (isAvailable(next) || session.stream || next.remote?.ready)) return play(next, 0);
+          if (next && (isAvailable(next) || session.stream || session.save || next.remote?.ready)) return play(next, 0, session.save);
           if (playing) setSeriesName(playing.name);
           setTab("library");
           closePlayer();
         }}
         controls={controls}
-        onNext={next ? () => play(next) : undefined}
+        onNext={next ? () => play(next, undefined, session.save) : undefined}
         backRef={playerBack}
       />
       {link.offer && <PairDialog key={link.offer.id} offer={link.offer} />}
@@ -305,7 +311,7 @@ export function App() {
         <SeriesView settings={() => setMenu("settings")} transfer={transfer} storage={storage} remove={setRemove} edit={() => setEditing(true)}
           series={current} source={source} hideAway={hideAway} showAll={() => setSource("all")}
           onBack={() => setSeriesName(null)} onPlay={play} pick={() => setPicking(true)}
-          saveAndPlay={ep => { download([ep.remote!.id], targetFor(current, storage)); play(ep, ep.start, true); }}
+          saveAndPlay={ep => play(ep, ep.start, true)}
           fetch={ep => download([ep.remote!.id], targetFor(current, storage))} />
       ) : (
         <LibraryView
@@ -638,7 +644,7 @@ function LibraryView(props: {
         <button className="notice-open" onClick={props.onUpdate}>Kinokoi {props.update} is available</button>
         <button className="icon-btn" aria-label="Close" onClick={() => post({ action: "hideUpdate" })}><IconClose /></button>
       </div>}
-      <DownloadStatus t={transfer} titles={props.titles} open={props.onData}/>
+      {!short && <DownloadStatus t={transfer} titles={props.titles} open={props.onData}/>}
       {!transfer.active && !!transfer.queued?.length && <button className="btn queue-link" onClick={props.onData}>Downloads stopped · {transfer.queued.length} pending · Review</button>}
       {!short && sources}
       <Browse page={selected + source} bar={groups.length > 1 && <CategoryBar groups={groups} value={selected} change={props.changeCategory} />}>{body}</Browse>

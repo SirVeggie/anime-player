@@ -7,6 +7,8 @@ import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconForward, IconN
 export interface PlayerSession {
   stream?: string;
   id: string;
+  /** Started with Download & play, which goes on for the episodes that follow. */
+  save?: boolean;
   /** Set once picked in the player. */
   quality?: Streaming["quality"];
   state: PlayerEvent | null;

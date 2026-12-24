@@ -210,7 +210,7 @@ export type NativeAction =
   | { action: "addFolder" }
   | { action: "scan" }
   | { action: "syncProgress"; folder: string }
-  | { action: "play"; id: string; stream?: string; nextStream?: string; original?: boolean; start?: number; paused?: boolean }
+  | { action: "play"; id: string; stream?: string; nextStream?: string; nextOriginal?: boolean; original?: boolean; start?: number; paused?: boolean }
   | { action: "close" }
   | { action: "toggle" }
   | { action: "fit" }

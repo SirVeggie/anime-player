@@ -32,7 +32,8 @@ internal class Playback(
     private val emit: (JSONObject) -> Unit,
     private val remote: JSONObject? = null,
     private val next: JSONObject? = null,
-    private val original: Boolean = false
+    private val original: Boolean = false,
+    private val nextOriginal: Boolean = false
 ) : AutoCloseable {
     private val store by lazy { Streaming.get(context) }
     private var media: StreamMedia? = null
@@ -190,7 +191,7 @@ internal class Playback(
             1 -> {
                 loaded = true
                 release(retired)
-                val upcoming = next?.takeIf { store.preload }?.let { StreamMedia(store, PcLink.get(context), it, store.quality) }
+                val upcoming = next?.takeIf { store.preload }?.let { StreamMedia(store, PcLink.get(context), it, if (nextOriginal) 0 else store.quality) }
                 if (media != null || upcoming != null) {
                     ahead = ReadAhead(store).also { it.begin(media, upcoming, initialPosition) { emit(store.state()) } }
                 }

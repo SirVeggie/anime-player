@@ -8,6 +8,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35])
 class StreamCacheTest {
     private val dir = Files.createTempDirectory("streamcache").toFile()
     private val id = "1-" + "a".repeat(64)
@@ -49,5 +51,29 @@ class StreamCacheTest {
         thread { Thread.sleep(50); finish.countDown() }
         assertArrayEquals(byteArrayOf(4),cache.get(piece(0),Cancel(),false) { error("duplicate") })
         reader.join()
+    }
+
+    @Test fun preloadingWaitsForTheDownloadOfTheCurrentEpisode() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Streaming(context)
+        val media = StreamMedia(store,PcLink.get(context),org.json.JSONObject().put("id",id).put("size",CHUNK * 3L),0)
+        store.writing.add(id)
+        store.open(id)
+        val done = CountDownLatch(1)
+        var left = 0L
+        val reader = thread { left = media.fill(Cancel(),100); done.countDown() }
+        assertFalse(done.await(500,TimeUnit.MILLISECONDS))
+        store.downloaded(id) { _, _ -> null }
+        store.writing.remove(id)
+        assertTrue(done.await(2,TimeUnit.SECONDS))
+        assertEquals("room for the next one",100L,left)
+        reader.join()
+        val cancel = Cancel()
+        val other = "2-" + "b".repeat(64)
+        store.writing.add(other)
+        val stopped = thread { runCatching { StreamMedia(store,PcLink.get(context),org.json.JSONObject().put("id",other).put("size",9L),0).fill(cancel,100) } }
+        cancel.cancel()
+        stopped.join(2000)
+        assertFalse("closing the player ends the wait",stopped.isAlive)
     }
 }

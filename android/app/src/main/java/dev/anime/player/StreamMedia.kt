@@ -55,7 +55,12 @@ internal class StreamMedia(private val store: Streaming, private val link: PcLin
         for (step in 0L until count) {
             val i = (first + step) % count
             cancel.check()
-            if (quality == 0 && (id in store.writing || store.completed.containsKey(id))) return left-size
+            if (quality == 0) {
+                // The download brings it in. Wait, so what comes next doesn't compete with it.
+                while (id in store.writing) { cancel.check(); Thread.sleep(200) }
+                // It is out of the cache then, and leaves all the room to the next one.
+                if (id in store.saved || store.completed.containsKey(id)) return available
+            }
             val key = Piece(id,quality,i)
             if (left <= 0 || (quality == 0 && left < minOf(CHUNK.toLong(),size-i*CHUNK))) return 0
             val bytes = store.cache.length(key) ?: read(i,cancel).size.toLong()

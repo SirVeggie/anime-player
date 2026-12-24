@@ -47,6 +47,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var requested: String? = null
     private var nextStream: String? = null
     private var original = false
+    private var nextOriginal = false
     private var streamId: String? = null
     private var requestedStart: Double? = null
     private var pcLibrary: JSONObject? = null
@@ -549,6 +550,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     requested = message.getString("id")
                     nextStream = message.optString("nextStream").ifBlank { null }
                     original = message.optBoolean("original")
+                    nextOriginal = message.optBoolean("nextOriginal")
                     streamId = message.optString("stream").ifBlank { null }
                     // Continues from the PC's position when that is newer than this device's.
                     requestedStart = message.optDouble("start").takeIf { it.isFinite() && it >= 0 }
@@ -636,7 +638,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 return (0 until files.length()).asSequence().map { files.getJSONObject(it) }.firstOrNull { it.getString("id") == source }
             }
             val remote = streamId?.let { checkNotNull(item(it)) }
-            val session = Playback(applicationContext, library, id, requestedStart, ::emit, remote, nextStream?.let(::item), original)
+            val session = Playback(applicationContext, library, id, requestedStart, ::emit, remote, nextStream?.let(::item), original, nextOriginal)
             requestedStart = null
             playback = session
             marker.edit().putString("id", id).apply()

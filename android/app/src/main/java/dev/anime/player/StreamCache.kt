@@ -167,6 +167,8 @@ internal class Streaming(context: Context) {
     private val readers = mutableSetOf<String>()
     val completed = ConcurrentHashMap<String, (Long,Int) -> ByteArray?>()
     val writing = ConcurrentHashMap.newKeySet<String>()
+    /** Downloaded in full since the app started. */
+    val saved = ConcurrentHashMap.newKeySet<String>()
     val partial = ConcurrentHashMap<String, (Long,Int) -> ByteArray?>()
 
     @Synchronized fun open(id: String) { readers.add(id) }
@@ -177,6 +179,7 @@ internal class Streaming(context: Context) {
     @Synchronized fun downloaded(id: String, read: (Long,Int) -> ByteArray?) {
         // A running player can now read the destination even if its cache is smaller than the video.
         if (id in readers) completed[id] = read
+        saved.add(id)
         cache.promoted(id)
     }
     fun download(id: String, offset: Long, count: Int, fetch: () -> ByteArray): ByteArray {

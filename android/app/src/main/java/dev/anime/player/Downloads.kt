@@ -361,6 +361,7 @@ internal class Downloads(
                                 if (file.exists() && !file.delete()) error("Cannot remove download")
                             }
                             queue.finish(id)
+                            streams.saved.remove(id)
                         }
                         val kept = saved().filter { it.getBoolean("complete") }
                         restoreIndex(kept.map { it to File(dir, it.getString("id")) })
