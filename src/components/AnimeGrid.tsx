@@ -1,5 +1,5 @@
 import { PosterArt } from "./PosterArt";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   filterAnimeByText,
   readStoredGridTextFilter,
@@ -159,6 +159,10 @@ export function AnimeCardGrid(props: {
   preferAnilistDisplayTitle: boolean;
   onOpenAnime: (anime: AnimeSummary) => void;
   contextMenu?: AnimeContextMenuHandlers | null;
+  selection?: {
+    isSelected: (item: AnimeSummary) => boolean;
+    renderControls: (item: AnimeSummary, title: string) => ReactNode;
+  };
 }) {
   const { anime, preferAnilistDisplayTitle, onOpenAnime, contextMenu = null } = props;
   const [covers, setCovers] = useState<ThumbnailUrlCache>({});
@@ -190,10 +194,11 @@ export function AnimeCardGrid(props: {
           const cover = cachedThumbnailUrl(covers, item, animePosterSourceKey);
           const displayTitle = animeDisplayTitle(item, preferAnilistDisplayTitle);
           const tooltipTitle = animeTooltipTitle(item);
-          return (
+          const card = (
             <button
               type="button"
               className="anime-card"
+              aria-pressed={props.selection?.isSelected(item)}
               key={item.id}
               onClick={() => onOpenAnime(item)}
               onContextMenu={
@@ -223,6 +228,13 @@ export function AnimeCardGrid(props: {
                 }
               />
             </button>
+          );
+          if (!props.selection) return card;
+          return (
+            <div className="anime-grid-item" key={item.id}>
+              {card}
+              {props.selection.renderControls(item, displayTitle)}
+            </div>
           );
         })}
       </div>

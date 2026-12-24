@@ -13,7 +13,12 @@ import {
 } from "../api";
 import { countEpisodes, exportResultMessage, pickForExport, setExportPicks, useExportPicks, useExportStatus } from "../exportClient";
 import type { AnimeSearchEntry, AnimeSummary, ExportDestination, ExportPlan, ExportSeriesPlan, ExportStatus } from "../types";
-import { animeDisplayTitle, animeTooltipTitle, errorMessage, formatDurationMs, formatSize } from "../utils";
+import { errorMessage, formatDurationMs, formatSize } from "../utils";
+import { GRID_SORT_OPTIONS, gridSortLabel, readStoredGridSort, sortAnimeForGrid } from "../animeGridSort";
+import { AnimeCardGrid } from "./AnimeGrid";
+import { CustomDropdown } from "./CustomDropdown";
+import { FolderOpenIcon } from "./Icons";
+import { ProgressSync } from "./ProgressSync";
 import { CustomCheckbox } from "./CustomCheckbox";
 import { GridTextFilter } from "./GridFilterBar";
 import { ViewHeader } from "./ViewHeader";
@@ -36,11 +41,13 @@ export function ExportScreen(props: {
   const [skipWatched, setSkipWatched] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState(readStoredGridSort);
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [plan, setPlan] = useState<ExportPlan | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [planning, setPlanning] = useState(false);
   const [starting, setStarting] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
   const planRequest = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -79,6 +86,7 @@ export function ExportScreen(props: {
       setPlanning(false);
       return;
     }
+    setPlan(null);
     setPlanning(true);
     const timer = window.setTimeout(() => {
       exportPlan(destination.path, chosen, skipWatched)
@@ -97,14 +105,14 @@ export function ExportScreen(props: {
     return () => window.clearTimeout(timer);
   }, [chosen, destination, running, skipWatched]);
 
-  const rows = useMemo(() => {
-    const matching = filterAnimeByText(anime, query, searchIndex).map((item) => ({
-      item,
-      title: animeDisplayTitle(item, preferAnilistDisplayTitle),
-    }));
-    return matching.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
-  }, [anime, preferAnilistDisplayTitle, query, searchIndex]);
-  const visible = selectedOnly && chosen.length > 0 ? rows.filter(({ item }) => picks.has(item.id)) : rows;
+  const sorted = useMemo(
+    () => sortAnimeForGrid(filterAnimeByText(anime, query, searchIndex), sort, preferAnilistDisplayTitle),
+    [anime, preferAnilistDisplayTitle, query, searchIndex, sort],
+  );
+  const visible = useMemo(
+    () => selectedOnly ? sorted.filter((item) => picks.has(item.id)) : sorted,
+    [picks, selectedOnly, sorted],
+  );
   const plans = useMemo(() => new Map(plan?.series.map((series) => [series.animeId, series])), [plan]);
 
   const chooseFolder = async () => {
@@ -125,6 +133,7 @@ export function ExportScreen(props: {
     }
     const next = new Map(picks);
     next.delete(animeId);
+    if (chosen.length === 1) setSelectedOnly(false);
     setExportPicks(next);
   };
 
@@ -148,11 +157,17 @@ export function ExportScreen(props: {
     destination != null && !running && !starting && !planning && plan != null && plan.fits && plan.copy + plan.present > 0;
 
   return (
-    <>
+    <div className="export-screen">
       <ViewHeader
         title="Export"
-        subtitle="Copy series to a USB drive or SD card and play them from there in Kinokoi for Android."
+        subtitle="Copy series to a USB drive or SD card for Kinokoi on Android."
         onBack={onBack}
+        action={anime.length > 0 && (
+          <>
+            <GridTextFilter value={query} onChange={setQuery} />
+            <CustomDropdown label={`Sort: ${gridSortLabel(sort)}`} options={[...GRID_SORT_OPTIONS]} value={sort} onChange={setSort} />
+          </>
+        )}
       />
 
       {status && status.state !== "idle" ? (
@@ -164,121 +179,119 @@ export function ExportScreen(props: {
         />
       ) : null}
 
-      <section className="panel">
-        <div className="panel-heading">
-          <h2>Destination</h2>
-          <button type="button" onClick={() => void chooseFolder()}>
-            {destination ? "Change folder" : "Choose folder"}
-          </button>
-        </div>
-        {destination ? (
-          <>
-            <div className="export-path" title={destination.path}>
-              {destination.path}
+      <section className="panel export-destination" aria-label="Destination">
+        <FolderOpenIcon />
+        <div className="export-folder">
+          <strong className="export-path" title={destination?.path}>{destination?.path ?? "Destination"}</strong>
+          {destination?.problem ? <p className="error export-problem">{destination.problem}</p> : null}
+          {!destination && loaded ? <p className="muted">Choose a folder on your drive. Each series gets its own subfolder.</p> : null}
+          {destination && destination.total > 0 ? (
+            <div className="export-capacity">
+              <div className="job-progress-track" aria-hidden>
+                <div className="job-progress-fill" style={{ width: `${100 - destination.free / destination.total * 100}%` }} />
+              </div>
+              <span className="muted">{size(destination.free)} free of {size(destination.total)}</span>
             </div>
-            {destination.total > 0 ? (
-              <>
-                <div className="job-progress-track export-space" aria-hidden>
-                  <div
-                    className="job-progress-fill"
-                    style={{ width: `${100 - (destination.free / destination.total) * 100}%` }}
-                  />
-                </div>
-                <p className="muted">
-                  {size(destination.free)} free of {size(destination.total)}
-                </p>
-              </>
-            ) : null}
-            {destination.problem ? <p className="error export-problem">{destination.problem}</p> : null}
-          </>
-        ) : loaded ? (
-          <p className="muted">Choose a folder on the drive, such as one named Anime. Each series gets its own folder in it.</p>
-        ) : null}
+          ) : null}
+        </div>
+        <button type="button" onClick={() => void chooseFolder()}>
+          {destination ? "Change folder" : "Choose folder"}
+        </button>
+        <ProgressSync destination={destination} />
       </section>
 
-      <section className="panel">
-        <div className="panel-heading">
-          <h2>Series</h2>
-          <div className="export-tools">
-            <CustomCheckbox
-              checked={skipWatched}
-              onChange={changeSkipWatched}
-              label="Skip watched episodes"
-              tooltip="Remaining leaves out later episodes that you have already watched"
-            />
-            <CustomCheckbox
-              checked={selectedOnly && chosen.length > 0}
-              disabled={chosen.length === 0}
-              onChange={setSelectedOnly}
-              label={`Selected only (${chosen.length})`}
-            />
-            <GridTextFilter value={query} onChange={setQuery} />
-          </div>
+      <div ref={toolsRef} className="panel-heading export-tools">
+        <h2>Series <span className="muted">{visible.length === anime.length ? anime.length : `${visible.length} of ${anime.length}`}</span></h2>
+        <CustomCheckbox
+          checked={skipWatched}
+          onChange={changeSkipWatched}
+          label="Skip watched episodes"
+          tooltip="In Remaining mode, skip later episodes you have already watched"
+        />
+        <CustomCheckbox
+          checked={selectedOnly}
+          disabled={!chosen.length}
+          onChange={setSelectedOnly}
+          label={`Selected only (${chosen.length})`}
+        />
+      </div>
+      {visible.length === 0 ? (
+        <div className="empty empty--wide">
+          <h2>{anime.length ? "No titles match this filter" : "The library is empty"}</h2>
+          {anime.length > 0 && (
+            <button type="button" onClick={() => { setQuery(""); setSelectedOnly(false); }}>Show all</button>
+          )}
         </div>
-        {visible.length === 0 ? (
-          <p className="muted">{anime.length === 0 ? "The library is empty." : "No series match."}</p>
-        ) : (
-          <div className="export-list">
-            {visible.map(({ item, title }) => {
+      ) : (
+        <AnimeCardGrid
+          anime={visible}
+          preferAnilistDisplayTitle={preferAnilistDisplayTitle}
+          onOpenAnime={(item) => toggle(item.id, !picks.has(item.id))}
+          selection={{
+            isSelected: (item) => picks.has(item.id),
+            renderControls: (item, title) => {
               const mode = picks.get(item.id);
+              if (!mode) return null;
+              const series = plans.get(item.id);
               return (
-                <div key={item.id} className={mode ? "export-row export-row--selected" : "export-row"}>
-                  <div className="export-row-main" title={animeTooltipTitle(item)}>
-                    <CustomCheckbox checked={mode != null} onChange={(selected) => toggle(item.id, selected)} label={title} />
-                    <p className="muted export-row-meta">
-                      {mode ? describePlan(item, plans.get(item.id)) : describeSeries(item)}
-                    </p>
-                    {mode ? plans.get(item.id)?.problems.map((problem) => (
-                      <p key={problem} className="muted stat-warning export-row-meta">{problem}</p>
-                    )) : null}
+                <div className="export-options">
+                  <div className="export-mode" role="group" aria-label={`Episodes of ${title}`}>
+                    <button type="button" aria-pressed={mode === "remaining"} onClick={() => pickForExport(item.id, "remaining")}>
+                      Remaining
+                    </button>
+                    <button type="button" aria-pressed={mode === "all"} onClick={() => pickForExport(item.id, "all")}>
+                      All
+                    </button>
                   </div>
-                  {mode ? (
-                    <div className="export-mode" role="group" aria-label={`Episodes of ${title}`}>
-                      <button type="button" aria-pressed={mode === "remaining"} onClick={() => pickForExport(item.id, "remaining")}>
-                        Remaining
-                      </button>
-                      <button type="button" aria-pressed={mode === "all"} onClick={() => pickForExport(item.id, "all")}>
-                        All
-                      </button>
+                  {series && (
+                    <div className="export-details">
+                      <SeriesDetails plan={series} />
+                      {series.problems.map((problem, index) => <div key={index} className="stat-warning">{problem}</div>)}
                     </div>
-                  ) : null}
+                  )}
                 </div>
               );
-            })}
-          </div>
-        )}
-      </section>
+            },
+          }}
+        />
+      )}
 
       {chosen.length > 0 ? (
         <section className="export-summary" aria-live="polite">
           <div>
-            <Summary destination={destination} plan={plan} error={planError} running={running} />
+            <Summary destination={destination} plan={planning ? null : plan} error={planError} running={running} />
           </div>
-          <button
-            type="button"
-            className="export-start"
-            disabled={!canStart}
-            onClick={() => destination && void act(() => exportStart(destination.path, chosen, skipWatched))}
-          >
-            {plan && plan.copy === 0 && plan.present > 0 ? "Refresh details" : "Start export"}
-          </button>
+          <div className="export-actions">
+            <button type="button" aria-pressed={selectedOnly} onClick={() => {
+              setSelectedOnly(!selectedOnly);
+              setQuery("");
+              toolsRef.current?.scrollIntoView({ block: "nearest" });
+            }}>
+              {selectedOnly ? "Show all" : `Review selected (${chosen.length})`}
+            </button>
+            <button
+              type="button"
+              className="export-start"
+              disabled={!canStart}
+              onClick={() => destination && void act(() => exportStart(destination.path, chosen, skipWatched))}
+            >
+              {planning ? "Checking…" : plan && plan.copy === 0 && plan.present > 0 ? "Refresh details" : "Start export"}
+            </button>
+          </div>
         </section>
       ) : null}
-    </>
+    </div>
   );
 }
 
-function describeSeries(item: AnimeSummary): string {
-  const count = countEpisodes(item.episode_count);
-  return item.unwatched_count > 0 ? `${count}, ${item.unwatched_count} unwatched` : `${count}, all watched`;
-}
-
-function describePlan(item: AnimeSummary, plan: ExportSeriesPlan | undefined): string {
-  if (!plan) return describeSeries(item);
-  const parts = [plan.copy > 0 ? `${countEpisodes(plan.copy)} to copy, ${size(plan.bytes)}` : "Nothing to copy"];
-  if (plan.from) parts.push(`from ${plan.from}`);
-  if (plan.present > 0) parts.push(`${plan.present} already on the drive`);
-  return parts.join(" · ");
+function SeriesDetails({ plan }: { plan: ExportSeriesPlan }) {
+  return (
+    <>
+      <strong>{plan.copy > 0 ? `${countEpisodes(plan.copy)} · ${size(plan.bytes)}` : "Nothing to copy"}</strong>
+      {plan.from && <div>From {plan.from}</div>}
+      {plan.present > 0 && <div>{plan.present} already on drive</div>}
+    </>
+  );
 }
 
 function Summary(props: {
