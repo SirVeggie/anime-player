@@ -1,5 +1,6 @@
 :root {
   --app-bg: #0a0c12;
+  --backdrop: radial-gradient(1100px 1200px at -10% 110%, rgba(88, 166, 255, 0.09), transparent 100%), var(--app-bg);
   --surface-1: rgba(88, 166, 255, 0.048);
   --surface-3: rgba(88, 166, 255, 0.09);
   --surface-hover: rgba(88, 166, 255, 0.115);
@@ -61,7 +62,7 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- Shell ---------- */
 .app, .view { height: 100%; display: flex; flex-direction: column; }
 .app {
-  background: radial-gradient(1100px 1200px at -10% 110%, rgba(88, 166, 255, 0.09), transparent 100%), var(--app-bg);
+  background: var(--backdrop);
 }
 
 .topbar {
@@ -878,3 +879,24 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .stream-limit { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .stream-limit .location-text { flex: 1; }
 .stream-limit input { width: 76px; min-height: 42px; padding: 8px; border-radius: 10px; background: var(--surface-3); color: inherit; border: 0; font: inherit; }
+
+.browse { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* A phone on its side: one row on top, and the categories make way for the grid. Same query as SHORT in App.tsx. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  .library-bar { min-height: 52px; padding-block: 2px; }
+  .library-bar h1 { flex: none; }
+  .library-bar .search { min-width: 0; }
+  .library-bar .sources { margin: 0 0 0 10px; padding: 0; min-width: 0; flex-wrap: nowrap; }
+  .library-bar .segmented { flex: none; width: auto; padding: 3px; }
+  .library-bar .segmented button { min-height: 32px; padding: 0 16px; }
+  .library-bar .chip { min-height: 38px; white-space: nowrap; }
+  .browse { overflow: hidden; }
+  .browse .categories {
+    position: absolute; z-index: 1; inset: 0 0 auto; padding-block: 4px 8px;
+    /* Fixed, so it continues the backdrop of the app. A transform would undo that, hence top. */
+    background: var(--backdrop); background-attachment: fixed; transition: top 0.2s ease, visibility 0.2s;
+  }
+  .bar-away .categories { top: -52px; visibility: hidden; }
+  .has-bar .scroll { padding-top: 52px; }
+}
+@media (prefers-reduced-motion: reduce) { .browse .categories { transition: none; } }

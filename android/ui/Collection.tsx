@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PosterArt } from "../../src/components/PosterArt";
 import { initials, seriesHue } from "./format";
 
@@ -48,4 +49,22 @@ export function CategoryBar<T>({ groups, value, change }: {
       }}>{name || "All"}</button>
     ))}
   </nav>;
+}
+
+/** The grid under its category bar. On a short screen the bar slides away while scrolling down. */
+export function Browse({ page, bar, children }: { page: string; bar: ReactNode; children: ReactNode }) {
+  const [away, setAway] = useState(false);
+  const from = useRef(0);
+  // Another page starts at its top.
+  useLayoutEffect(() => { from.current = 0; setAway(false); }, [page]);
+  return <div className={`browse${bar ? " has-bar" : ""}${away ? " bar-away" : ""}`}>
+    {bar}
+    <main key={page} className="scroll" onScroll={e => {
+      // Scrolling the row of episodes inside doesn't count.
+      if (e.target !== e.currentTarget) return;
+      const top = e.currentTarget.scrollTop;
+      if (top < 48) { from.current = top; setAway(false); }
+      else if (Math.abs(top - from.current) >= 12) { setAway(top > from.current); from.current = top; }
+    }}>{children}</main>
+  </div>;
 }

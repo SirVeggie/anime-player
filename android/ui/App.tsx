@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { connect, post, type Episode, type Folder, type NativeEvent } from "./bridge";
 import { formatRemaining, groupSeries, isAvailable, isInProgress, isWatched, progressOf, seriesHue, type Series } from "./format";
 import { IconBack, IconCheck, IconClock, IconClose, IconDownload, IconFolder, IconPlay, IconPlus, IconRefresh, IconSearch, IconSort, IconTrash } from "./Icons";
@@ -6,12 +6,21 @@ import { DataPage, DownloadStatus, Nav, SettingsPage, Check, type Tab } from "./
 import { DownloadSheet, placeNames, targetFor } from "./DownloadSheet";
 import { isRemoteOnly, streamSource, unify, withCache } from "./unify";
 import { latestOfEach, sortSeries, SORTS, type Sort } from "./sort";
-import { Poster, CategoryBar, sections } from "./Collection";
+import { Browse, Poster, CategoryBar, sections } from "./Collection";
 import { Sheet } from "./Storage";
 import { SeriesSettings, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
 import type { Streaming, SyncEvent, Analysis, LinkEvent, Removal, StorageEvent, Transfer, UpdateEvent } from "./bridge";
 import { PairDialog } from "./Pairing";
 import { Player, type PlayerSession } from "./Player";
+
+/** A phone on its side. The width keeps out an upright phone with its keyboard open. Same query as in styles.css. */
+const SHORT = window.matchMedia("(orientation: landscape) and (max-height: 500px) and (min-width: 560px)");
+function useShort() {
+  return useSyncExternalStore(changed => {
+    SHORT.addEventListener("change", changed);
+    return () => SHORT.removeEventListener("change", changed);
+  }, () => SHORT.matches);
+}
 
 type Source = "all" | "local" | "pc";
 
@@ -527,6 +536,7 @@ function LibraryView(props: {
   const continueList = useMemo(() => words ? [] : latestOfEach(series, (ep: Episode) =>
     (!selected || ep.category === selected) && visible(ep, source, hideAway) && isInProgress(ep)).slice(0, 12), [series, selected, source, hideAway, words]);
   const online = !!transfer.online;
+  const short = useShort();
 
   let body;
   if (!library.loaded) {
@@ -599,12 +609,21 @@ function LibraryView(props: {
     );
   }
 
+  const sources = <div className="sources">
+    <div className="segmented" role="group" aria-label="Show">
+      {([["all", "All"], ["local", "Local"], ["pc", "PC"]] as const).map(([id, label]) =>
+        <button key={id} aria-pressed={source === id} onClick={() => props.changeSource(id)}>{label}</button>)}
+    </div>
+    {source === "local" && <button className="chip" aria-pressed={hideAway} onClick={() => props.setHideAway(!hideAway)}>Hide unavailable</button>}
+  </div>;
+
   return (
     <div className="view">
-      <header className="topbar">
+      <header className="topbar library-bar">
         <span className="library-koi" aria-hidden="true" />
         {searching ? <input type="search" className="search" autoFocus placeholder="Search series" value={props.query}
           onChange={e => props.setQuery(e.target.value)} onBlur={() => { if (!props.query) setSearching(false); }}/> : <h1>Library</h1>}
+        {short && sources}
         {library.scanning && library.loaded && <span className="scan-pill"><span className="dot" /> Scanning</span>}
         <div className="topbar-actions">
           <button className="icon-btn" aria-label={searching ? "Clear search" : "Search"} aria-pressed={searching}
@@ -621,15 +640,8 @@ function LibraryView(props: {
       </div>}
       <DownloadStatus t={transfer} titles={props.titles} open={props.onData}/>
       {!transfer.active && !!transfer.queued?.length && <button className="btn queue-link" onClick={props.onData}>Downloads stopped · {transfer.queued.length} pending · Review</button>}
-      <div className="sources">
-        <div className="segmented" role="group" aria-label="Show">
-          {([["all", "All"], ["local", "Local"], ["pc", "PC"]] as const).map(([id, label]) =>
-            <button key={id} aria-pressed={source === id} onClick={() => props.changeSource(id)}>{label}</button>)}
-        </div>
-        {source === "local" && <button className="chip" aria-pressed={hideAway} onClick={() => props.setHideAway(!hideAway)}>Hide unavailable</button>}
-      </div>
-      <CategoryBar groups={groups} value={selected} change={props.changeCategory} />
-      <main key={selected + source} className="scroll">{body}</main>
+      {!short && sources}
+      <Browse page={selected + source} bar={groups.length > 1 && <CategoryBar groups={groups} value={selected} change={props.changeCategory} />}>{body}</Browse>
     </div>
   );
 }
