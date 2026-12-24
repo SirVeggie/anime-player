@@ -144,6 +144,7 @@ class Library internal constructor(private val context: Context, private val pos
             if (c.moveToFirst()) c.getString(0) else null
         }
         status.remove(id)
+        partials.remove(id)
         db.beginTransaction()
         try {
             db.delete("subtitles", "episode IN (SELECT id FROM episodes WHERE folder=?)", arrayOf(id))
@@ -431,12 +432,40 @@ class Library internal constructor(private val context: Context, private val pos
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
     }
 
-    private fun walk(tree: Tree, start: String, rel: String, name: String): List<Found> {
+    /** An unfinished download on a drive. [dir] names the folder it is in. */
+    internal class Partial(val folder: String, val dir: String, val doc: Tree.Doc)
+
+    // By folder, then by directory. Every start scans, so this needs no storage of its own.
+    private val partials = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<Partial>>>()
+
+    internal fun partials(): List<Partial> = partials.values.flatMap { it.values.flatten() }
+
+    private fun partials(folder: String, dir: String, kids: List<Tree.Doc>) =
+        kids.filter { !it.dir && Portable.isPartial(it.name) }.map { Partial(folder, dir, it) }
+
+    /** Looks again in one directory, after a download there ended or was removed. */
+    internal fun checkPartials(folder: String, tree: Tree, docId: String, name: String) {
+        val found = partials(folder, name, tree.children(docId))
+        partials.merge(folder, mapOf(docId to found)) { old, new -> old + new }
+    }
+
+    /** Deletes only what [partials] lists. */
+    internal fun deletePartial(folder: String, docId: String) {
+        val (dir, part) = partials[folder].orEmpty().firstNotNullOfOrNull { (dir, list) ->
+            list.find { it.doc.id == docId }?.let { dir to it }
+        } ?: return
+        val tree = tree(folder) ?: error("Folder not found")
+        if (tree.find(docId)?.name == part.doc.name) tree.delete(docId)
+        checkPartials(folder, tree, dir, part.dir)
+    }
+
+    private fun walk(tree: Tree, start: String, rel: String, name: String, each: (dir: String, name: String, kids: List<Tree.Doc>) -> Unit = { _, _, _ -> }): List<Found> {
         val out = ArrayList<Found>()
         val seen = HashSet<String>()
         fun visit(docId: String, rel: String, dirName: String, depth: Int) {
             if (depth > 16 || !seen.add(docId)) return
             val kids = tree.children(docId)
+            each(docId, dirName, kids)
             val manifest = tree.manifestText(kids)?.let(Portable::parse)?.also { adopt(tree, it, kids) }
             val subs = kids.filter { !it.dir && EpisodeName.isSubtitle(it.name) }
             for (k in kids) {
@@ -462,10 +491,14 @@ class Library internal constructor(private val context: Context, private val pos
 
     private fun scanFolder(folderId: String, uri: Uri) {
         val tree = Tree(context, uri)
-        val found = walk(tree, tree.root, "", rootName(uri) ?: "")
+        val parts = mutableMapOf<String, List<Partial>>()
+        val found = walk(tree, tree.root, "", rootName(uri) ?: "") { dir, name, kids ->
+            partials(folderId, name, kids).let { if (it.isNotEmpty()) parts[dir] = it }
+        }
         // An unplugged drive can list as empty. Only a folder that is still there may drop rows.
         status[folderId] = tree.status()
         if (!readable(status[folderId])) throw java.io.IOException("Folder disconnected during the scan")
+        partials[folderId] = parts
         store(folderId, tree, found, true)
     }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, type MutableRefObject } from "react";
-import { post, type Streaming, type SyncEvent, type Folder, type LinkEvent, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
+import { type DrivePartial, post, type Streaming, type SyncEvent, type Folder, type LinkEvent, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
 import { Poster } from "./Collection";
 import { naturalCompare, size } from "./format";
 import { IconChevron, IconPlus, IconRefresh, IconTrash, IconLibrary, IconStorage, IconSettings } from "./Icons";
@@ -48,9 +48,9 @@ function savedSeries(files: NonNullable<Transfer["saved"]>) {
 
 export function DataPage({ sync, titles, link, backRef, transfer: t, storage, folders, scanning, refresh, resume, forget }: {
   sync?: SyncEvent; titles: Titles; link: LinkEvent; backRef: MutableRefObject<(() => boolean) | null>; transfer: Transfer; storage: StorageEvent; folders: Folder[]; scanning: boolean;
-  refresh: () => void; resume: (ids: string[]) => void; forget: (f: Folder) => void;
+  refresh: () => void; resume: (ids: string[], location?: string) => void; forget: (f: Folder) => void;
 }) {
-  const [remove, setRemove] = useState<{ title: string; ids: string[] } | null>(null);
+  const [remove, setRemove] = useState<{ title: string; ids: string[]; drive?: DrivePartial } | null>(null);
   const [open, setOpen] = useState("");
   const saved = savedSeries(t.saved ?? []);
   const files = new Map(t.catalog?.map(f => [f.id, f]));
@@ -62,6 +62,13 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
   const posters = new Map(t.series?.map(s => [s.series, s.poster]));
   const place = (id: string) => storage.locations.find(l => l.id === (t.targets?.[id] ?? "app"))?.name;
   const connected = t.online === true;
+  // What is queued shows above, and resumes with the queue.
+  const waiting = new Set(t.queued);
+  const unfinished = [
+    ...(t.saved ?? []).filter(f => !f.complete).map(f => ({ key: f.id, id: files.has(f.id) ? f.id : undefined, name: label(f), bytes: f.bytes, size: f.size, location: "app", drive: undefined })),
+    ...(storage.partials ?? []).map(p => ({ key: p.location + p.doc, id: p.item?.id, name: p.item ? label(p.item) : p.folder, bytes: p.bytes, size: p.item?.size, location: p.location, drive: p })),
+  ].filter(u => !u.id || !waiting.has(u.id));
+  const resumable = unfinished.filter(u => u.id);
   return <div className="view">
     <header className="topbar"><h1>Data &amp; Storage</h1></header>
     <main className="scroll page">
@@ -76,6 +83,19 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
             {!t.active && <button className="btn primary" onClick={() => resume(queue)}>Resume</button>}
             <button className="btn" onClick={() => post({ action: "clearQueue" })}>Clear queue</button>
           </div>
+        </>}
+        {!!unfinished.length && <>
+          <h3 className="queue-title">Unfinished downloads</h3>
+          <ul className="queue">{unfinished.map(u => <li key={u.key} className="saved-row">
+            <span className="location-text"><span>{u.name}</span>
+              <small>{u.size ? `${size(u.bytes)} of ${size(u.size)}` : size(u.bytes)} · {storage.locations.find(l => l.id === u.location)?.name}{!u.id && !!t.catalog?.length && " · No longer on the PC"}</small></span>
+            {u.id && <button className="btn" onClick={() => resume([u.id!], u.location)}>Resume</button>}
+            <button className="icon-btn" disabled={!!t.active} aria-label={`Delete unfinished ${u.name}`}
+              onClick={() => setRemove({ title: u.name, ids: [u.key], drive: u.drive })}><IconTrash/></button>
+          </li>)}</ul>
+          {resumable.length > 1 && <div className="sheet-actions"><button className="btn primary" onClick={() => {
+            for (const at of new Set(resumable.map(u => u.location))) resume(resumable.filter(u => u.location === at).map(u => u.id!), at);
+          }}>Resume all</button></div>}
         </>}
       </section>
       <PcSection sync={sync} link={link} transfer={t} refresh={refresh} backRef={backRef}/>
@@ -121,10 +141,14 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
     </main>
     {remove && <div className="dialog-backdrop" onClick={() => setRemove(null)}>
       <div className="dialog" role="alertdialog" onClick={e => e.stopPropagation()}>
-        <h3>Remove from this device?</h3><p>{remove.title}</p><p>The PC copy and watch progress will stay.</p>
+        <h3>Remove from this device?</h3><p>{remove.title}</p><p>{remove.drive && !remove.drive.item ? "This part can’t be resumed any more. Watch progress will stay." : "The PC copy and watch progress will stay."}</p>
         <div className="dialog-actions">
           <button className="btn" onClick={() => setRemove(null)}>Cancel</button>
-          <button className="btn danger" onClick={() => { post({ action: "removeDownload", ids: remove.ids }); setRemove(null); }}>Remove</button>
+          <button className="btn danger" onClick={() => {
+            if (remove.drive) post({ action: "removePartial", location: remove.drive.location, doc: remove.drive.doc });
+            else post({ action: "removeDownload", ids: remove.ids });
+            setRemove(null);
+          }}>Remove</button>
         </div>
       </div>
     </div>}

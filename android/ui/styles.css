@@ -847,7 +847,10 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .pc-link { justify-content: space-between; }
 .light { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ffffff40; margin-right: 8px; }
 .light.on { background: #5dd39e; }
-.queue { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.queue { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.queue-title { margin: 18px 0 0; font-size: 15px; font-weight: 500; }
+.queue .saved-row .btn { flex: none; }
+.queue .location-text { flex: 1; min-width: 0; }
 .saved-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .saved-row .icon-btn { color: var(--text-muted); }
 .saved, .saved-files ul { list-style: none; margin: 0; padding: 0; }

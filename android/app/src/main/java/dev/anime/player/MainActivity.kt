@@ -468,7 +468,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 link.restart(onlyRelay = true)
                 transfers.value.handle(message)
             }
-            "removal", "analysis", "download", "stopDownloads", "removeDownload", "storage", "destination", "skipWatched", "clearQueue" -> transfers.value.handle(message)
+            "removal", "analysis", "download", "stopDownloads", "removeDownload", "removePartial", "storage", "destination", "skipWatched", "clearQueue" -> transfers.value.handle(message)
             "streaming" -> enqueue {
                 val store = Streaming.get(applicationContext)
                 store.configure(message)

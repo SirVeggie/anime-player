@@ -21,7 +21,9 @@ export interface Location {
   budget: number;
   reserve: number;
 }
-export interface StorageEvent { type: "storage"; locations: Location[]; destination: string; skipWatched: boolean }
+export interface StorageEvent { type: "storage"; locations: Location[]; destination: string; skipWatched: boolean; partials?: DrivePartial[] }
+/** An unfinished download on a drive. Without an item, the PC no longer has that exact file. */
+export interface DrivePartial { location: string; doc: string; folder: string; bytes: number; item?: RemoteFile }
 
 export interface Segment { kind: "op" | "ed"; start: number; end: number }
 export interface Removal { type: "removal"; id: string; message?: string; title?: string; count?: number; moved?: number; token?: string }
@@ -197,6 +199,7 @@ export type NativeAction =
   | { action: "grantFolder" | "deleteOriginal"; id: string }
   | { action: "grantFolder"; folder: string }
   | { action: "removeDownload"; ids: string[] }
+  | { action: "removePartial"; location: string; doc: string }
   | { action: "clearQueue" }
   | { action: "storage"; id: string; budget: number; reserve: number }
   | { action: "destination"; id: string }

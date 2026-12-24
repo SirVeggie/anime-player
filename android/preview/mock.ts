@@ -1,6 +1,6 @@
 import type { Details } from "../ui/Collection";
 import type { Sort } from "../ui/sort";
-import type { Episode, LinkEvent, Location, NativeAction, NativeEvent, PlayerEvent, RemoteFile, Transfer } from "../ui/bridge";
+import type { DrivePartial, Episode, LinkEvent, Location, NativeAction, NativeEvent, PlayerEvent, RemoteFile, Transfer } from "../ui/bridge";
 
 const screen = new URLSearchParams(location.search).get("screen") || "home";
 const send = (event: NativeEvent) => window.receive?.(event);
@@ -93,7 +93,9 @@ async function start() {
   });
   const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, chosen:Object.fromEntries(overrides), autoSkip, dimAway, rotate, sort, flat:[...flat], version:"0.0.0" });
   let paused = false;
-  const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched});
+  const parts: DrivePartial[] = screen === "empty" ? [] : [{location:"usb",doc:"a",folder:series[1].series,bytes:310*1024**2,item:catalog.find(f => f.id === "1-9")},
+    {location:"usb",doc:"b",folder:"Old Show",bytes:96*1024**2}];
+  const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched,partials:[...parts]});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
   let opened = 0, quality: 0 | 480 | 720 = 0;
   const transfer = (message = "") => send({ type:"transfer", message, online, ...(link.state === "none" ? { catalog: [], series: [] } : { catalog, categories, series }),
@@ -165,6 +167,7 @@ async function start() {
       case "destination": destination = m.id; storage(); break;
       case "streaming": quality = m.quality; send({ ...m, type:"streaming", used:0, cached:{}, complete:[] }); break;
       case "skipWatched": skipWatched = m.enabled; storage(); break;
+      case "removePartial": parts.splice(parts.findIndex(p => p.doc === m.doc), 1); storage(); break;
       case "clearQueue": queue=[]; transfer(); break;
       case "stopDownloads": paused = true; frozen = false; transfer("Paused"); break;
       case "dimAway": dimAway = m.enabled; library(); break;

@@ -59,6 +59,8 @@ internal object Portable {
         return file.substring(0, dot) + " [${sha(source).take(6)}]" + file.substring(dot)
     }
 
+    private val part = Regex("\\.[0-9a-f]{16}\\.part")
+    fun isPartial(name: String) = part.matches(name)
     fun partial(source: String) = ".${sha(source).take(16)}.part"
 
     fun episodeId(seriesId: String, number: Double?, name: String) = "$seriesId#" +

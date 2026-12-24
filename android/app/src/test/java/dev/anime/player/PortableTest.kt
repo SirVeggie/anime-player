@@ -409,6 +409,46 @@ class PortableTest {
         assertEquals(listOf("Renamed"), anime.list()!!.toList())
     }
 
+    @Test fun unfinishedDownloadsAreFoundAfterARestart() {
+        val folder = library.add(drive.tree)
+        failAt = CHUNK.toLong()
+        download(folder)
+        fun partials() = event { it.optString("type") == "storage" }.getJSONArray("partials").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        assertEquals("listed right after it stopped", item.getString("id"), partials().single().getJSONObject("item").getString("id"))
+        // A user's own hidden file and another PC's partial, which can't be resumed here.
+        val dir = File(anime, "Show_ Two")
+        File(dir, ".notes.part").writeText("mine")
+        File(dir, ".${"0".repeat(16)}.part").writeText("old")
+
+        val fresh = Library(context)
+        val restarted = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, {}, {}, { _, _ -> }, { fresh }, { null },
+            { _, _, _ -> }) { _, _ -> throw IOException("away") }
+        fresh.scan()
+        events.clear()
+        restarted.restore()
+        val found = partials()
+        assertEquals(2, found.size)
+        val known = found.single { it.has("item") }
+        assertEquals(folder, known.getString("location"))
+        assertEquals(CHUNK.toLong(), known.getLong("bytes"))
+        assertEquals("Show_ Two", known.getString("folder"))
+
+        fun remove(doc: String): List<JSONObject> {
+            events.clear()
+            restarted.handle(JSONObject().put("action", "removePartial").put("location", folder).put("doc", doc))
+            return partials()
+        }
+        assertEquals("only what is listed", 2, remove(drive.prefix + "Anime/Show_ Two/.notes.part").size)
+        assertEquals(1, remove(known.getString("doc")).size)
+        assertEquals(setOf(".notes.part", ".${"0".repeat(16)}.part"), dir.list()!!.toSet())
+        drive.connected = false
+        events.clear()
+        restarted.refreshStorage()
+        assertTrue(partials().isEmpty())
+        restarted.close()
+        fresh.close()
+    }
+
     @Test fun pcLibraryStaysBrowsableWhileThePcIsAway() {
         downloads.handle(JSONObject().put("action", "pc").put("quiet", true))
         assertTrue(event { it.has("catalog") }.getBoolean("online"))

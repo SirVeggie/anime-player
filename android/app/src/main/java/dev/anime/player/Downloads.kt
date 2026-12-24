@@ -165,9 +165,18 @@ internal class Downloads(
         for (item in listOf(app) + folders) list.put(item.put("budget", budget(item.getString("id")))
             .put("reserve", reserve(item.getString("volume"))))
         emit(streams.state())
-        emit(JSONObject().put("type", "storage").put("locations", list)
+        val ready = folders.filter { it.getString("status") == "ready" }.map { it.getString("id") }
+        emit(JSONObject().put("type", "storage").put("locations", list).put("partials", partials(ready))
             .put("destination", limits.getString("destination", APP))
             .put("skipWatched", limits.getBoolean("skipWatched", false)))
+    }
+
+    /** Unfinished downloads on drives. Without an item, the PC no longer has that exact file. */
+    private fun partials(ready: List<String>): JSONArray {
+        val found = runCatching { library().partials() }.getOrDefault(emptyList()).filter { it.folder in ready }
+        val items = if (found.isEmpty()) emptyMap() else catalog.values.associateBy { Portable.partial(it.getString("id")) }
+        return JSONArray(found.map { JSONObject().put("location", it.folder).put("doc", it.doc.id).put("folder", it.dir)
+            .put("bytes", it.doc.size).put("item", items[it.doc.name]) })
     }
 
     /** Capacity, connections and access may have changed outside the app. */
@@ -303,6 +312,7 @@ internal class Downloads(
                         val tmp = File(cache.path + ".tmp")
                         tmp.writeText(text)
                         tmp.renameTo(cache)
+                        storage()
                     }
                     "download" -> {
                         while (!closed && !stop) {
@@ -324,6 +334,7 @@ internal class Downloads(
                         }
                         if (stop || closed) synchronized(queue) { running = false }
                         report(if (stop) "Paused" else "Saved to Library")
+                        if (stop) storage()
                     }
                     "clearQueue" -> {
                         queue.clear()
@@ -348,6 +359,11 @@ internal class Downloads(
                     }
                     "skipWatched" -> {
                         limits.edit().putBoolean("skipWatched", message.getBoolean("enabled")).apply()
+                        storage()
+                    }
+                    "removePartial" -> {
+                        library().deletePartial(message.getString("location"), message.getString("doc"))
+                        report("Unfinished download removed")
                         storage()
                     }
                     "removeDownload" -> {
@@ -387,6 +403,7 @@ internal class Downloads(
                 }
                 report(when {
                     stop && action == "download" -> "Paused. Select unfinished episodes to resume."
+                    action == "removePartial" -> "Couldn’t remove the unfinished download. Check that the drive is connected."
                     e is IllegalStateException -> e.message ?: "Transfer failed"
                     e is Unreachable -> e.message ?: "Couldn’t reach your PC."
                     e is IllegalArgumentException -> "Verification failed. Refresh and retry."
@@ -395,6 +412,7 @@ internal class Downloads(
                     e is IOException && e.message == "Chunk verification failed" -> "Verification failed after retries. Resume to try again."
                     else -> "The connection or the storage failed. Check both, then retry."
                 })
+                if (action == "download" || action == "removePartial") storage()
             }
         }
     }
@@ -490,12 +508,20 @@ internal class Downloads(
     }
 
     private fun copyTo(tree: Tree, item: JSONObject, location: String) {
-        val id = item.getString("id")
-        val size = item.getLong("size")
         val info = seriesInfo[item.getString("series")]?.takeIf { it.has("id") }
             ?: error("Refresh the PC library, then resume.")
         val (folder, manifest) = seriesFolder(tree, info)
         folders[tree.uri.toString() + info.getString("id")] = folder.id
+        try {
+            copyInto(tree, folder, manifest, info, item, location)
+        } finally {
+            runCatching { library().checkPartials(location, tree, folder.id, folder.name) }
+        }
+    }
+
+    private fun copyInto(tree: Tree, folder: Tree.Doc, manifest: JSONObject?, info: JSONObject, item: JSONObject, location: String) {
+        val id = item.getString("id")
+        val size = item.getLong("size")
         val kids = tree.children(folder.id)
         val name = Portable.file(item.getString("name"))
         val other = Portable.otherRelease(name, id)

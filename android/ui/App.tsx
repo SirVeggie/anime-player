@@ -301,7 +301,7 @@ export function App() {
       <Nav tab={tab} busy={!!transfer.active} update={!!update.version} change={t => { if (t === tab && t === "library") setSeriesName(null); setTab(t); }}/>
       {tab === "data" ? (
         <DataPage sync={sync} titles={titles} link={link} backRef={pageBack} transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
-          refresh={refreshPc} resume={ids => download(ids, storage.destination)} forget={setConfirmForget}/>
+          refresh={refreshPc} resume={(ids, location = storage.destination) => download(ids, location)} forget={setConfirmForget}/>
       ) : tab === "settings" ? (
         <SettingsPage streaming={streaming} version={library.version} update={update.version} backRef={pageBack} dimAway={library.dimAway !== false}
           rotate={library.rotate !== false} setRotate={enabled => { setLibrary(l => ({ ...l, rotate: enabled })); post({ action: "rotate", enabled }); }}
