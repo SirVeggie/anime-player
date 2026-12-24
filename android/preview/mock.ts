@@ -91,7 +91,7 @@ async function start() {
       category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
       updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
   });
-  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, autoSkip, dimAway, sort, flat:[...flat], version:"0.0.0" });
+  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, chosen:Object.fromEntries(overrides), autoSkip, dimAway, sort, flat:[...flat], version:"0.0.0" });
   let paused = false;
   const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
@@ -127,6 +127,7 @@ async function start() {
       case "ready":
         if (frozen) { queue = ["0-4","0-5"]; total = 2; }
         library(); transfer(); storage(); send(link);
+        if (online) send({ type: "sync", state: "ok", at: Date.now() });
         send({ type: "update", version: update, hidden: updateHidden });
         if (screen === "pair") offer("Living room PC");
         if (screen === "expired") offer("Living room PC", { expired: true, error: "This code has expired or was already used. Make a new one on the PC." });

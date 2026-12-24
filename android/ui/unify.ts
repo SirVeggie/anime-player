@@ -27,7 +27,7 @@ function remoteProgress(f: RemoteFile) {
   return null;
 }
 
-export function unify(local: Episode[], catalog: RemoteFile[], series: Details[], history: History = {}): Episode[] {
+export function unify(local: Episode[], catalog: RemoteFile[], series: Details[], history: History = {}, chosen: Record<string, string> = {}): Episode[] {
   const details = new Map(series.map(s => [s.series, s]));
   const byFile = new Map<string, Episode[]>();
   const byKey = new Map<string, Episode[]>();
@@ -51,10 +51,10 @@ export function unify(local: Episode[], catalog: RemoteFile[], series: Details[]
     const number = f.number == null ? undefined : f.number - (info?.offset ?? 0);
     const saved = history[f.episodeId ?? "remote-" + f.id];
     const progress = saved && saved.changedAt >= (f.played ?? 0)
-      ? { ...saved, updated: saved.position ? saved.changedAt : 0 }
+      ? { ...saved, updated: saved.position || saved.watched ? saved.changedAt : 0 }
       : remoteProgress(f);
     missing.push({
-      ...info, series: f.series, id: "remote-" + f.id, key: f.episodeId ?? f.id, pcId: f.id, pcSeries: f.series,
+      ...info, category: chosen[f.series] ?? info?.category, series: f.series, id: "remote-" + f.id, key: f.episodeId ?? f.id, pcId: f.id, pcSeries: f.series,
       remote: f, available: false, name: f.name, number, segments: f.segments ?? [],
       title: number == null ? f.name.replace(/\.[^.]*$/, "") : `Episode ${number}`,
       position: 0, duration: f.duration ?? 0, updated: 0, ...progress,

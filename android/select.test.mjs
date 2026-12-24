@@ -98,3 +98,11 @@ test('cached video plays offline, partial caches never masquerade as complete or
   assert.equal(reduced.remote.quality,480)
   assert.equal(streamSource(reduced,false),'1-f')
 })
+test('a picked category wins over the PC catalog, and synced watched marks count', () => {
+  const f = {id:'1-f', episodeId:'lib:1#1', series:'Show', number:1, name:'1.mkv', size:1}
+  const [ep] = unify([], [f], [{series:'Show', category:'Ongoing'}], {'lib:1#1':{position:0, duration:0, watched:true, changedAt:7}}, {Show:'Later'})
+  assert.equal(ep.category,'Later')
+  assert.equal(ep.watched,true)
+  assert.equal(ep.updated,7)
+  assert.equal(unify([], [f], [{series:'Show', category:'Ongoing'}])[0].category,'Ongoing')
+})

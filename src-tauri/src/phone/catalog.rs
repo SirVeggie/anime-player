@@ -29,11 +29,11 @@ const QUERY: &str = "SELECT a.id, e.id, e.path, r.path, a.title, e.episode_numbe
 
 pub struct Row {
     pub anime: i64,
-    id: i64,
-    path: String,
+    pub id: i64,
+    pub path: String,
     root: String,
     pub series: String,
-    number: Option<f64>,
+    pub number: Option<f64>,
     watched: bool,
     position: f64,
     duration: f64,
@@ -55,7 +55,7 @@ fn row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
     })
 }
 
-fn read(database: &Path) -> Result<Connection> {
+pub fn read(database: &Path) -> Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(database, flags)?;
     conn.busy_timeout(Duration::from_millis(1500))?;
@@ -71,7 +71,10 @@ pub fn write(database: &Path) -> Result<Connection> {
 }
 
 fn all(database: &Path) -> Result<Vec<Row>> {
-    let conn = read(database)?;
+    rows(&read(database)?)
+}
+
+pub fn rows(conn: &Connection) -> Result<Vec<Row>> {
     let sql = format!("{QUERY} ORDER BY a.title COLLATE NOCASE,e.episode_number,e.file_name");
     let rows = conn.prepare(&sql)?.query_map([], row)?.collect::<rusqlite::Result<_>>()?;
     Ok(rows)

@@ -9,7 +9,7 @@ import { latestOfEach, sortSeries, SORTS, type Sort } from "./sort";
 import { Poster, CategoryBar, sections } from "./Collection";
 import { Sheet } from "./Storage";
 import { SeriesSettings, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
-import type { Streaming, Analysis, LinkEvent, Removal, StorageEvent, Transfer, UpdateEvent } from "./bridge";
+import type { Streaming, SyncEvent, Analysis, LinkEvent, Removal, StorageEvent, Transfer, UpdateEvent } from "./bridge";
 import { PairDialog } from "./Pairing";
 import { Player, type PlayerSession } from "./Player";
 
@@ -19,6 +19,7 @@ const canPlay = (ep: Episode, online?: boolean) => isAvailable(ep) || !!streamSo
 
 interface Library {
   history?: import("./bridge").History;
+  chosen?: Record<string, string>;
   loaded: boolean;
   categories?: string[];
   folders: Folder[];
@@ -50,6 +51,7 @@ export function App() {
   const [editing, setEditing] = useState(false);
   const [removeId, setRemove] = useState<string | null>(null);
   const [streaming, setStreaming] = useState<Streaming>({ type: "streaming", quality: 0, limit: 8, preload: false, used: 0, cached: {}, complete: [] });
+  const [sync, setSync] = useState<SyncEvent>();
   const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "" });
   const [storage, setStorage] = useState<StorageEvent>({ type: "storage", locations: [], destination: "app", skipWatched: false });
   const remove = removeId ? library.episodes.find(ep => ep.id === removeId) : undefined;
@@ -111,6 +113,7 @@ export function App() {
       case "storage":
         setStorage(event);
         break;
+      case "sync": setSync(event); break;
       case "link":
         if (event.state === "removed" && state.current.link.state === "paired") setToast(`${event.name} removed this device. Pair it again in Data & Storage.`);
         setLink(event);
@@ -119,7 +122,7 @@ export function App() {
         setUpdate(event);
         break;
       case "library":
-        setLibrary({ loaded: true, history: event.history, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, sort: event.sort, flat: event.flat, version: event.version });
+        setLibrary({ loaded: true, history: event.history, chosen: event.chosen, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, sort: event.sort, flat: event.flat, version: event.version });
         break;
       case "player":
         setSession((s) => s?.id === event.id ? { ...s, state: event, receivedAt: performance.now() } : s);
@@ -184,8 +187,8 @@ export function App() {
 
   const sort = library.sort ?? "watched";
   const flat = !!library.flat?.includes(sort);
-  const grouped = useMemo(() => groupSeries(unify(library.episodes, withCache(transfer.catalog ?? [], streaming), transfer.series ?? [], library.history)),
-    [library.episodes, transfer.catalog, transfer.series, library.history, streaming]);
+  const grouped = useMemo(() => groupSeries(unify(library.episodes, withCache(transfer.catalog ?? [], streaming), transfer.series ?? [], library.history, library.chosen)),
+    [library.episodes, transfer.catalog, transfer.series, library.history, library.chosen, streaming]);
   const series = useMemo(() => sortSeries(grouped, sort), [grouped, sort]);
   const titles = useMemo(() => new Map(grouped.map(s => [s.name, s.title])), [grouped]);
   // A series can take the PC's title while its page is open.
@@ -270,7 +273,7 @@ export function App() {
     <div className={library.dimAway === false ? "app no-dim" : "app"}>
       <Nav tab={tab} busy={!!transfer.active} update={!!update.version} change={t => { if (t === tab && t === "library") setSeriesName(null); setTab(t); }}/>
       {tab === "data" ? (
-        <DataPage titles={titles} link={link} backRef={pageBack} transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
+        <DataPage sync={sync} titles={titles} link={link} backRef={pageBack} transfer={transfer} storage={storage} folders={library.folders} scanning={library.scanning}
           refresh={refreshPc} resume={ids => download(ids, storage.destination)} forget={setConfirmForget}/>
       ) : tab === "settings" ? (
         <SettingsPage streaming={streaming} version={library.version} update={update.version} backRef={pageBack} dimAway={library.dimAway !== false}
@@ -357,9 +360,11 @@ export function App() {
         }}/></div>
       </Sheet>}
 
-      {editing && current && <Sheet title="Category on this device" onClose={() => setEditing(false)}>
-        <CategoryPicker series={current} categories={categories} save={value => {
+      {editing && current && <Sheet title={onPc(current) ? "Category" : "Category on this device"} onClose={() => setEditing(false)}>
+        <CategoryPicker series={current} shared={onPc(current)} categories={categories} save={value => {
           const names = new Set(current.episodes.flatMap(ep => ep.copies ?? [ep]).map(ep => ep.localSeries).filter(n => n != null));
+          // The name on the PC, for episodes without a copy here.
+          if (onPc(current)) names.add(current.name);
           for (const series of names) post({action: "assignCategory", series, category: value});
           setCategory("");
           setEditing(false);
@@ -398,7 +403,10 @@ export function App() {
   );
 }
 
-function CategoryPicker({ series, categories, save }: { series: Series; categories: string[]; save: (v: string) => void }) {
+/** Whether the paired PC has this series, so a category applies there too. */
+const onPc = (s: Series) => s.episodes.some(ep => ep.remote?.episodeId);
+
+function CategoryPicker({ series, shared, categories, save }: { series: Series; shared: boolean; categories: string[]; save: (v: string) => void }) {
   const [name, setName] = useState("");
   const current = series.next;
   return <>
@@ -406,9 +414,10 @@ function CategoryPicker({ series, categories, save }: { series: Series; categori
       <input maxLength={60} placeholder="New category" value={name} onChange={e => setName(e.target.value)}/>
       <button className="btn primary" disabled={!name.trim()}>Add</button>
     </form>
-    {["", ...new Set([...categories, "Uncategorised"])].map(value =>
+    {shared && <p className="sheet-note">Changes on your PC too.</p>}
+    {(shared ? categories : ["", ...new Set([...categories, "Uncategorised"])]).map(value =>
       <button className="track-row" key={value} onClick={() => save(value)}>
-        <span className="track-check">{(current.customCategory ? value === current.category : !value) && <IconCheck />}</span>
+        <span className="track-check">{(shared || current.customCategory ? value === current.category : !value) && <IconCheck />}</span>
         {value || "Automatic · Follow PC"}
       </button>)}
   </>;
@@ -642,7 +651,7 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
         <div className="series-hero" style={{ "--hue": seriesHue(series.title) } as React.CSSProperties}>
           <Poster name={series.title} art={series.episodes.find(ep => ep.art)?.art} poster={next.poster} pc={!!transfer.online} />
           <div className="hero-info">
-            {series.local ? <button className="category-edit" onClick={edit}>{next.category || "Uncategorised"} ▾</button> :
+            {series.local || onPc(series) ? <button className="category-edit" onClick={edit}>{next.category || "Uncategorised"} ▾</button> :
               <span className="muted">{next.category || "Uncategorised"}</span>}
             <h2>{series.title}</h2>
             <p className="muted">

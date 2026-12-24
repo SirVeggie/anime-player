@@ -7,6 +7,7 @@ mod files;
 mod http;
 mod relay;
 mod service;
+mod sync;
 mod transcode;
 #[cfg(test)]
 mod tests;
@@ -465,7 +466,7 @@ impl Host for App {
     }
 
     fn library_changed(&self) {
-        crate::library_ops::notify_library_changed(&self.0, "phone-removal");
+        crate::library_ops::notify_library_changed(&self.0, "phone");
     }
 
     fn phones_changed(&self) {

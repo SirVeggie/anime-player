@@ -68,7 +68,12 @@ export interface Track {
 
 export type History = Record<string, Pick<Episode, "position" | "duration" | "watched"> & { changedAt: number }>;
 
+/** ok, old (the PC app needs an update). A failed try reports nothing. */
+export interface SyncEvent { type: "sync"; state: "ok" | "old"; at: number }
+
 export interface LibraryEvent {
+  /** Categories picked for series by name. They win over the PC catalog until it has them. */
+  chosen?: Record<string, string>;
   history?: History;
   type: "library";
   categories?: string[];
@@ -170,6 +175,7 @@ export type NativeEvent =
   | LibraryEvent
   | PlayerEvent
   | { type: "closed"; id?: string; message?: string }
+  | SyncEvent
   | { type: "syncResult"; message: string }
   | { type: "error"; message: string }
   | { type: "back" };

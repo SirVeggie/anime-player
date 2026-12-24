@@ -102,7 +102,7 @@ export function StorageLocation({ l, isDefault, busy, forget }: { l: Location; i
       {l.status === "readonly" && <button className="btn primary" onClick={() => post({ action: "grantFolder", folder: l.id })}>Allow downloads here</button>}
       {usable && l.id !== "app" && <>
         <button className="btn" disabled={busy} onClick={() => post({ action: "syncProgress", folder: l.id })}>Sync progress</button>
-        <p>Exchange progress and categories with this folder. The latest change wins. Sync before unplugging.</p>
+        <p>Exchange progress and categories with this folder. The latest change wins. Sync before unplugging. Your paired PC doesn’t need this.</p>
       </>}
       {usable && !isDefault && <button className="btn" onClick={() => post({ action: "destination", id: l.id })}>Download here by default</button>}
       {usable && <Limits key={`${l.budget}/${l.reserve}`} l={l} busy={busy}/>}

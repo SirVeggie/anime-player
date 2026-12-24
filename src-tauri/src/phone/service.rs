@@ -19,6 +19,7 @@ use tokio_rustls::TlsAcceptor;
 use super::catalog::{self, Images};
 use super::files::{hex, random_hex, sha256};
 use super::http::{self, ReadError, Request, Response};
+use super::sync;
 
 const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
 const FIRST_REQUEST: Duration = Duration::from_secs(10);
@@ -29,6 +30,7 @@ const MAX_FAILURES: u32 = 5;
 const MAX_NAME: usize = 60;
 /// Requests that read files or the database at once. More wait their turn.
 const WORKERS: usize = 8;
+const SYNC: &str = "/pc/progress";
 const LAST_SEEN_STEP: i64 = 60;
 
 pub enum Detection {
@@ -240,7 +242,7 @@ impl Service {
         let mut buffer = Vec::new();
         let mut idle = FIRST_REQUEST;
         loop {
-            let (response, keep) = match http::read(&mut stream, &mut buffer, idle).await {
+            let (response, keep) = match http::read(&mut stream, &mut buffer, idle, |request| self.body_limit(request)).await {
                 Ok(request) => (self.answer(&request).await, request.keep_alive),
                 Err(ReadError::Refused(status)) => (Response::empty(status), false),
                 Err(ReadError::Closed) => break,
@@ -251,6 +253,11 @@ impl Service {
             idle = IDLE;
         }
         let _ = timeout(Duration::from_secs(2), stream.shutdown()).await;
+    }
+
+    /// Only a paired device may send more than a few bytes.
+    fn body_limit(self: &Arc<Self>, request: &Request) -> usize {
+        if request.path == SYNC && self.is_paired(request) { sync::MAX_BODY } else { http::MAX_BODY }
     }
 
     async fn answer(self: &Arc<Self>, request: &Request) -> Response {
@@ -370,8 +377,26 @@ impl Service {
                 return self.work(move |service| service.op_ed(&id, !get)).await;
             }
         }
+        if path == SYNC && post("sync") {
+            let body = request.body.clone();
+            return self.work(move |service| {
+                let Some((answer, changed)) = sync::apply(&service.database, &body)? else { return Ok(Response::empty(422)) };
+                if changed {
+                    service.host.library_changed();
+                }
+                Ok(Response::json(&answer))
+            }).await;
+        }
         if !get {
             return Some(Response::empty(403));
+        }
+        if let Some(known) = path.strip_prefix(SYNC).filter(|rest| rest.is_empty() || rest.starts_with('/')) {
+            let known = known.trim_start_matches('/').to_string();
+            return self.work(move |service| {
+                let (body, revision) = sync::state(&service.database)?;
+                let same = revision == known;
+                Ok(if same { Response::empty(204) } else { Response::ok("application/json", body) })
+            }).await;
         }
         if let Some(id) = path.strip_prefix("/pc/poster/") {
             let Some(file) = lock(&self.images).get(id).cloned() else { return Some(Response::empty(404)) };

@@ -17,6 +17,8 @@ private object Engine {
     external fun poll(handle: Long): Int
 }
 
+private const val PEEK = 5 * 60 * 1000L
+
 // A session belongs to one Surface, and can hand its engine to the next one there. All methods run on the same worker,
 // including teardown, so no native call can outlive the handle.
 internal class Playback(
@@ -33,6 +35,8 @@ internal class Playback(
     private var media: StreamMedia? = null
     private var subtitlesAdded = false
     private var initialPosition = 0.0
+    private var peeking = false
+    private var opened = 0L
     private var playlist: LocalPlaylist? = null
     private var ahead: ReadAhead? = null
     private var stream: PcStream? = null
@@ -100,6 +104,8 @@ internal class Playback(
         previous?.let(::take)
         val resume = start ?: library.resume(progressKey)
         initialPosition = resume
+        peeking = library.watched(progressKey)
+        opened = SystemClock.elapsedRealtime()
         paused = startPaused
         val video = if (remote == null) descriptor(library.uri(id)) else {
             val item = StreamMedia(store, PcLink.get(context), remote, if (original) 0 else store.quality)
@@ -248,6 +254,8 @@ internal class Playback(
 
     private fun save() {
         if (!changed) return
+        // A short look at a watched episode doesn't undo that, as on the desktop.
+        if (peeking && SystemClock.elapsedRealtime() - opened < PEEK && !OfflineSync.finished(position, duration)) return
         library.save(progressKey, position, duration)
         changed = false
         lastSave = SystemClock.elapsedRealtime()

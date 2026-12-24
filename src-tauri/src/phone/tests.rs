@@ -343,7 +343,7 @@ fn every_other_route_needs_a_current_device() {
     block_on(async {
         let mut client = f.paired().await;
         let id = client.get("library").await.json()[0]["id"].as_str().unwrap().to_string();
-        let paths = ["hello", "browse", "library", &format!("episode/{id}/0"), &format!("op-ed/{id}"), "nothing"];
+        let paths = ["hello", "browse", "library", "progress", &format!("episode/{id}/0"), &format!("op-ed/{id}"), "nothing"];
         let token = client.token.take().unwrap();
         for bad in [None, Some("1".repeat(64)), Some(String::new()), Some(hex(&sha256(token.as_bytes())))] {
             client.token = bad;
@@ -351,7 +351,7 @@ fn every_other_route_needs_a_current_device() {
                 assert_eq!(client.get(path).await.status, 401, "{path}");
             }
             // Nothing on the PC can change without a token.
-            for (path, action) in [(format!("removal/{id}"), "trash"), (format!("op-ed/{id}"), "detect")] {
+            for (path, action) in [(format!("removal/{id}"), "trash"), (format!("op-ed/{id}"), "detect"), ("progress".into(), "sync")] {
                 assert_eq!(client.call("POST", &path, &[("X-Anime-Action", action)], "").await.status, 401, "{path}");
             }
         }
@@ -414,6 +414,91 @@ fn series_carry_the_title_and_date_the_desktop_shows() {
             assert!(find("Unlinked").get("displayTitle").is_none());
             assert_eq!(find("Unlinked")["added"], 1_777_681_507_000i64);
         }
+    });
+}
+
+#[test]
+fn progress_and_categories_go_both_ways_and_the_newest_wins() {
+    let f = Fixture::new();
+    f.series(1, "Show");
+    f.series(2, "Other");
+    for (id, anime, number) in [(1, 1, 1.0), (2, 1, 2.0), (3, 2, 1.0)] {
+        f.episode(id, anime, &f.video(&format!("{id}.mkv"), b"video"), Some(number));
+    }
+    f.sql("UPDATE episodes SET watched=1,position_seconds=1440,duration_seconds=1440 WHERE id=1", []);
+    let row = |id: i64| -> (bool, f64, Option<String>) {
+        super::catalog::read(&f.phone.database).unwrap()
+            .query_row("SELECT watched,position_seconds,last_watched_at FROM episodes WHERE id=?", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+    };
+    let category = || -> String {
+        super::catalog::read(&f.phone.database).unwrap()
+            .query_row("SELECT c.name FROM anime a JOIN categories c ON c.id=a.category_id WHERE a.id=1", [], |r| r.get(0))
+            .unwrap()
+    };
+    block_on(async {
+        let mut client = f.paired().await;
+        let browse = client.get("browse").await.json();
+        let ids: Vec<String> = (1..4).map(|n| {
+            let file = browse["files"].as_array().unwrap().iter().find(|f| f["name"] == format!("{n}.mkv")).unwrap();
+            file["episodeId"].as_str().unwrap().to_string()
+        }).collect();
+        let show = ids[0].split('#').next().unwrap().to_string();
+
+        // Only what was ever played, under the ids that browse and drives use.
+        let first = client.get("progress").await;
+        let state = first.json();
+        assert_eq!(show, format!("{}:1", state["library"].as_str().unwrap()));
+        assert_eq!(state["episodes"].as_object().unwrap().len(), 1);
+        assert_eq!(state["episodes"][&ids[0]]["watched"], true);
+        assert_eq!(state["categories"], json!({}));
+        let stamp = state["episodes"][&ids[0]]["updated"].as_i64().unwrap();
+        let known = format!("progress/{}", &hex(&sha256(&first.body))[..16]);
+        assert_eq!(client.get(&known).await.status, 204, "unchanged");
+
+        let play = |updated: i64, position: f64, watched: bool| json!({"updated": updated, "position": position, "duration": 1440, "watched": watched});
+        let sync = [("X-Anime-Action", "sync")];
+        let body = json!({
+            "episodes": {&ids[0]: play(stamp - 1, 300.0, false), &ids[1]: play(stamp + 1, 0.0, true), &ids[2]: play(stamp - 5000, 300.0, false),
+                format!("{show}#99"): play(stamp, 0.0, true), "elsewhere:1#1": play(stamp, 0.0, true)},
+            "categories": {&show: {"updated": stamp, "name": "From the phone"}, "elsewhere:1": {"updated": stamp, "name": "No"}},
+        });
+        assert_eq!(client.call("POST", "progress", &[], &body.to_string()).await.status, 403);
+        let answer = client.call("POST", "progress", &sync, &body.to_string()).await.json();
+        assert_eq!(answer["episodes"].as_object().unwrap().len(), 3, "unknown episodes are left out");
+        assert_eq!(answer["episodes"][&ids[0]]["watched"], true, "older change loses");
+        assert!(row(1).0 && row(2).0 && row(2).2.is_some());
+        assert_eq!((row(3).0, row(3).1), (false, 300.0));
+        assert_eq!(answer["episodes"][&ids[2]]["updated"], stamp - 5000);
+        assert_eq!(category(), "From the phone");
+        assert_eq!(answer["categories"], json!({&show: {"updated": stamp, "name": "From the phone"}}));
+        assert_eq!(client.get(&known).await.status, 200);
+
+        // Sending it again changes nothing. A change on the PC then wins.
+        let before = client.get("progress").await.body;
+        client.call("POST", "progress", &sync, &body.to_string()).await;
+        assert_eq!(client.get("progress").await.body, before);
+        f.sql("UPDATE anime SET category_id=1 WHERE id=1", []);
+        client.call("POST", "progress", &sync, &body.to_string()).await;
+        assert_ne!(category(), "From the phone");
+
+        // A clock that runs ahead doesn't win forever.
+        let body = json!({"episodes": {&ids[1]: play(stamp + 86_400_000, 700.0, false)}});
+        let answer = client.call("POST", "progress", &sync, &body.to_string()).await.json();
+        assert!(answer["episodes"][&ids[1]]["updated"].as_i64().unwrap() < stamp + 60_000);
+        f.sql("UPDATE episodes SET position_seconds=800 WHERE id=2", []);
+        assert_eq!(client.get("progress").await.json()["episodes"][&ids[1]]["position"], 800.0);
+
+        for bad in [json!({"episodes": {&ids[1]: play(stamp, -1.0, false)}}), json!({"categories": {&show: {"updated": stamp, "name": " "}}}), json!([1])] {
+            assert_eq!(client.call("POST", "progress", &sync, &bad.to_string()).await.status, 422);
+        }
+        // Long bodies are for paired devices only.
+        let many: serde_json::Map<_, _> = (0..300).map(|n| (format!("{show}#{}", n + 1000), play(stamp, 90.0, false))).collect();
+        let long = json!({"episodes": many}).to_string();
+        assert!(long.len() > 4096);
+        assert_eq!(client.call("POST", "progress", &sync, &long).await.status, 200);
+        client.token = None;
+        assert_eq!(client.call("POST", "progress", &sync, &long).await.status, 413);
     });
 }
 

@@ -7,7 +7,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::{timeout, timeout_at, Instant};
 
 const MAX_HEAD: usize = 16 * 1024;
-const MAX_BODY: usize = 4 * 1024;
+pub const MAX_BODY: usize = 4 * 1024;
 /// From the first byte of a request to its last.
 const REQUEST_TIME: Duration = Duration::from_secs(10);
 /// For each 64 KiB, so a slow phone is fine and a vanished one isn't kept.
@@ -34,10 +34,12 @@ pub enum ReadError {
 }
 
 /// Reads one request. `buffer` keeps what follows it. `idle` bounds the wait for its first byte.
+/// `limit` says how long the body of a request may be, once its head is known.
 pub async fn read(
     stream: &mut (impl AsyncRead + Unpin),
     buffer: &mut Vec<u8>,
     idle: Duration,
+    limit: impl Fn(&Request) -> usize,
 ) -> Result<Request, ReadError> {
     if buffer.is_empty() {
         fill(stream, buffer, Instant::now() + idle).await?;
@@ -56,7 +58,7 @@ pub async fn read(
         return Err(ReadError::Refused(431));
     }
     let (mut request, length) = parse(&buffer[..end]).ok_or(ReadError::Refused(400))?;
-    if length > MAX_BODY {
+    if length > limit(&request) {
         return Err(ReadError::Refused(413));
     }
     while buffer.len() < end + length {
@@ -166,6 +168,7 @@ impl Response {
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        204 => "No Content",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",

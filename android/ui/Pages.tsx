@@ -1,5 +1,5 @@
 import { useEffect, useState, type MutableRefObject } from "react";
-import { post, type Streaming, type Folder, type LinkEvent, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
+import { post, type Streaming, type SyncEvent, type Folder, type LinkEvent, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
 import { Poster } from "./Collection";
 import { naturalCompare, size } from "./format";
 import { IconChevron, IconPlus, IconRefresh, IconTrash, IconLibrary, IconStorage, IconSettings } from "./Icons";
@@ -46,8 +46,8 @@ function savedSeries(files: NonNullable<Transfer["saved"]>) {
   })).sort((a, b) => b.bytes - a.bytes);
 }
 
-export function DataPage({ titles, link, backRef, transfer: t, storage, folders, scanning, refresh, resume, forget }: {
-  titles: Titles; link: LinkEvent; backRef: MutableRefObject<(() => boolean) | null>; transfer: Transfer; storage: StorageEvent; folders: Folder[]; scanning: boolean;
+export function DataPage({ sync, titles, link, backRef, transfer: t, storage, folders, scanning, refresh, resume, forget }: {
+  sync?: SyncEvent; titles: Titles; link: LinkEvent; backRef: MutableRefObject<(() => boolean) | null>; transfer: Transfer; storage: StorageEvent; folders: Folder[]; scanning: boolean;
   refresh: () => void; resume: (ids: string[]) => void; forget: (f: Folder) => void;
 }) {
   const [remove, setRemove] = useState<{ title: string; ids: string[] } | null>(null);
@@ -78,7 +78,7 @@ export function DataPage({ titles, link, backRef, transfer: t, storage, folders,
           </div>
         </>}
       </section>
-      <PcSection link={link} transfer={t} refresh={refresh} backRef={backRef}/>
+      <PcSection sync={sync} link={link} transfer={t} refresh={refresh} backRef={backRef}/>
       <section>
         <h2 className="section-title">Storage</h2>
         <ul className="folder-list">

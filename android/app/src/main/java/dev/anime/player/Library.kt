@@ -28,6 +28,8 @@ class Library internal constructor(private val context: Context, private val pos
 
     private val clocks = context.getSharedPreferences("category-clocks", Context.MODE_PRIVATE)
 
+    internal val network by lazy { NetworkMerge(db, overrides, clocks, timing) }
+
     fun syncProgress(folder: String): Int {
         val tree = checkNotNull(tree(folder)) { "Folder unavailable" }
         scan(setOf(folder))
@@ -267,7 +269,7 @@ class Library internal constructor(private val context: Context, private val pos
                     .put("customCategory", overrides.contains(series))
                     .put("id", c.getString(0)).put("title", title).put("series", c.getString(2))
                     .put("watched", if (c.isNull(11)) null else c.getInt(11) != 0).put("changedAt", c.getLong(5))
-                    .put("position", position).put("duration", c.getDouble(4)).put("updated", if (position == 0.0) 0L else c.getLong(5)))
+                    .put("position", position).put("duration", c.getDouble(4)).put("updated", if (position == 0.0 && c.getInt(11) == 0) 0L else c.getLong(5)))
             }
         }
         artwork?.sources = first.values.toMap()
@@ -280,7 +282,7 @@ class Library internal constructor(private val context: Context, private val pos
                 .put("duration", c.getDouble(2)).put("changedAt", c.getLong(3))
                 .put("watched", if (c.isNull(4)) null else c.getInt(4) != 0))
         }
-        return JSONObject().put("history", history).put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
+        return JSONObject().put("history", history).put("chosen", JSONObject(overrides.all.toMap())).put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
             .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true))
             .put("sort", categories.getString("sort", null)).put("flat", JSONArray(categories.getStringSet("flat", null).orEmpty())).put("folders", folders).put("episodes", episodes)
     }
@@ -386,7 +388,16 @@ class Library internal constructor(private val context: Context, private val pos
             }
         }
 
+    /** Whether an episode counts as watched. */
+    fun watched(id: String): Boolean =
+        db.rawQuery("SELECT position, duration, watched FROM progress WHERE id=?", arrayOf(progressId(id))).use { c ->
+            c.moveToFirst() && if (c.isNull(2)) OfflineSync.finished(c.getDouble(0), c.getDouble(1)) else c.getInt(2) != 0
+        }
+
     fun save(id: String, position: Double, duration: Double) {
+        // The first minute isn't progress. It only replaces what was there before.
+        if (persistedPosition(position, duration) == 0.0 &&
+            db.rawQuery("SELECT 1 FROM progress WHERE id=?", arrayOf(progressId(id))).use { it.count == 0 }) return
         db.insertWithOnConflict("progress", null, ContentValues().apply {
             put("id", progressId(id)); put("position", persistedPosition(position, duration)); put("duration", duration); put("updated", System.currentTimeMillis())
         }, SQLiteDatabase.CONFLICT_REPLACE)

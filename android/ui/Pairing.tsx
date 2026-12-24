@@ -1,5 +1,5 @@
 import { useEffect, useState, type MutableRefObject } from "react";
-import { post, type LinkEvent, type Transfer } from "./bridge";
+import { post, type LinkEvent, type SyncEvent, type Transfer } from "./bridge";
 import { IconRefresh } from "./Icons";
 
 type Back = MutableRefObject<(() => boolean) | null>;
@@ -22,7 +22,7 @@ export function PairDialog({ offer: o }: { offer: NonNullable<LinkEvent["offer"]
   </div>;
 }
 
-export function PcSection({ link, transfer: t, refresh, backRef }: { link: LinkEvent; transfer: Transfer; refresh: () => void; backRef: Back }) {
+export function PcSection({ sync, link, transfer: t, refresh, backRef }: { sync?: SyncEvent; link: LinkEvent; transfer: Transfer; refresh: () => void; backRef: Back }) {
   const [asking, setAsking] = useState(false);
   useEffect(() => {
     backRef.current = () => { if (asking) setAsking(false); return asking; };
@@ -49,6 +49,8 @@ export function PcSection({ link, transfer: t, refresh, backRef }: { link: LinkE
         <small>{[!paired ? "Not paired any more" : t.loading ? "Connecting…" : connected ? way : "Not connected", library].filter(Boolean).join(" · ")}</small></span>
       {paired && <button className="icon-btn" aria-label="Refresh PC library" disabled={!!t.active || !!t.loading} onClick={refresh}><IconRefresh/></button>}
     </div>
+    {paired && <p className="sheet-note">{sync?.state === "old" ? "Update Kinokoi on the PC to sync progress and categories." :
+      `Progress and categories sync by themselves.${sync ? ` Last synced ${new Date(sync.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : ""}`}</p>}
     {!paired && <p className="sheet-note">{link.state === "removed" ? `${link.name} removed this device.` : "Kinokoi can’t read the saved pairing any more."} To
       pair again, open Settings, Device access on the PC and choose Pair a device. Scan the code, or copy the link here and paste it.</p>}
     <div className="sheet-actions">

@@ -125,7 +125,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private val linkChanged: () -> Unit = { emit(link.state()) }
     // What is reachable changes with the network. Playback and downloads aren't disturbed for it.
     private val networkChanged: () -> Unit = {
-        runOnUiThread { if (!isDestroyed && ready && link.paired && !downloading && !watching) refreshPc() }
+        runOnUiThread {
+            if (!isDestroyed && ready && link.paired) {
+                if (!downloading && !watching) refreshPc()
+                syncPc()
+            }
+        }
     }
     private var linkError: String? = null
 
@@ -168,6 +173,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
     }
 
+    private val sync by lazy {
+        // Library work happens on its own thread, network work on the sync's.
+        fun <T> onWorker(action: () -> T): T = try { worker.submit(action).get() }
+            catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+        NetworkSync(link::request,
+            exchange = { pc -> onWorker { library.network.exchange(pc, pcLibrary).also { if (it.changed) snapshot() } } },
+            accept = { sent, answer -> onWorker { if (library.network.accept(sent, answer, pcLibrary)) snapshot() } },
+            report = { emit(JSONObject().put("type", "sync").put("state", it).put("at", System.currentTimeMillis())) })
+    }
+
+    private fun syncPc() { if (ready && link.paired) sync.start() }
+
     private fun refreshPc() = transfers.value.handle(JSONObject().put("action", "pc").put("quiet", true))
 
     private fun pair(id: Int) {
@@ -187,6 +204,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun forgetPc() {
         transfers.value.forgetPc()
         enqueue { pcLibrary = null }
+        sync.forget()
     }
 
     private fun emitUpdate() = emit(JSONObject().put("type", "update").put("version", updater.available).put("hidden", updater.hidden))
@@ -366,6 +384,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 pcLibrary = data
                 library.updateCategories(data)
                 snapshot(cachePosters = true)
+                syncPc()
             }
         }, restoreIndex = { items ->
             enqueue {
@@ -451,6 +470,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             "assignCategory" -> enqueue {
                 library.assign(message.getString("series"), message.getString("category"))
                 snapshot()
+                syncPc()
             }
             "update" -> updater.check()
             "addFolder" -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -504,6 +524,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     requestedStart = message.optDouble("start").takeIf { it.isFinite() && it >= 0 }
                     startPaused = !granted
                     try { attach(previous) } finally { previous?.close() }
+                    if (previous != null) syncPc()
                 }
             }
             "close" -> {
@@ -514,6 +535,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     emit(Streaming.get(applicationContext).state())
                     event("closed")
                     snapshot()
+                    syncPc()
                 }
             }
             "volume" -> {
@@ -623,14 +645,20 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun onBackPressed() = event("back")
 
     // Broadcasts only arrive while running. Catch up after returning, for example from a file manager.
-    private var ready = false
+    @Volatile private var ready = false
     override fun onStart() {
         super.onStart()
-        if (ready) drivesChanged()
+        if (ready) {
+            drivesChanged()
+            syncPc()
+        }
     }
 
     override fun onPause() {
-        enqueue { startPaused = true; playback?.pause() }
+        enqueue {
+            startPaused = true
+            playback?.let { it.pause(); syncPc() }
+        }
         super.onPause()
     }
 
@@ -639,6 +667,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (link.listener === linkChanged) link.listener = null
         if (link.onNetwork === networkChanged) link.onNetwork = null
         if (transfers.isInitialized()) transfers.value.close()
+        sync.close()
         unregisterReceiver(noisy)
         unregisterReceiver(drives)
         audio.abandonAudioFocusRequest(focus)

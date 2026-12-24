@@ -66,6 +66,8 @@ the device was removed and has to pair again.
 | `GET /pc/stream/<id>/duration` | FFprobe duration in seconds as `{"seconds": 1440.0}`. |
 | `GET /pc/stream/<id>/<height>/<index>` | One eight-second MPEG-TS segment (the last may be shorter). Height is 480 or 720, index starts at zero. H.264 and the first audio track as stereo AAC. |
 | `GET /pc/stream/<id>/subtitles` | First subtitle track as ASS when convertible. Segments and subtitles use the original file version ID, the same SHA-256 response header as downloads and an 8 MiB cap. A changed video returns 409. An unavailable track or failed conversion returns 422. |
+| `GET /pc/progress` | `{"library", "episodes", "categories"}`: every episode that was ever played or reset and every series whose category was changed, keyed and shaped as in [the drive file](portable-format.md#offline-progress). `library` is the part of the ids before the first colon. `GET /pc/progress/<16 hex>` with the start of the SHA-256 of an earlier answer returns 204 if nothing changed. |
+| `POST /pc/progress` | With `X-Anime-Action: sync` and `{"episodes", "categories"}`, at most 256 KiB. The newest change of each entry wins. Returns what the PC has afterwards for every entry it knows. A time in the future counts as now. 422 if an entry is invalid. Older desktop apps return 404 for the `GET`. |
 | `GET` and `POST /pc/op-ed/…`, `/pc/removal/…` | The same. Every paired device may use them. |
 
 Addresses are numeric, `ipv4:port` or `[ipv6]:port` without a zone, at most 16, and never
@@ -73,7 +75,8 @@ loopback. The service ignores the `Host` header, since clients may send any valu
 Unpairing on the phone only forgets the PC. The PC's list still shows the device until
 someone removes it there.
 
-Reject requests with an `Origin` header. Bound request heads (16 KiB), bodies (4 KiB),
+Reject requests with an `Origin` header. Bound request heads (16 KiB), bodies (4 KiB
+except for `/pc/progress`),
 connections and time to first byte.
 
 ## Pairing
