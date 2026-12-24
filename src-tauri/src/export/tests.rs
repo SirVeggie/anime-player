@@ -571,3 +571,35 @@ fn ids_match_the_node_catalog() {
     }
     assert_eq!(checked, 6);
 }
+
+#[test]
+fn offline_sync_round_trip_and_rewatch() {
+    let f = Fixture::new();
+    f.show(1);
+    f.run(all(1), None);
+    f.sql("UPDATE episodes SET watched=1,position_seconds=1440 WHERE id=1", &[]);
+    let path = f.usb().join(".kinokoi-progress.json");
+    let sync = || assert_eq!(progress::sync(&f.db, &f.usb()).unwrap(), 1);
+    sync();
+    let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let series = f.load(1).unwrap().unwrap();
+    let ep = &mut data["episodes"][&series.episodes[0].id];
+    assert_eq!(ep["watched"], true);
+    let stamp = ep["updated"].as_i64().unwrap() + 1;
+    *ep = json!({"updated":stamp,"position":89,"duration":1440,"watched":false});
+    data["categories"][&series.id] = json!({"updated":stamp,"name":"Rewatch"});
+    fs::write(&path, data.to_string()).unwrap();
+    sync();
+    let after = f.load(1).unwrap().unwrap();
+    assert_eq!(after.category.as_deref(), Some("Rewatch"));
+    assert_eq!(after.episodes[0].position, 89.);
+    assert!(!after.episodes[0].watched);
+    f.run(all(1), None);
+    f.sql("UPDATE episodes SET watched=0,position_seconds=0,last_watched_at=NULL", &[]);
+    sync();
+    let out: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(out["episodes"][&series.episodes[0].id]["position"], 0.);
+    fs::write(&path, "broken").unwrap();
+    assert!(progress::sync(&f.db, &f.usb()).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "broken");
+}

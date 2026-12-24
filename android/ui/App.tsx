@@ -129,6 +129,7 @@ export function App() {
         }
         setSession(null);
         break;
+      case "syncResult": setToast(event.message); break;
       case "error":
         if (state.current.session) setSession((s) => (s ? { ...s, error: event.message } : s));
         else setToast(event.message);

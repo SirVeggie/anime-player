@@ -784,6 +784,7 @@ pub fn run() {
         op_ed::probe_video_duration_cmd,
         jobs::prepare_manual_op_ed_rematch_cmd,
         export::export_get_settings,
+        export::progress::sync_progress,
         export::export_set_destination,
         export::export_set_skip_watched,
         export::export_plan,

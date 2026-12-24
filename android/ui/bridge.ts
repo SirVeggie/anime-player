@@ -44,6 +44,8 @@ export interface Episode extends Details {
   available?: boolean;
   /** The PC file for this episode. */
   remote?: RemoteFile;
+  watched?: boolean;
+  changedAt?: number;
   /** Name parsed from local files, when the PC title replaced it. */
   localSeries?: string;
   /** Resume point from another copy or the PC, when newer than this copy's own. */
@@ -149,6 +151,7 @@ export type NativeEvent =
   | LibraryEvent
   | PlayerEvent
   | { type: "closed"; id?: string; message?: string }
+  | { type: "syncResult"; message: string }
   | { type: "error"; message: string }
   | { type: "back" };
 
@@ -176,6 +179,7 @@ export type NativeAction =
   | { action: "exit" }
   | { action: "addFolder" }
   | { action: "scan" }
+  | { action: "syncProgress"; folder: string }
   | { action: "play"; id: string; start?: number }
   | { action: "close" }
   | { action: "toggle" }

@@ -52,7 +52,7 @@ export function unify(local: Episode[], catalog: RemoteFile[], series: Details[]
     if (!f) return base;
     // Whichever device played it last decides where to continue.
     const progress = remoteProgress(f);
-    const newer = progress && (ep.updated === 0 || progress.updated > ep.updated) ? progress : null;
+    const newer = progress && (!(ep.changedAt || ep.updated) || progress.updated > (ep.changedAt || ep.updated)) ? { ...progress, watched: f.watched } : null;
     return { ...base, ...newer, remote: f, key: f.episodeId ?? ep.key };
   }), ...missing];
 }
@@ -75,6 +75,6 @@ export function mergeCopies(all: Episode[]): Episode[] {
     const latest = copies.reduce((a, b) => b.updated > a.updated ? b : a, shown);
     const start = latest === shown || latest.position === shown.position ? shown.start : latest.start ?? latest.position;
     return { ...shown, copies, remote: copies.find(c => c.remote)?.remote, start,
-      position: latest.position, duration: latest.duration || shown.duration, updated: latest.updated };
+      watched: latest.watched, position: latest.position, duration: latest.duration || shown.duration, updated: latest.updated };
   });
 }

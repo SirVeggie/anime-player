@@ -3,6 +3,7 @@
 mod catalog;
 mod copy;
 mod drive;
+pub(crate) mod progress;
 #[cfg(test)]
 mod tests;
 mod volume;

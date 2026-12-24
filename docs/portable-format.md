@@ -59,3 +59,19 @@ Never overwrite a video.
   and scan by filename instead. Drop segments with invalid times.
 - An entry without a file means nothing. A file without an entry still plays.
 - Copy the cover to local storage so it stays visible with the drive unplugged.
+
+## Offline progress
+
+For a personal drive, choose **Sync progress** beside the desktop export destination
+and on Android under **Data & Storage** in the expanded folder. Select the same
+library root on both. Sync after exporting, on arrival and before disconnecting.
+This exchanges playback and categories for exported episodes. It does not copy
+video or submit anything to AniList. Keep device clocks in sync.
+
+The root file `.kinokoi-progress.json` contains version 1, an `episodes` object
+keyed by episode ID and a `categories` object keyed by series ID. Episode values
+hold position and duration in seconds, watched (boolean) and updated (Unix
+milliseconds). Category values hold name and updated. The newest change wins
+independently for each entry, including rewinds and explicit resets. An absent
+entry makes no change. Re-exporting never replaces this file. Readers fall back
+to `.kinokoi-progress.tmp` when the final file is absent. The limit is 16 MiB.

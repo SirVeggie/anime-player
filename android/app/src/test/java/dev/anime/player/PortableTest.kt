@@ -123,6 +123,31 @@ class PortableTest {
         return event { it.optString("message").isNotEmpty() && !it.has("active") }.getString("message")
     }
 
+    @Test fun syncProgressAcrossDriveAndKeepNewerReset() {
+        val folder = library.add(drive.tree)
+        download(folder)
+        val ep = episodes().single()
+        library.save(ep.getString("id"), 422.0, 1440.0)
+        library.assign(ep.getString("series"), "Watching")
+        assertEquals(1, library.syncProgress(folder))
+        val file = File(anime, OfflineSync.FILE)
+        val data = JSONObject(file.readText())
+        val state = data.getJSONObject("episodes").getJSONObject(ep.getString("key"))
+        assertEquals(422.0, state.getDouble("position"), 0.01)
+        val stamp = state.getLong("updated") + 5000
+        state.put("updated", stamp).put("position", 0)
+        data.getJSONObject("categories").getJSONObject("lib:7").put("updated", stamp).put("name", "Later")
+        file.writeText(data.toString())
+        library.syncProgress(folder)
+        assertEquals(0.0, library.resume(ep.getString("id")), 0.01)
+        assertEquals("Later", episodes().single().getString("category"))
+        library.syncProgress(folder)
+        assertEquals(stamp, episodes().single().getLong("changedAt"))
+        file.writeText("broken")
+        assertTrue(runCatching { library.syncProgress(folder) }.isFailure)
+        assertEquals("broken", file.readText())
+    }
+
     @Test fun handCopiedSeasonsMatchThePc() {
         File(anime, "Copied").mkdirs()
         for (name in listOf("Show - 01.mkv", "Show S2 - 26.mkv", "Show S2 - 27.mkv")) File(anime, "Copied/$name").writeBytes(data)
@@ -135,6 +160,8 @@ class PortableTest {
         library.close()
         android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath("library.db").path, null, 0).use {
             it.execSQL("UPDATE episodes SET series='Show', title='S2E'||CAST(number AS INTEGER) WHERE season=2")
+            it.execSQL("DROP TABLE progress")
+            it.execSQL("CREATE TABLE progress(id TEXT PRIMARY KEY, position REAL NOT NULL, duration REAL NOT NULL, updated INTEGER NOT NULL)")
             it.version = 2
         }
         val upgraded = Library(context)

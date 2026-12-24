@@ -429,6 +429,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
             "sort" -> enqueue { library.setSort(message.getString("value")) }
             "flat" -> enqueue { library.setFlat(message.getString("sort"), message.getBoolean("enabled")) }
+            "syncProgress" -> enqueue {
+                val messageText = try {
+                    emit(JSONObject().put("type", "syncResult").put("message", "Syncing progress…"))
+                    val count = library.syncProgress(message.getString("folder"))
+                    "Synced progress and categories for $count episodes."
+                } catch (e: Exception) { "Sync failed. ${e.message.orEmpty()}" }
+                emit(JSONObject().put("type", "syncResult").put("message", messageText))
+                snapshot()
+            }
             "assignCategory" -> enqueue {
                 library.assign(message.getString("series"), message.getString("category"))
                 snapshot()

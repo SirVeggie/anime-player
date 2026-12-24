@@ -26,7 +26,16 @@ class Library internal constructor(private val context: Context, private val pos
     private val categories = context.getSharedPreferences("categories", Context.MODE_PRIVATE)
     private val overrides = context.getSharedPreferences("local-categories", Context.MODE_PRIVATE)
 
+    private val clocks = context.getSharedPreferences("category-clocks", Context.MODE_PRIVATE)
+
+    fun syncProgress(folder: String): Int {
+        val tree = checkNotNull(tree(folder)) { "Folder unavailable" }
+        scan(setOf(folder))
+        return OfflineSync(db, overrides, clocks).sync(tree, folder)
+    }
+
     fun assign(series: String, category: String) {
+        clocks.edit().putLong(series, System.currentTimeMillis()).apply()
         val edit = overrides.edit()
         if (category.isBlank()) edit.remove(series) else edit.putString(series, category.trim())
         edit.apply()
@@ -215,7 +224,7 @@ class Library internal constructor(private val context: Context, private val pos
         val episodes = JSONArray()
         val metadata = mutableMapOf<String, JSONObject>()
         db.rawQuery(
-            """SELECT e.id, e.title, e.series, IFNULL(p.position,0), IFNULL(p.duration,0), IFNULL(p.updated,0), e.uri, e.number, e.path, e.folder, e.key
+            """SELECT e.id, e.title, e.series, IFNULL(p.position,0), IFNULL(p.duration,0), IFNULL(p.updated,0), e.uri, e.number, e.path, e.folder, e.key, p.watched
                FROM episodes e LEFT JOIN progress p ON p.id = IFNULL(e.key, e.id)
                ORDER BY e.series COLLATE NOCASE, IFNULL(e.season,0), IFNULL(e.number,1e9), e.path COLLATE NOCASE""",
             null
@@ -257,6 +266,7 @@ class Library internal constructor(private val context: Context, private val pos
                     .put("category", overrides.getString(series, null) ?: details.optString("category", "Uncategorised"))
                     .put("customCategory", overrides.contains(series))
                     .put("id", c.getString(0)).put("title", title).put("series", c.getString(2))
+                    .put("watched", if (c.isNull(11)) null else c.getInt(11) != 0).put("changedAt", c.getLong(5))
                     .put("position", position).put("duration", c.getDouble(4)).put("updated", if (position == 0.0) 0L else c.getLong(5)))
             }
         }
@@ -355,17 +365,17 @@ class Library internal constructor(private val context: Context, private val pos
 
     /** Copies of one logical episode share progress. Carry over what was saved before it had a key. */
     private fun share(id: String, key: String) = db.execSQL(
-        "INSERT OR IGNORE INTO progress SELECT ?, position, duration, updated FROM progress WHERE id=?", arrayOf(key, id))
+        "INSERT OR IGNORE INTO progress SELECT ?, position, duration, updated, watched FROM progress WHERE id=?", arrayOf(key, id))
 
     private fun progressId(id: String): String =
         db.rawQuery("SELECT IFNULL(key,id) FROM episodes WHERE id=?", arrayOf(id)).use { if (it.moveToFirst()) it.getString(0) else id }
 
     /** Saved position in seconds, or 0. Returns 0 when the episode was effectively finished. */
     fun resume(id: String): Double =
-        db.rawQuery("SELECT position, duration FROM progress WHERE id=?", arrayOf(progressId(id))).use { c ->
+        db.rawQuery("SELECT position, duration, watched FROM progress WHERE id=?", arrayOf(progressId(id))).use { c ->
             if (!c.moveToFirst()) 0.0 else {
                 val pos = c.getDouble(0); val dur = c.getDouble(1)
-                if (dur > 0 && pos >= dur - 5) 0.0 else persistedPosition(pos, dur)
+                if (c.getInt(2) == 1 || dur > 0 && pos >= dur - 5) 0.0 else persistedPosition(pos, dur)
             }
         }
 
@@ -486,7 +496,7 @@ class Library internal constructor(private val context: Context, private val pos
         }
     }
 
-    private class Db(private val context: Context) : SQLiteOpenHelper(context, "library.db", null, 3) {
+    private class Db(private val context: Context) : SQLiteOpenHelper(context, "library.db", null, 4) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE folders (id TEXT PRIMARY KEY, uri TEXT NOT NULL UNIQUE, name TEXT NOT NULL)")
             db.execSQL(
@@ -496,12 +506,13 @@ class Library internal constructor(private val context: Context, private val pos
             db.execSQL("CREATE INDEX episodes_folder ON episodes(folder)")
             db.execSQL("CREATE TABLE subtitles (episode TEXT NOT NULL, name TEXT NOT NULL, uri TEXT NOT NULL)")
             db.execSQL("CREATE INDEX subtitles_episode ON subtitles(episode)")
-            db.execSQL("CREATE TABLE progress (id TEXT PRIMARY KEY, position REAL NOT NULL, duration REAL NOT NULL, updated INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE progress (id TEXT PRIMARY KEY, position REAL NOT NULL, duration REAL NOT NULL, updated INTEGER NOT NULL, watched INTEGER)")
         }
 
         override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
             if (old < 2) for (column in listOf("size INTEGER", "key TEXT", "source TEXT")) db.execSQL("ALTER TABLE episodes ADD COLUMN $column")
             if (old < 3) reparse(db)
+            if (old < 4) db.execSQL("ALTER TABLE progress ADD COLUMN watched INTEGER")
         }
 
         /** Seasons used to share one series name. Renames stored rows, including those on unplugged drives. */

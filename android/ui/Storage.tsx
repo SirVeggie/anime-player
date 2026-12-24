@@ -100,6 +100,10 @@ export function StorageLocation({ l, isDefault, busy, forget }: { l: Location; i
       <p>{size(l.used)} of {l.id === "app" ? "downloads" : "videos"} here{room == null ? "" : ` · Room for ${size(room)} more`}</p>
       {l.id === "app" && <p>Private to this app. File managers can’t see it, and uninstalling removes it.</p>}
       {l.status === "readonly" && <button className="btn primary" onClick={() => post({ action: "grantFolder", folder: l.id })}>Allow downloads here</button>}
+      {usable && l.id !== "app" && <>
+        <button className="btn" disabled={busy} onClick={() => post({ action: "syncProgress", folder: l.id })}>Sync progress</button>
+        <p>Exchange progress and categories with this folder. The latest change wins. Sync before unplugging.</p>
+      </>}
       {usable && !isDefault && <button className="btn" onClick={() => post({ action: "destination", id: l.id })}>Download here by default</button>}
       {usable && <Limits key={`${l.budget}/${l.reserve}`} l={l} busy={busy}/>}
     </div>}

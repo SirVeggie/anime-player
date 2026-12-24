@@ -27,7 +27,7 @@ export function progressOf(ep: Episode): number {
 
 /** Watched once within the last 3% (or 90 s) of the file, roughly the ED. */
 export function isWatched(ep: Episode): boolean {
-  return ep.duration > 0 && (ep.position / ep.duration > 0.97 || ep.duration - ep.position < Math.min(90, ep.duration * 0.1));
+  return ep.watched ?? (ep.duration > 0 && (ep.position / ep.duration > 0.97 || ep.duration - ep.position < Math.min(90, ep.duration * 0.1)));
 }
 
 export function isInProgress(ep: Episode): boolean {

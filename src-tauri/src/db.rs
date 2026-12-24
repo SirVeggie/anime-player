@@ -49,6 +49,7 @@ impl AppDatabase {
             conn.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
             ensure_schema_updates(conn)?;
             seed_defaults(conn)?;
+            crate::export::progress::install(conn).map_err(|e| e.to_string())?;
             Ok(())
         })
     }
