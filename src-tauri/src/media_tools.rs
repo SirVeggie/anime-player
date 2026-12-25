@@ -39,11 +39,16 @@ fn find_tool(name: &str, dev_dir: &str, setup_hint: &str) -> Result<PathBuf, Str
     if beside.is_file() {
         return Ok(beside);
     }
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dev = manifest.join("libs").join(dev_dir).join(&file_name);
-    if dev.is_file() {
-        return Ok(dev);
+    // Only in dev builds, so that releases don't carry the path they were built in.
+    #[cfg(debug_assertions)]
+    {
+        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("libs").join(dev_dir).join(&file_name);
+        if dev.is_file() {
+            return Ok(dev);
+        }
     }
+    #[cfg(not(debug_assertions))]
+    let _ = dev_dir;
     if let Some(on_path) = find_on_path(&file_name) {
         return Ok(on_path);
     }

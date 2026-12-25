@@ -6,10 +6,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(git describe --tags --exact-match --match 'v*') || { echo 'Tag this commit first, like v1.25.'; exit 1; }
 out=releases/linux-$version
-target=${CARGO_TARGET_DIR:-src-tauri/target}
+# A folder of its own, since the flags below would rebuild everything in the usual one each time.
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/src-tauri/target/publish}
+target=$CARGO_TARGET_DIR
+# Keeps this PC's folder names out of the program.
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
+export CFLAGS="-ffile-prefix-map=$PWD=/src -ffile-prefix-map=$HOME=/build"
+export CXXFLAGS=$CFLAGS
 npm run build
 cargo build --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol --locked
-: "${CEF_PATH:=$(find "$PWD/$target/release" "$PWD/$target/debug" -type d -name cef_linux_x86_64 | head -n 1)}"
+: "${CEF_PATH:=$(find "$target/release" src-tauri/target/{release,debug} -type d -name cef_linux_x86_64 2>/dev/null | head -n 1 | xargs -r realpath)}"
 needs=$(objdump -T "$target/release/anime-player" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
 [ "$(printf '%s\nGLIBC_2.39\n' "$needs" | sort -V | tail -n 1)" = GLIBC_2.39 ] || { echo "This build needs $needs. install.sh promises 2.39."; exit 1; }
 
