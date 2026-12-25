@@ -32,12 +32,6 @@ export const IconPause = ({ size }: { size?: number }) => (
     <rect x="14" y="5" width="4" height="14" rx="1.2" />
   </svg>
 );
-export const IconReplay = () => (
-  <Svg><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" /><text x="12" y="15.5" fontSize="7" fill="currentColor" stroke="none" textAnchor="middle" fontFamily="Roboto, sans-serif" fontWeight="700">10</text></Svg>
-);
-export const IconForward = () => (
-  <Svg><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /><text x="12" y="15.5" fontSize="7" fill="currentColor" stroke="none" textAnchor="middle" fontFamily="Roboto, sans-serif" fontWeight="700">10</text></Svg>
-);
 export const IconFast = () => (
   <Svg><path d="M4 6l8 6-8 6zM12 6l8 6-8 6z" fill="currentColor" /></Svg>
 );

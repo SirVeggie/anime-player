@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import { post, type Episode, type Segment, type PlayerEvent, type Streaming, type Track } from "./bridge";
 import { SkipOpEdIcon } from "../../src/components/Icons";
 import { formatTime } from "./format";
-import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconFast, IconForward, IconNext, IconPause, IconPlay, IconReplay, IconSubtitles } from "./Icons";
+import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconFast, IconNext, IconPause, IconPlay, IconSubtitles } from "./Icons";
 
 export interface PlayerSession {
   stream?: string;
@@ -19,7 +19,6 @@ export interface PlayerSession {
 
 const HIDE_AFTER_MS = 3500;
 const DOUBLE_TAP_MS = 280;
-const SKIP_SECONDS = 10;
 /** Holding a finger still this long near a side edge plays or rewinds at HOLD_RATE. */
 const HOLD_MS = 400;
 const HOLD_EDGE = 0.25;
@@ -30,6 +29,8 @@ export function Player(props: {
   session: PlayerSession;
   episode: Episode | null;
   series: string;
+  /** Seconds of one double tap. */
+  skip: number;
   autoSkip: boolean;
   setAutoSkip: (enabled: boolean) => void;
   /** Only for streams. */
@@ -56,7 +57,7 @@ export function Player(props: {
   /** A swipe on the video shows only the seek bar and the time. */
   const [swiping, setSwiping] = useState(false);
   const [pendingSeek, setPendingSeek] = useState<{ to: number; at: number } | null>(null);
-  const [flash, setFlash] = useState<{ side: "left" | "right"; key: number } | null>(null);
+  const [flash, setFlash] = useState<{ side: "left" | "right"; total: number; key: number } | null>(null);
   const [hold, setHold] = useState<"forward" | "back" | null>(null);
   const [, setTick] = useState(0);
 
@@ -151,7 +152,7 @@ export function Player(props: {
   };
 
   // Tap surface: single tap toggles controls; double tap on a side skips.
-  const lastTap = useRef<{ t: number; x: number } | null>(null);
+  const lastTap = useRef<{ t: number; side: string | null; chain?: boolean } | null>(null);
   const tapTimer = useRef<number | undefined>(undefined);
   const onSurfaceTap = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
@@ -159,14 +160,15 @@ export function Player(props: {
     const w = e.currentTarget.clientWidth;
     const side = e.clientX < w * 0.4 ? "left" : e.clientX > w * 0.6 ? "right" : null;
     const prev = lastTap.current;
-    if (prev && now - prev.t < DOUBLE_TAP_MS && side) {
+    if (side && prev && prev.side === side && now - prev.t < DOUBLE_TAP_MS) {
       window.clearTimeout(tapTimer.current);
-      lastTap.current = { t: now, x: e.clientX }; // allow chained taps
-      seekTo(position + (side === "left" ? -SKIP_SECONDS : SKIP_SECONDS));
-      setFlash({ side, key: now });
+      lastTap.current = { t: now, side, chain: true }; // each further tap adds to it
+      const total = prev.chain && flash?.side === side ? flash.total : 0;
+      seekTo(position + (side === "left" ? -props.skip : props.skip));
+      setFlash({ side, total: total + props.skip, key: now });
       return;
     }
-    lastTap.current = { t: now, x: e.clientX };
+    lastTap.current = { t: now, side };
     window.clearTimeout(tapTimer.current);
     tapTimer.current = window.setTimeout(() => {
       if (visible && !needed) setVisible(false);
@@ -224,6 +226,7 @@ export function Player(props: {
     g.from = position;
     window.clearTimeout(tapTimer.current);
     lastTap.current = null;
+    setFlash(null);
     setHold(side);
     setSwiping(true);
     if (side === "forward") return post({ action: "fast", enabled: true });
@@ -310,8 +313,7 @@ export function Player(props: {
 
       {flash && (
         <div key={flash.key} className={`skip-flash ${flash.side}`}>
-          {flash.side === "left" ? <IconReplay /> : <IconForward />}
-          <span>{flash.side === "left" ? "−" : "+"}{SKIP_SECONDS}s</span>
+          {flash.side === "left" ? "−" : "+"}{flash.total}s
         </div>
       )}
 

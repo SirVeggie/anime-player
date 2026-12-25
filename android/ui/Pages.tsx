@@ -155,8 +155,8 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
   </div>;
 }
 
-export function SettingsPage({ streaming, version, update, backRef, dimAway, setDimAway, rotate, setRotate, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
-  streaming: Streaming; version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; rotate: boolean; setRotate: (on: boolean) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
+export function SettingsPage({ streaming, version, update, backRef, dimAway, setDimAway, rotate, setRotate, skip, setSkip, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
+  streaming: Streaming; version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; rotate: boolean; setRotate: (on: boolean) => void; skip: number; setSkip: (seconds: number) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
 }) {
   const [notices, setNotices] = useState(false);
   useEffect(() => {
@@ -175,6 +175,12 @@ export function SettingsPage({ streaming, version, update, backRef, dimAway, set
         <h2 className="section-title">Playback</h2>
         <Check label="Auto-skip openings and endings" note="Also in the player. Applies to every series." on={autoSkip} change={setAutoSkip}/>
         <Check label="Force rotation" note="Turns the screen to landscape or portrait to match the video." on={rotate} change={setRotate}/>
+        <div className="skip-setting">
+          <span className="location-text"><span>Double-tap skip</span><small>Seconds for one double tap. Each extra tap adds as much again.</small></span>
+          <div className="presets" role="group" aria-label="Double-tap skip">
+            {[5, 10, 15, 20, 30].map(s => <button key={s} className="chip" aria-pressed={s === skip} onClick={() => setSkip(s)}>{s}s</button>)}
+          </div>
+        </div>
       </section>
       <StreamSettings state={streaming}/>
       <section>

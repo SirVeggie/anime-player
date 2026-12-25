@@ -59,6 +59,10 @@ class MainActivityTest {
         activity.turn(true)
         assertEquals("turned off", free, activity.requestedOrientation)
         library.setRotate(true)
+        assertEquals(10, library.skip)
+        library.setSkip(15)
+        assertEquals(15, Library(activity).run { skip.also { close() } })
+        library.setSkip(10)
         library.close()
         controller.pause().stop().destroy()
     }
@@ -70,7 +74,7 @@ class MainActivityTest {
             override fun pause() { calls += "pause" }
             override fun next() { calls += "next" }
             override fun previous() { calls += "previous" }
-            override fun skip(seconds: Double) { calls += "skip $seconds" }
+            override fun skip(direction: Int) { calls += "skip $direction" }
             override fun seek(seconds: Double) { calls += "seek $seconds" }
         })
         val next = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT)

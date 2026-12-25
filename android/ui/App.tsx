@@ -38,6 +38,7 @@ interface Library {
   autoSkip?: boolean;
   dimAway?: boolean;
   rotate?: boolean;
+  skip?: number;
   sort?: Sort;
   flat?: Sort[];
   version?: string;
@@ -133,7 +134,7 @@ export function App() {
         setUpdate(event);
         break;
       case "library":
-        setLibrary({ loaded: true, history: event.history, chosen: event.chosen, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, rotate: event.rotate, sort: event.sort, flat: event.flat, version: event.version });
+        setLibrary({ loaded: true, history: event.history, chosen: event.chosen, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, rotate: event.rotate, skip: event.skip, sort: event.sort, flat: event.flat, version: event.version });
         break;
       case "player":
         // Right after a quality change, the last events of the old stream can still arrive.
@@ -282,6 +283,7 @@ export function App() {
         session={session}
         episode={ep}
         series={playing?.title ?? ""}
+        skip={library.skip ?? 10}
         autoSkip={!!library.autoSkip}
         setAutoSkip={setAutoSkip}
         setQuality={session.stream ? setQuality : undefined}
@@ -310,6 +312,7 @@ export function App() {
           refresh={refreshPc} resume={(ids, location = storage.destination) => download(ids, location)} forget={setConfirmForget}/>
       ) : tab === "settings" ? (
         <SettingsPage streaming={streaming} version={library.version} update={update.version} backRef={pageBack} dimAway={library.dimAway !== false}
+          skip={library.skip ?? 10} setSkip={seconds => { setLibrary(l => ({ ...l, skip: seconds })); post({ action: "skip", seconds }); }}
           rotate={library.rotate !== false} setRotate={enabled => { setLibrary(l => ({ ...l, rotate: enabled })); post({ action: "rotate", enabled }); }}
           setDimAway={enabled => { setLibrary(l => ({ ...l, dimAway: enabled })); post({ action: "dimAway", enabled }); }} autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
           setSkipWatched={enabled => { setStorage(s => ({ ...s, skipWatched: enabled })); post({ action: "skipWatched", enabled }); }}/>

@@ -14,7 +14,8 @@ internal class MediaButtons(context: Context, private val handler: Handler) : Au
         fun pause()
         fun next()
         fun previous()
-        fun skip(seconds: Double)
+        /** 1 is forward, -1 is back. */
+        fun skip(direction: Int)
         fun seek(seconds: Double)
     }
 
@@ -32,8 +33,8 @@ internal class MediaButtons(context: Context, private val handler: Handler) : Au
             override fun onStop() = handler.pause()
             override fun onSkipToNext() = handler.next()
             override fun onSkipToPrevious() = handler.previous()
-            override fun onFastForward() = handler.skip(10.0)
-            override fun onRewind() = handler.skip(-10.0)
+            override fun onFastForward() = handler.skip(1)
+            override fun onRewind() = handler.skip(-1)
             override fun onSeekTo(pos: Long) = handler.seek(pos / 1000.0)
         })
         if (android.os.Build.VERSION.SDK_INT < 28) {

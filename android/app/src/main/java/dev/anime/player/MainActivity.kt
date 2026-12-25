@@ -49,7 +49,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             // The page knows which episodes are around this one.
             override fun next() = emit(JSONObject().put("type", "media").put("key", "next"))
             override fun previous() = emit(JSONObject().put("type", "media").put("key", "previous"))
-            override fun skip(seconds: Double) = enqueue { playback?.skip(seconds) }
+            override fun skip(direction: Int) = enqueue { playback?.skip(direction * library.skip.toDouble()) }
             override fun seek(seconds: Double) =
                 enqueue { playback?.control(JSONObject().put("action", "seek").put("seconds", seconds)) }
         })
@@ -503,6 +503,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             }
             "rotate" -> enqueue {
                 library.setRotate(message.getBoolean("enabled"))
+                snapshot()
+            }
+            "skip" -> enqueue {
+                library.setSkip(message.getInt("seconds"))
                 snapshot()
             }
             "sort" -> enqueue { library.setSort(message.getString("value")) }

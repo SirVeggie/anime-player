@@ -50,7 +50,7 @@ async function start() {
   let update = screen === "update" ? "0.7.0" : undefined, updateHidden = false;
   const online = !["offline", "unpaired", "removed", "empty"].includes(screen);
   const saved = new Map<string, NonNullable<Transfer["saved"]>[number]>();
-  let autoSkip = false, dimAway = true, rotate = true, sort: Sort = "watched";
+  let autoSkip = false, dimAway = true, rotate = true, skip = 10, sort: Sort = "watched";
   const flat = new Set<Sort>();
   const detected = new Set<string>([series[0].series]);
   const demoSegments = [{kind:"op",start:35,end:125},{kind:"ed",start:1320,end:1410}] as const;
@@ -91,7 +91,7 @@ async function start() {
       category:overrides.get(f.series) ?? info.category, customCategory:overrides.has(f.series),
       updated: progress.has(f.id) ? 10000 - catalog.indexOf(f) : 0 };
   });
-  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, chosen:Object.fromEntries(overrides), autoSkip, dimAway, rotate, sort, flat:[...flat], version:"0.0.0" });
+  const library = (scanning = false) => send({ type:"library", categories, episodes:episodes(), folders, scanning, chosen:Object.fromEntries(overrides), autoSkip, dimAway, rotate, skip, sort, flat:[...flat], version:"0.0.0" });
   let paused = false;
   const parts: DrivePartial[] = screen === "empty" ? [] : [{location:"usb",doc:"a",folder:series[1].series,bytes:310*1024**2,item:catalog.find(f => f.id === "1-9")},
     {location:"usb",doc:"b",folder:"Old Show",bytes:96*1024**2}];
@@ -175,6 +175,7 @@ async function start() {
       case "clearQueue": queue=[]; transfer(); break;
       case "stopDownloads": paused = true; frozen = false; transfer("Paused"); break;
       case "dimAway": dimAway = m.enabled; library(); break;
+      case "skip": skip = m.seconds; library(); break;
       case "rotate": rotate = m.enabled; library(); break;
       case "sort": sort = m.value; break;
       case "flat": if (m.enabled) flat.add(m.sort); else flat.delete(m.sort); break;

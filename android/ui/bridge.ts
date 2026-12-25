@@ -88,6 +88,8 @@ export interface LibraryEvent {
   dimAway?: boolean;
   /** Turn the screen to match the video. On unless turned off. */
   rotate?: boolean;
+  /** Seconds of one double tap in the player. */
+  skip?: number;
   sort?: Sort;
   /** Sorts that mix all categories on the All tab. */
   flat?: Sort[];
@@ -195,6 +197,7 @@ export type NativeAction =
   | { action: "removal"; id: string; token?: string }
   | { action: "deleteOriginals"; ids: string[] }
   | { action: "autoSkip" | "dimAway" | "rotate"; enabled: boolean }
+  | { action: "skip"; seconds: number }
   | { action: "sort"; value: Sort }
   | { action: "flat"; sort: Sort; enabled: boolean }
   | { action: "analysis"; id: string; start: boolean }
