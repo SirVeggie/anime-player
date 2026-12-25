@@ -361,7 +361,7 @@ test('the front page and its pictures', async t => {
   assert.equal((await fetch(url + '/art/constructor')).status, 404)
 })
 
-test('install.sh installs, updates only what changed, and removes itself', {skip: process.platform !== 'linux' || process.getuid() === 0}, async t => {
+test('install.sh installs, updates only what changed, and removes itself', {skip: process.platform !== 'linux' || process.getuid() === 0 || ['curl', 'xz'].some(tool => spawnSync(tool, ['--version']).error)}, async t => {
   const context = await setup(t)
   const {url, dir} = context
   const {file, announce, upload} = desktop(context)
