@@ -1,6 +1,6 @@
 # Kinokoi server
 
-Relay, Android releases and the install page. One Node program (22 or later) without
+Relay, the website, and the releases for Windows, Linux and Android. One Node program (22 or later) without
 dependencies. The contract is in [phone-link.md](../docs/phone-link.md).
 
 It listens on `127.0.0.1:47640` (`HOST`, `PORT`) behind a proxy that terminates TLS, passes
@@ -26,3 +26,13 @@ and stored as a digest, sign-ins last 90 days, and attempts are limited per addr
 base64url manifest and `X-Signature` its Ed25519 signature after the line `kinokoi release`.
 The server only knows the public key, and only accepts a higher version code. Phones still
 check the APK's own signature before they update.
+
+Desktop releases come from `scripts/publish-desktop.mjs`, signed with the same key.
+`PUT /desktop/windows.json` or `linux.json` announces one and answers with the files that are
+missing. `PUT /desktop/files/<sha256>` uploads each, with an `X-Signature` of the line
+`kinokoi file` and the hash. Announcing it again with every file present publishes it. The
+files of the current and the previous release are kept: about 800 MB for Windows and Linux,
+and 200 MB for the previous one, which shares most of them.
+
+`landing.mjs` is the front page, `art.mjs` its pictures as text (so that the server stays a
+set of `.mjs` files), and `install.mjs` the Linux installer at `/install.sh`.

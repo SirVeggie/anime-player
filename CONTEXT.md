@@ -262,11 +262,14 @@ view components. Per-screen UI lives in `src/components/`:
   latest tag appears). The same reminder state drives the Settings sidebar
   badge; Settings still shows download/restart. The **Updates** panel shows
   the portable `VERSION.txt` tag, checks
-  `https://github.com/SirVeggie/anime-player/releases/latest/download/manifest.json`,
-  downloads only files whose SHA256 changed into `<install>/_pending/`, then
+  `<site>/desktop/{windows,linux}.json`, verifies its Ed25519 signature with the
+  key in `updater.rs`, downloads only files whose SHA256 changed into `<install>/_pending/`, then
   restarts via `anime-player.exe --apply-update` (handled in `main.rs` before
   Tauri / single-instance). Large sidecars (`libmpv-2.dll`, ffmpeg, ffprobe)
-  are skipped when they already match. Download/apply are disabled in debug
+  are skipped when they already match. Linux releases are two archives, the app and
+  Chromium, whose hashes are kept in `<install>/.installed/`; copies that `install.sh`
+  didn't install get no updates. `KINOKOI_SITE` points the app at a test server. Version
+  `dev` is never offered an update. Download/apply are disabled in debug
   / `tauri dev` builds. `update.bat` uses the same manifest as a closed-app
   fallback. Discovery uses
   `watcher.rs` (`notify`) on every root folder: path-deduped events, ~2s quiet
@@ -711,8 +714,8 @@ view components. Per-screen UI lives in `src/components/`:
   deep-link and single-instance plugins support the AniList
   `anime-player://anilist-auth` OAuth callback (single-instance also restores a
   tray-hidden window).
-- Window: `productName = "Anime Player"`, 1280x800 default, min 800x600.
-  The app is shown as **Kinokoi**. `productName`, the identifier, binary name, deep-link
+- Window: 1280x800 default, min 800x600. The app is shown as **Kinokoi**, which is also
+  the Windows `productName`. The identifier, binary name, autostart entry, deep-link
   scheme and data paths keep the old name, because installs, autostart and updates depend on them.
 
 ## Video architecture: in-process libmpv via FFI
@@ -806,7 +809,7 @@ mpv load/init. Set `RUST_BACKTRACE=1` before launch for richer panic stacks.
   `docs/migrations.md`.
 - `src-tauri/src/watcher.rs`, `src-tauri/src/app_lifecycle.rs` — automatic
   file discovery watchers; tray / close-into-tray / launch-at-startup.
-- `src-tauri/src/updater.rs` — GitHub manifest check, hash-skip download,
+- `src-tauri/src/updater.rs` — signed manifest check, hash-skip download,
   and `--apply-update` restart helper.
 - `src-tauri/src/op_ed.rs`, `src-tauri/src/media_tools.rs` — OP/ED detection
   and shared ffmpeg/ffprobe helpers.

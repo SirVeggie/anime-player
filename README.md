@@ -1,6 +1,6 @@
-# Anime Player
+# Kinokoi
 
-Anime Player is a Windows and Linux desktop app for browsing and playing a local video library, with an Android app (Kinokoi) that can watch and download from it. It scans root folders recursively, groups matching filenames into titles and episodes, tracks local watch progress, and plays files through in-process **libmpv** so the UI and video behave like one app window.
+Kinokoi (Anime Player) is a Windows and Linux desktop app for browsing and playing a local video library, with an Android app (Kinokoi) that can watch and download from it. It scans root folders recursively, groups matching filenames into titles and episodes, tracks local watch progress, and plays files through in-process **libmpv** so the UI and video behave like one app window.
 
 ![Home screen](assets/screenshots/homescreen.png)
 ![Category view](assets/screenshots/category.png)
@@ -9,29 +9,17 @@ Anime Player is a Windows and Linux desktop app for browsing and playing a local
 
 ## Install and update
 
-These steps are for the pre-built Windows release. There is no pre-built Linux release yet. To build from source, see [Development: setup](#development-setup) below.
+Everything is at **[kinokoi.sirveggie.com](https://kinokoi.sirveggie.com)**.
 
-### First-time install
+- **Windows 10 and 11:** run the installer. Windows may warn about an unknown publisher, because the app isn't signed with a paid certificate.
+- **Linux (x86-64, glibc 2.39 or later):** `curl -fsSL https://kinokoi.sirveggie.com/install.sh | sh`, without sudo. It installs into `~/.local/lib/kinokoi`, adds Kinokoi to the app menu, and lists the packages your system still needs. Add `-s -- --uninstall` after `sh` to remove it and keep your library.
+- **Android 8 or later:** install the APK, then pair it, see [Device access](#device-access).
 
-1. Open [GitHub Releases](https://github.com/SirVeggie/anime-player/releases).
-2. Download the **versioned zip** `AnimePlayer-vX.X.zip`.
-   - The zip includes `anime-player.exe`, `libmpv-2.dll`, `ffmpeg.exe`, `ffprobe.exe`, `fpcalc.exe`, `update.bat`, and `_update.ps1`. You may delete the bundled ffmpeg/Chromaprint tools if you already have them on PATH (scrub thumbnails and OP/ED detection will use those instead).
-3. Extract the folder anywhere you like (the app is portable) and run `anime-player.exe`.
-4. Your library database and settings are stored in `data/` next to the executable, so you can move the whole folder later.
+On Windows the library database and settings are in `data/` next to the executable, and on Linux in `~/.local/share/anime-player/`. WebView2 is required on Windows; current systems already have it.
 
-WebView2 is required; it is already installed on most current Windows 10/11 systems.
+To update: Settings → **Updates** → **Update**, then **Restart now**. Only files that changed are downloaded, and each release's signature is checked first. On Windows you can also close the app and run `update.bat` beside it.
 
-### Updating
-
-From the app: Settings → **Updates** → **Update**, then **Restart now**. The app downloads only files whose contents changed (large tools such as `libmpv-2.dll` and ffmpeg are skipped when they already match). Startup can also notify you when a newer release is available.
-
-Or, with the app closed:
-
-1. In the same folder as `anime-player.exe`, double-click **`update.bat`**.
-   - Do not run `_update.ps1` directly; it is only used by `update.bat`.
-2. The script uses the same GitHub `manifest.json` and downloads only changed files.
-
-Download the **full zip** again when you are installing on a new PC.
+A portable Windows zip is on [GitHub Releases](https://github.com/SirVeggie/anime-player/releases). It updates itself the same way.
 
 ## Features
 
@@ -173,12 +161,6 @@ To build an installer:
 npm run tauri build
 ```
 
-To build and package the portable release folder/zip (includes `update.bat` for end users):
-
-```powershell
-npm run release
-```
-
 For a local-only portable build from the latest code (no git tag, zip, or publish artifacts):
 
 ```powershell
@@ -187,23 +169,18 @@ npm run portable
 
 Output goes to `releases/dev/` (`anime-player.exe`, `libmpv-2.dll`, `ffmpeg.exe`, `ffprobe.exe`, `fpcalc.exe`, `update.bat`, `_update.ps1`).
 
-When publishing a GitHub release, attach the versioned zip and `manifest.json`. Unchanged large binaries are uploaded once to the shared `binaries` prerelease under hash-named files.
+## Development: releases
 
-### Publishing to GitHub
+Windows and Linux share a version tag like `v1.25`. Both builds must come from the tagged commit.
 
-We use a local build + `gh` CLI workflow to publish releases.
+1. **Windows build:** `npm run release` on Windows. It tags the commit unless it has a tag, and writes the installer, the zip and `releases/AnimePlayer-vX.Y/`.
+2. **Linux build:** `npm run release:linux` on the same tag. It writes `releases/linux-vX.Y/`, and stops if the result needs a newer glibc than `install.sh` promises.
+3. **Notes:** `npm run release:notes` drafts `releases/NOTES-vX.Y.md` from the commits. Rewrite it for users.
+4. **Publish:** `npm run release:server -- windows vX.Y releases/NOTES-vX.Y.md`, and the same with `linux`. This signs the release with the publish key and uploads the files the server doesn't have. It can run on any system that has the build's files under `releases/`.
 
-**Prerequisites:**
-1. Install the [GitHub CLI (`gh`)](https://cli.github.com/).
-2. Authenticate: `gh auth login` with `repo` scope.
+`npm run release:publish` also puts the Windows release on GitHub, with the zip, and needs a signed-in [`gh`](https://cli.github.com/). Version 1.24 and older look for updates only there, so v1.25 has to be published on GitHub too.
 
-**Release Workflow (for Agents/Maintainers):**
-1. **Build:** Run `npm run release` to build the app and generate the versioned artifacts (`zip`, `manifest.json`) in the `releases/` directory. This also creates a local git tag.
-2. **Draft Notes:** Run `npm run release:notes` to generate a draft markdown file (`releases/NOTES-vX.Y.md`) from recent git commits.
-3. **Polish Notes:** Open the generated `NOTES-vX.Y.md` file and rewrite the bullet points into user-facing language (group fixes, remove noise).
-4. **Publish:** Run `npm run release:publish`. This will push the tag to origin, create the GitHub release using your notes, upload the zip and manifest, and add any new hash-named files to the `binaries` prerelease.
-
-*Note for Agents: If you are instructed to create a release, follow the above 4 steps. After running `release:notes`, present the draft to the user or polish the notes file before running `release:publish`.*
+The server side is described in [server/README.md](server/README.md) and [docs/phone-link.md](docs/phone-link.md#releases).
 
 ## Acknowledgements
 

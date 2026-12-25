@@ -108,3 +108,10 @@ They keep using what worked until it fails.
 `GET SITE/android/latest.json` returns `{"version","code","size","sha256"}` and
 `GET SITE/android/latest.apk` the matching file. Both use normal certificate validation.
 Android also requires the update to have the installed app's signing key.
+
+`GET SITE/desktop/windows.json` and `linux.json` return the desktop release: `version`,
+`notes`, `files` with `name`, `sha256`, `size` and `url`, and for Windows `setup`, the
+installer. The app reads all of that from `signed`, the exact manifest as base64url, after
+checking `signature`: Ed25519 over the line `kinokoi desktop` and the manifest. The key is
+in `updater.rs`. `linux.txt` is the same list for `install.sh`: the version, then
+`sha256 name url` lines. Files are at `SITE/desktop/files/<sha256>/<name>`.

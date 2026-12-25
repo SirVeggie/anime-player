@@ -1,13 +1,17 @@
 ---
-description: Create and publish a GitHub release when the user asks
+description: Create and publish a desktop release when the user asks
 alwaysApply: false
 ---
 
-# GitHub release workflow
+# Desktop release workflow
 
 When the user asks to **create**, **cut**, or **publish** a release, follow this
-local workflow. Do **not** add GitHub Actions; releases are built on Windows and
-published with the `gh` CLI.
+local workflow. Do **not** add GitHub Actions; releases are built on Windows and Linux.
+
+Updates come from the Kinokoi server: publish each system with
+`npm run release:server -- windows|linux <tag> releases/NOTES-<tag>.md` (README,
+"Development: releases"). The GitHub steps below are for the portable zip, and v1.25 needs
+them because older versions only look for updates there.
 
 ## Prerequisites
 
@@ -145,9 +149,8 @@ Each versioned GitHub release must include:
 - `AnimePlayer-<tag>.zip`
 - `manifest.json` (schema 1: version, notes, per-file name/sha256/size/url)
 
-The in-app updater and `update.bat` both fetch
-`releases/latest/download/manifest.json` and download only files whose SHA256
-does not match the local copy. Large unchanged files stay on the long-lived
+Version 1.24 and older fetch `releases/latest/download/manifest.json` and download only
+files whose SHA256 does not match the local copy. Later ones use the Kinokoi server. Large unchanged files stay on the long-lived
 `binaries` **prerelease** (hash-named assets; never clobber).
 
 The portable zip must include `update.bat`, `_update.ps1`, `libmpv-2.dll`,
@@ -156,6 +159,6 @@ ffmpeg/ffprobe, `fpcalc.exe`, and `VERSION.txt` (handled by
 
 ## Reference
 
-- User-facing steps: `README.md` → **Publishing to GitHub**
+- Steps: `README.md` → **Development: releases**
 - Scripts: `scripts/release-version.mjs`, `release-notes.mjs`,
   `publish-github-release.mjs`, `release-package.mjs`, `release-assets.mjs`
