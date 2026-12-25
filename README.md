@@ -1,6 +1,6 @@
 # Anime Player
 
-Anime Player is a Windows desktop app for browsing and playing a local video library. It scans root folders recursively, groups matching filenames into titles and episodes, tracks local watch progress, and plays files through in-process **libmpv** so the UI and video behave like one app window.
+Anime Player is a Windows and Linux desktop app for browsing and playing a local video library, with an Android app (Kinokoi) that can watch and download from it. It scans root folders recursively, groups matching filenames into titles and episodes, tracks local watch progress, and plays files through in-process **libmpv** so the UI and video behave like one app window.
 
 ![Home screen](assets/screenshots/homescreen.png)
 ![Category view](assets/screenshots/category.png)
@@ -9,7 +9,7 @@ Anime Player is a Windows desktop app for browsing and playing a local video lib
 
 ## Install and update
 
-These steps are for the pre-built Windows release. To build from source, see [Development: setup](#development-setup) below.
+These steps are for the pre-built Windows release. There is no pre-built Linux release yet. To build from source, see [Development: setup](#development-setup) below.
 
 ### First-time install
 
@@ -114,7 +114,9 @@ libmpv keyboard input is also enabled in the player area, so standard mpv bindin
 
 ## Development: setup
 
-These steps are for building Anime Player from source, not for installing a release download.
+These steps are for building Anime Player from source, not for installing a release download. Windows and Linux build from the same branch. For the Android app, see `android/`.
+
+### Windows
 
 Prerequisites:
 
@@ -137,7 +139,27 @@ You do not need a separate `mpv.exe` install. The setup script downloads `libmpv
 
 Scrub-preview thumbnails use `ffmpeg.exe` and `ffprobe.exe` from `npm run setup:ffmpeg` (stored under `src-tauri/libs/ffmpeg/`, also gitignored). OP/ED detection uses Chromaprint `fpcalc.exe` from `npm run setup:chromaprint` (stored under `src-tauri/libs/chromaprint/`). Portable releases ship these tools beside the exe; you can remove them and rely on PATH instead.
 
-## Development: run and release builds
+### Linux
+
+Prerequisites:
+
+1. Node.js 18+ and Rust stable.
+2. A C++ compiler, CMake and Ninja, for the Chromium (CEF) wrapper.
+3. libmpv with its development files (`mpv.pc`), and GTK 4.
+4. `ffmpeg`, `ffprobe` and Chromaprint's `fpcalc` on PATH for thumbnails and OP/ED detection.
+
+On Arch: `sudo pacman -S --needed nodejs npm rust base-devel cmake ninja mpv gtk4 ffmpeg chromaprint`
+
+```bash
+npm install
+npm run build
+cargo build --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol
+CEF_PATH="$PWD/$(find src-tauri/target -type d -name cef_linux_x86_64 | head -n1)" scripts/linux-cef-run.sh
+```
+
+The first build downloads CEF. The app needs CEF's files beside it, and the last command puts them into `src-tauri/target/cef-run/` and starts it from there.
+
+## Development: run and release builds (Windows)
 
 ```powershell
 npm run tauri dev
@@ -189,7 +211,7 @@ Special thanks to [FengZeng/soia](https://github.com/FengZeng/soia) and its auth
 
 ## Development notes
 
-The frontend is React + TypeScript under `src/`. The backend is Rust/Tauri under `src-tauri/`. Playback is handled by libmpv loaded in the Tauri process and rendered into the main window via DirectComposition; see `CONTEXT.md` for the detailed architecture notes.
+The frontend is React + TypeScript under `src/`. The backend is Rust/Tauri under `src-tauri/`. Playback is handled by libmpv loaded in the Tauri process and rendered into the main window, on Windows via DirectComposition behind WebView2 and on Linux via OpenGL under offscreen CEF. Code for one system sits behind `cfg(windows)` or `cfg(target_os = "linux")`, and `tauri.windows.conf.json` and `tauri.linux.conf.json` hold what differs in the app's config. See `CONTEXT.md` for the detailed architecture notes.
 
 Useful checks:
 
