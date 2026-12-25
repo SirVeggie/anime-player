@@ -1,6 +1,8 @@
 # Do not run this file directly — use update.bat in the same folder.
 
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell downloads many times slower while it draws its progress bar.
+$ProgressPreference = 'SilentlyContinue'
 
 $ManifestUrl = 'https://kinokoi.sirveggie.com/desktop/windows.json'
 $InstallDir = $PSScriptRoot
@@ -113,7 +115,7 @@ if ($needed.Count -eq 0 -and $localVersion -eq $tag) {
 }
 
 if ($needed.Count -eq 0) {
-  Set-Content -LiteralPath $VersionPath -Value $tag -NoNewline -Encoding utf8
+  Set-Content -LiteralPath $VersionPath -Value $tag -NoNewline -Encoding ascii
   Write-Info "Already have the $tag files. Updated VERSION.txt."
   exit 0
 }
@@ -142,7 +144,7 @@ try {
     $dest = Join-Path $InstallDir $file.Name
     Copy-Item -LiteralPath $source -Destination $dest -Force
   }
-  Set-Content -LiteralPath $VersionPath -Value $tag -NoNewline -Encoding utf8
+  Set-Content -LiteralPath $VersionPath -Value $tag -NoNewline -Encoding ascii
 } catch {
   Write-Err "Update failed: $($_.Exception.Message)"
   if (Test-Path -LiteralPath $PendingDir) {

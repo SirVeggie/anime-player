@@ -239,7 +239,8 @@ fn read_local_version() -> Result<Option<String>, String> {
         return Ok(None);
     }
     let text = fs::read_to_string(&path).map_err(|e| format!("failed to read {VERSION_FILE}: {e}"))?;
-    let version = text.trim();
+    // update.bat of 1.24 and older starts the file with a byte order mark.
+    let version = text.trim_start_matches('\u{feff}').trim();
     if version.is_empty() {
         Ok(None)
     } else {

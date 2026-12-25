@@ -17,7 +17,7 @@ Everything is at **[kinokoi.sirveggie.com](https://kinokoi.sirveggie.com)**.
 
 On Windows the library database and settings are in `data/` next to the executable, and on Linux in `~/.local/share/anime-player/`. WebView2 is required on Windows; current systems already have it.
 
-To update: Settings → **Updates** → **Update**, then **Restart now**. Only files that changed are downloaded, and each release's signature is checked first. On Windows you can also close the app and run `update.bat` beside it.
+To update: Settings → **Updates** → **Update**, then **Restart now**. Only files that changed are downloaded, and the app checks each release's signature first. On Windows you can also close the app and run `update.bat` beside it.
 
 A portable Windows zip is on [GitHub Releases](https://github.com/SirVeggie/anime-player/releases). It updates itself the same way.
 
