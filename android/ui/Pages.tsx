@@ -175,12 +175,7 @@ export function SettingsPage({ streaming, version, update, backRef, dimAway, set
         <h2 className="section-title">Playback</h2>
         <Check label="Auto-skip openings and endings" note="Also in the player. Applies to every series." on={autoSkip} change={setAutoSkip}/>
         <Check label="Force rotation" note="Turns the screen to landscape or portrait to match the video." on={rotate} change={setRotate}/>
-        <div className="skip-setting">
-          <span className="location-text"><span>Double-tap skip</span><small>Seconds for one double tap. Each extra tap adds as much again.</small></span>
-          <div className="presets" role="group" aria-label="Double-tap skip">
-            {[5, 10, 15, 20, 30].map(s => <button key={s} className="chip" aria-pressed={s === skip} onClick={() => setSkip(s)}>{s}s</button>)}
-          </div>
-        </div>
+        <SkipSetting value={skip} change={setSkip}/>
       </section>
       <StreamSettings state={streaming}/>
       <section>
@@ -203,6 +198,17 @@ export function SettingsPage({ streaming, version, update, backRef, dimAway, set
 export function Check({ label, note, on, change }: { label: string; note: string; on: boolean; change: (on: boolean) => void }) {
   return <label className="check-row"><span className="location-text"><span>{label}</span><small>{note}</small></span>
     <input type="checkbox" role="switch" checked={on} onChange={e => change(e.target.checked)}/></label>;
+}
+
+function SkipSetting({ value, change }: { value: number; change: (seconds: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  return <form className="stream-limit" onSubmit={e => { e.preventDefault(); change(+text); (document.activeElement as HTMLElement | null)?.blur(); }}>
+    <label className="location-text"><span>Double-tap skip (seconds)</span>
+      <small>Each extra tap adds as much again.</small></label>
+    <input type="number" inputMode="numeric" aria-label="Double-tap skip in seconds" min="1" max="600" required value={text} onChange={e => setText(e.target.value)}/>
+    {+text !== value && <button className="btn">Save</button>}
+  </form>;
 }
 
 function StreamSettings({ state }: { state: Streaming }) {

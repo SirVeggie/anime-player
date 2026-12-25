@@ -64,7 +64,7 @@ class Library internal constructor(private val context: Context, private val pos
     /** Seconds of one double tap in the player. */
     val skip get() = categories.getInt("skip", 10)
     fun setSkip(seconds: Int) {
-        categories.edit().putInt("skip", seconds.coerceIn(1, 120)).apply()
+        categories.edit().putInt("skip", seconds.coerceIn(1, 600)).apply()
     }
 
     /** The order of the library grid, as named in android/ui/sort.ts. */

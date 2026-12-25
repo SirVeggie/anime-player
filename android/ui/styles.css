@@ -866,7 +866,6 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
 .notices p + p { margin-top: 8px; }
 .notices a { color: var(--focus-color); }
 
-.skip-setting .presets { display: flex; padding: 0; }
 .stream-settings .presets { display: flex; padding: 0; margin: 8px 0; }
 .stream-settings p { margin: 8px 0 14px; line-height: 1.45; }
 .stream-limit { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
@@ -893,5 +892,3 @@ input[role=switch]:focus-visible { outline: 2px solid var(--focus-color); outlin
   .has-bar .scroll { padding-top: 52px; }
 }
 @media (prefers-reduced-motion: reduce) { .browse .categories { transition: none; } }
-
-.skip-setting { display: grid; gap: 10px; margin-top: 12px; }
