@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import { post, type Episode, type Segment, type PlayerEvent, type Streaming, type Track } from "./bridge";
 import { SkipOpEdIcon } from "../../src/components/Icons";
 import { formatTime } from "./format";
-import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconForward, IconNext, IconPause, IconPlay, IconReplay, IconSubtitles } from "./Icons";
+import { IconInfo, IconAudio, IconBack, IconCheck, IconClose, IconFast, IconForward, IconNext, IconPause, IconPlay, IconReplay, IconSubtitles } from "./Icons";
 
 export interface PlayerSession {
   stream?: string;
@@ -20,6 +20,10 @@ export interface PlayerSession {
 const HIDE_AFTER_MS = 3500;
 const DOUBLE_TAP_MS = 280;
 const SKIP_SECONDS = 10;
+/** Holding a finger still this long near a side edge plays or rewinds at HOLD_RATE. */
+const HOLD_MS = 400;
+const HOLD_EDGE = 0.25;
+const HOLD_RATE = 2;
 const SKIP_PROMPT_MS = 5000;
 
 export function Player(props: {
@@ -53,11 +57,13 @@ export function Player(props: {
   const [swiping, setSwiping] = useState(false);
   const [pendingSeek, setPendingSeek] = useState<{ to: number; at: number } | null>(null);
   const [flash, setFlash] = useState<{ side: "left" | "right"; key: number } | null>(null);
+  const [hold, setHold] = useState<"forward" | "back" | null>(null);
   const [, setTick] = useState(0);
 
   // Live position: interpolate between native updates while playing.
-  let position = st ? st.position + (st.paused ? 0 : (performance.now() - session.receivedAt) / 1000) : episode?.position ?? 0;
-  if (pendingSeek) position = pendingSeek.to + (paused ? 0 : (performance.now() - pendingSeek.at) / 1000);
+  const rate = hold === "forward" ? HOLD_RATE : 1;
+  let position = st ? st.position + (st.paused ? 0 : rate * (performance.now() - session.receivedAt) / 1000) : episode?.position ?? 0;
+  if (pendingSeek) position = pendingSeek.to + (paused ? 0 : rate * (performance.now() - pendingSeek.at) / 1000);
   if (duration > 0) position = Math.min(position, duration);
   const quality = st?.quality ?? session.quality;
   const shown = scrub ?? position;
@@ -187,7 +193,7 @@ export function Player(props: {
 
   const lastPreview = useRef(-Infinity);
   const original = useRef<number | null>(null);
-  const preview = (seconds: number | null) => {
+  const preview = (seconds: number | null, exact?: boolean) => {
     setScrub(seconds);
     if (seconds === null) {
       if (original.current !== null) seekTo(original.current);
@@ -198,7 +204,7 @@ export function Player(props: {
     const now = performance.now();
     if (now - lastPreview.current >= 85) {
       lastPreview.current = now;
-      post({ action: "preview", seconds });
+      post({ action: "preview", seconds, exact });
     }
   };
   const commit = (seconds: number) => {
@@ -207,9 +213,40 @@ export function Player(props: {
     seekTo(seconds);
   };
   const gesture = useRef<{
-    id: number; x: number; y: number; from: number; target: number; axis?: "x" | "y";
+    id: number; x: number; y: number; from: number; target: number; axis?: "x" | "y" | "hold";
   } | null>(null);
-  useEffect(() => () => window.clearTimeout(tapTimer.current), []);
+  // Doubles as the wait before a hold and as its rewind clock.
+  const holdTimer = useRef<number | undefined>(undefined);
+  const holdBegin = (side: "forward" | "back") => {
+    const g = gesture.current;
+    if (!g || g.axis) return;
+    g.axis = "hold";
+    g.from = position;
+    window.clearTimeout(tapTimer.current);
+    lastTap.current = null;
+    setHold(side);
+    setSwiping(true);
+    if (side === "forward") return post({ action: "fast", enabled: true });
+    const began = performance.now();
+    const step = () => {
+      g.target = Math.max(0, g.from - HOLD_RATE * (performance.now() - began) / 1000);
+      preview(g.target, true);
+    };
+    step();
+    holdTimer.current = window.setInterval(step, 100);
+  };
+  const holdLatest = useRef(holdBegin);
+  holdLatest.current = holdBegin;
+  const holdEnd = (target: number) => {
+    window.clearInterval(holdTimer.current);
+    setHold(null);
+    if (hold === "forward") post({ action: "fast", enabled: false });
+    else if (hold) commit(target);
+  };
+  useEffect(() => () => {
+    window.clearTimeout(tapTimer.current);
+    window.clearTimeout(holdTimer.current);
+  }, []);
 
   return (
     <div className={`player${swiping ? " swiping" : visible ? " controls-on" : ""}`}>
@@ -219,7 +256,13 @@ export function Player(props: {
           if (!e.isPrimary || original.current !== null) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           gesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: position, target: position };
+          window.clearTimeout(holdTimer.current);
+          const x = e.clientX / e.currentTarget.clientWidth;
+          const side = x > 1 - HOLD_EDGE ? "forward" : x < HOLD_EDGE ? "back" : null;
+          if (!side || session.error || duration <= 0 || (side === "forward" && st.ended)) return;
+          holdTimer.current = window.setTimeout(() => holdLatest.current(side), HOLD_MS);
         }}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerMove={(e) => {
           const g = gesture.current;
           if (!g || g.id !== e.pointerId) return;
@@ -229,6 +272,7 @@ export function Player(props: {
             if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
             g.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
             window.clearTimeout(tapTimer.current);
+            window.clearTimeout(holdTimer.current);
             lastTap.current = null;
           }
           if (g.axis === "x" && duration > 0) {
@@ -244,12 +288,16 @@ export function Player(props: {
           if (!g || g.id !== e.pointerId) return;
           gesture.current = null;
           setSwiping(false);
-          if (g.axis === "x") commit(g.target);
+          window.clearTimeout(holdTimer.current);
+          if (g.axis === "hold") holdEnd(g.target);
+          else if (g.axis === "x") commit(g.target);
           else if (!g.axis) onSurfaceTap(e);
         }}
         onPointerCancel={(e) => {
           if (gesture.current?.id !== e.pointerId) return;
-          if (gesture.current.axis === "x") preview(null);
+          window.clearTimeout(holdTimer.current);
+          if (gesture.current.axis === "hold") holdEnd(gesture.current.target);
+          else if (gesture.current.axis === "x") preview(null);
           setSwiping(false);
           gesture.current = null;
         }}
@@ -317,8 +365,11 @@ export function Player(props: {
         </div>
       )}
 
-      {scrub !== null && <div className="scrub-clock">{formatTime(scrub)}</div>}
-      {st && !session.error && scrub === null && (
+      {hold ? <div className={`hold-badge ${hold}`}>
+        {hold === "back" && <IconFast />}{HOLD_RATE}× · {formatTime(shown)}
+        {hold === "forward" && <IconFast />}
+      </div> : scrub !== null && <div className="scrub-clock">{formatTime(scrub)}</div>}
+      {st && !session.error && scrub === null && !hold && (
         <div className="player-center transport" onPointerDown={poke}>
           <button className="round-btn previous" aria-label="Previous episode" disabled={!props.onPrevious} onClick={props.onPrevious}>
             <IconNext />

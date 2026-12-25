@@ -600,8 +600,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                         .onFailure { Log.w("AnimePlayer", "Cannot change volume", it) }
                 }
             }
-            "toggle", "seek", "preview", "fit", "track" -> {
-                if (action == "toggle") audio.requestAudioFocus(focus)
+            "toggle", "seek", "preview", "fast", "fit", "track" -> {
+                if (action == "toggle" || (action == "fast" && message.getBoolean("enabled"))) audio.requestAudioFocus(focus)
                 enqueue { playback?.control(message) }
             }
             "exit" -> finish()

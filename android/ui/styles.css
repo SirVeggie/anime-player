@@ -547,7 +547,7 @@ h1, h2, h3, p { margin: 0; }
   width: min(100%, 460px);
   margin-bottom: 6px;
 }
-.skip-row button, .scrub-clock {
+.skip-row button, .scrub-clock, .hold-badge {
   font-variant-numeric: tabular-nums;
   background: rgba(15, 20, 30, 0.72);
   border: 1px solid rgba(255,255,255,0.12);
@@ -558,7 +558,7 @@ h1, h2, h3, p { margin: 0; }
   padding: 0;
 }
 .skip-row button:active { background: var(--progress-color); }
-.scrub-clock {
+.scrub-clock, .hold-badge {
   position: absolute;
   top: 24%;
   left: 50%;
@@ -569,6 +569,10 @@ h1, h2, h3, p { margin: 0; }
   font-size: 18px;
   pointer-events: none;
 }
+.hold-badge { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.hold-badge svg { width: 20px; height: 20px; animation: hold-pulse 0.8s ease-in-out infinite alternate; }
+.hold-badge.back svg { transform: scaleX(-1); }
+@keyframes hold-pulse { from { opacity: 0.45; } }
 @media (max-height: 360px) {
   .transport { bottom: 42px; }
   .skip-row { margin-bottom: 0; }

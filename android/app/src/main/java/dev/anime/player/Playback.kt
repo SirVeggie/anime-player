@@ -67,6 +67,8 @@ internal class Playback(
     private var previewing = false
     private var earlyEnds = 0
     private var resumeAfterSeek = false
+    /** Fast-forward started from a pause, which returns afterwards. */
+    private var pauseAfterFast = false
     private val preferences = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
     private var fill = preferences.getBoolean("fill", false)
 
@@ -103,6 +105,7 @@ internal class Playback(
         previous.handle = 0
         retired += previous.files
         previous.files.clear()
+        command("set", "speed", "1")
         command("set", "aid", "auto")
         command("set", "sid", "auto")
     }
@@ -141,6 +144,7 @@ internal class Playback(
         resumeAfterSeek = false
         paused = true
         if (loaded) {
+            command("set", "speed", "1")
             command("set", "pause", "yes")
             tick()
             save()
@@ -174,8 +178,17 @@ internal class Playback(
                     command("set", "pause", "yes")
                 }
                 val target = message.getDouble("seconds").coerceIn(0.0, duration)
-                command("seek", target.toString(), "absolute+keyframes")
+                if (!message.optBoolean("exact")) command("seek", target.toString(), "absolute+keyframes")
+                // Rewinding: let every picture appear before asking for the next one.
+                else if (read("seeking") != "yes") command("seek", target.toString(), "absolute+exact")
                 return
+            }
+            "fast" -> {
+                val enabled = message.getBoolean("enabled")
+                if (enabled) pauseAfterFast = paused
+                command("set", "speed", if (enabled) "2" else "1")
+                if (pauseAfterFast) command("set", "pause", if (enabled) "no" else "yes")
+                if (!enabled) pauseAfterFast = false
             }
             "seek" -> {
                 val target = message.getDouble("seconds").coerceIn(0.0, duration)

@@ -222,7 +222,11 @@ export type NativeAction =
   | { action: "toggle" }
   | { action: "fit" }
   | { action: "volume"; begin: boolean; delta: number }
-  | { action: "seek" | "preview"; seconds: number }
+  | { action: "seek"; seconds: number }
+  /** Exact is for rewinding, where every picture counts. */
+  | { action: "preview"; seconds: number; exact?: boolean }
+  /** Double speed while a finger is held. */
+  | { action: "fast"; enabled: boolean }
   | { action: "track"; type: "audio" | "sub"; id: number }
   | { action: "forget"; id: string };
 

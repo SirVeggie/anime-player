@@ -229,6 +229,7 @@ async function start() {
       }
       case "close": player = undefined; document.documentElement.style.background = ""; send({type:"closed"}); library(); break;
       case "toggle": if (player) { player.paused = !player.paused; updatePlayer(); } break;
+      case "fast": break;
       case "seek": case "preview": if (player) { player.position = m.seconds; updatePlayer(); } break;
       case "track": if (player) { player.tracks.forEach(t => { if (t.type === m.type) t.selected = t.id === m.id; }); updatePlayer(); } break;
       case "fit": if (player) { player.fill = !player.fill; document.documentElement.style.backgroundSize = player.fill ? "cover" : "contain"; updatePlayer(); } break;

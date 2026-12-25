@@ -38,6 +38,9 @@ export const IconReplay = () => (
 export const IconForward = () => (
   <Svg><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /><text x="12" y="15.5" fontSize="7" fill="currentColor" stroke="none" textAnchor="middle" fontFamily="Roboto, sans-serif" fontWeight="700">10</text></Svg>
 );
+export const IconFast = () => (
+  <Svg><path d="M4 6l8 6-8 6zM12 6l8 6-8 6z" fill="currentColor" /></Svg>
+);
 export const IconSubtitles = () => (
   <Svg><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 13h4M13 13h4M7 16h7" /></Svg>
 );
