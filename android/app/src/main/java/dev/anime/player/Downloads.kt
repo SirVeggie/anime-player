@@ -68,18 +68,51 @@ internal fun downloadTo(input: FileChannel, out: FileChannel, size: Long, digest
 internal fun available(free: Long, reserve: Long, used: Long, budget: Long): Long =
     maxOf(0, minOf(free - reserve, if (budget == 0L) Long.MAX_VALUE else budget - used))
 
+/** The episode in the player: its PC series, and the PC file if known. */
+internal data class Watching(val series: String, val id: String?)
+
+/** A download gave way to a more urgent one. Its finished chunks stay. */
+internal class Switched : IOException("Switched")
+
 internal class DownloadQueue {
     private val pending = linkedSetOf<String>()
     private var done = 0
+    /** When each series last had an episode finished. */
+    private val turns = mutableMapOf<String, Int>()
 
     @Synchronized fun add(ids: List<String>) {
-        if (pending.isEmpty()) done = 0
+        if (pending.isEmpty()) { done = 0; turns.clear() }
         pending.addAll(ids)
     }
     @Synchronized fun clear() { pending.clear() }
-    @Synchronized fun first() = pending.firstOrNull()
-    @Synchronized fun finish(id: String) { if (pending.remove(id)) done++ }
+    @Synchronized fun finish(id: String, series: String? = null) {
+        if (!pending.remove(id)) return
+        done++
+        if (series != null) turns[series] = done
+    }
+    /** What waits, in the order it was queued. */
     @Synchronized fun snapshot() = done to pending.toList()
+
+    /**
+     * The order to download in. What is being watched always goes first, from that episode on.
+     * With [smart] the other series take turns, those without a turn yet by [recent], the last watched first.
+     */
+    @Synchronized fun plan(catalog: Map<String, JSONObject>, smart: Boolean, recent: List<String>, watching: Watching?): List<String> {
+        fun series(id: String) = catalog[id]?.optString("series") ?: id
+        fun number(id: String?) = catalog[id]?.optDouble("number")?.takeIf { it.isFinite() }
+        val (first, rest) = pending.partition { watching != null && series(it) == watching.series }
+        val current = number(watching?.id)
+        val urgent = first.sortedBy {
+            val n = number(it)
+            if (it == watching?.id) 0 else if (current == null || n == null || n > current) 1 else 2
+        }
+        if (!smart) return urgent + rest
+        val rank = recent.withIndex().associate { it.value to it.index }
+        val groups = rest.groupBy(::series).entries
+            .sortedWith(compareBy({ turns[it.key] ?: 0 }, { rank[it.key] ?: Int.MAX_VALUE })).map { it.value }
+        val rounds = groups.maxOfOrNull { it.size } ?: 0
+        return urgent + (0 until rounds).flatMap { round -> groups.mapNotNull { it.getOrNull(round) } }
+    }
 }
 
 internal fun <T> retryTransfer(
@@ -140,9 +173,26 @@ internal class Downloads(
     @Volatile private var closed = false
     @Volatile private var call: Cancel? = null
 
+    @Volatile private var smart = limits.getBoolean("smart", true)
+    /** PC series, the last watched first. */
+    @Volatile private var recent = emptyList<String>()
+    @Volatile private var watching: Watching? = null
+    /** Set when the running download may no longer be the most urgent one. */
+    @Volatile private var reconsider = false
+
+    /** Only for the worker, which owns the catalog. */
+    private fun plan() = queue.plan(catalog, smart, recent, watching)
+
+    /** Null once the player closes. The running download then finishes before the usual order returns. */
+    fun watch(now: Watching?) {
+        if (watching == now) return
+        watching = now
+        reconsider = now != null
+    }
+
     private fun state(message: String = "") = JSONObject().put("type", "transfer")
         .put("message", message).put("online", online).put("targets", JSONObject(targets.toMap()))
-        .put("queued", JSONArray(queue.snapshot().second))
+        .put("queued", JSONArray(plan()))
 
     private fun saved(): List<JSONObject> = dir.listFiles().orEmpty().mapNotNull { metadata ->
         val id = metadata.nameWithoutExtension
@@ -168,7 +218,7 @@ internal class Downloads(
         val ready = folders.filter { it.getString("status") == "ready" }.map { it.getString("id") }
         emit(JSONObject().put("type", "storage").put("locations", list).put("partials", partials(ready))
             .put("destination", limits.getString("destination", APP))
-            .put("skipWatched", limits.getBoolean("skipWatched", false)))
+            .put("smart", smart).put("skipWatched", limits.getBoolean("skipWatched", false)))
     }
 
     /** Unfinished downloads on drives. Without an item, the PC no longer has that exact file. */
@@ -270,6 +320,17 @@ internal class Downloads(
             disconnect()
             return
         }
+        // The worker may be busy downloading, and these are about what it does next.
+        if (action == "recent") {
+            val list = message.getJSONArray("series")
+            recent = (0 until list.length()).map { list.getString(it) }
+            return
+        }
+        if (action == "smart") {
+            smart = message.getBoolean("enabled")
+            limits.edit().putBoolean("smart", smart).apply()
+            reconsider = true
+        }
         if (action == "download") synchronized(queue) {
             val ids = message.getJSONArray("ids")
             val pending = queue.snapshot().second
@@ -316,20 +377,24 @@ internal class Downloads(
                     }
                     "download" -> {
                         while (!closed && !stop) {
+                            reconsider = false
                             val id = synchronized(queue) {
-                                queue.first() ?: run { running = false; null }
+                                plan().firstOrNull() ?: run { running = false; null }
                             } ?: break
                             val item = catalog[id] ?: error("Episode unavailable. Clear the queue and refresh the PC list.")
                             val target = targets[id] ?: APP
                             streams.writing.add(id)
                             try {
                                 if (target == APP) transfer(item) else transferTo(item, target)
+                            } catch (_: Switched) {
+                                storage()
+                                continue
                             } finally {
                                 streams.partial.remove(id)
                                 streams.written.remove(id)
                                 streams.writing.remove(id)
                             }
-                            queue.finish(id)
+                            queue.finish(id, item.getString("series"))
                             targets.remove(id)
                             storage()
                         }
@@ -357,6 +422,10 @@ internal class Downloads(
                         require(id == APP || library().tree(id) != null)
                         limits.edit().putString("destination", id).apply()
                         storage()
+                    }
+                    "smart" -> {
+                        storage()
+                        report()
                     }
                     "skipWatched" -> {
                         limits.edit().putBoolean("skipWatched", message.getBoolean("enabled")).apply()
@@ -420,7 +489,7 @@ internal class Downloads(
 
     private fun progress(id: String, offset: Long, text: String = "") {
         val (done, pending) = queue.snapshot()
-        emit(state(text).put("active", id).put("bytes", offset).put("queued", JSONArray(pending))
+        emit(state(text).put("active", id).put("bytes", offset)
             .put("number", done + 1).put("total", done + pending.size))
     }
 
@@ -435,6 +504,10 @@ internal class Downloads(
         // Only publish complete verified ranges. Independent positional reads never move the writer.
         downloadTo(input, output, size, digest, ::paused) { offset, count ->
             paused()
+            if (reconsider) {
+                reconsider = false
+                if (plan().firstOrNull() != id) throw Switched()
+            }
             streams.partial[id] = { start, length ->
                 if (start + length > offset) null else runCatching { input.range(start,length) }.getOrNull()
             }
@@ -504,7 +577,7 @@ internal class Downloads(
         try {
             copyTo(tree, item, location)
         } catch (e: Exception) {
-            if (!stop && !closed) ready()
+            if (!stop && !closed && e !is Switched) ready()
             throw e
         }
     }

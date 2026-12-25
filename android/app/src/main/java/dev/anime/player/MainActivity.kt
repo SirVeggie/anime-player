@@ -417,6 +417,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         artwork.suspended = enabled
         if (enabled) buttons.open() else buttons.shut()
         if (!enabled) {
+            if (transfers.isInitialized()) transfers.value.watch(null)
             audio.abandonAudioFocusRequest(focus)
             watching = false
             root.keepScreenOn = downloading
@@ -487,7 +488,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 link.restart(onlyRelay = true)
                 transfers.value.handle(message)
             }
-            "removal", "analysis", "download", "stopDownloads", "removeDownload", "removePartial", "storage", "destination", "skipWatched", "clearQueue" -> transfers.value.handle(message)
+            "removal", "analysis", "download", "stopDownloads", "removeDownload", "removePartial", "storage", "destination", "skipWatched", "smart", "recent", "clearQueue" -> transfers.value.handle(message)
             "streaming" -> enqueue {
                 val store = Streaming.get(applicationContext)
                 store.configure(message)
@@ -566,6 +567,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             "play" -> {
                 immersive(true)
                 hold()
+                transfers.value.watch(message.optString("pcSeries").ifBlank { null }?.let { Watching(it, message.optString("pc").ifBlank { null }) })
                 val granted = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
                 enqueue {
                     val previous = playback

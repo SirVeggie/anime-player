@@ -85,6 +85,26 @@ class ChunkTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 class DownloadsTest {
+    @Test fun seriesTakeTurnsAndTheWatchedOneGoesFirst() {
+        val catalog = listOf("a1","a2","a3","b1","b2","c1","d1").associateWith {
+            JSONObject().put("series", it.take(1)).put("number", it.drop(1).toInt())
+        }
+        val queue = DownloadQueue()
+        val queued = catalog.keys.toList() - "d1"
+        queue.add(queued)
+        fun plan(smart: Boolean = true, watching: Watching? = null) = queue.plan(catalog, smart, listOf("b"), watching)
+        assertEquals("last watched starts", listOf("b1","a1","c1","b2","a2","a3"), plan())
+        assertEquals("as queued", queued, plan(smart = false))
+        assertEquals("from the episode on", listOf("a2","a3","a1","b1","b2","c1"), plan(smart = false, watching = Watching("a", "a2")))
+        assertEquals("not queued itself", listOf("a1","a2","a3","b1","c1","b2"), plan(watching = Watching("a", null)))
+        queue.finish("b1", "b")
+        assertEquals(listOf("a1","c1","b2","a2","a3"), plan())
+        queue.finish("a1", "a")
+        queue.add(listOf("d1"))
+        assertEquals("a new series gets the next turn", listOf("c1","d1","b2","a2","a3"), plan())
+        assertEquals("without the PC's list", 5, queue.plan(emptyMap(), true, emptyList(), null).size)
+    }
+
     @Test fun markersFollowTheExactDownloadAndPersistOffline() {
         val context = RuntimeEnvironment.getApplication()
         val item = JSONObject("""{"id":"101","series":"Show","number":1,"name":"release.mkv"}""")

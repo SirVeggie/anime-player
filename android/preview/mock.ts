@@ -62,7 +62,7 @@ async function start() {
     {id:"usb",name:"Anime",volume:"USB",volumeName:"USB drive",status:screen === "unplugged" ? "disconnected" : "ready",
       ...(screen === "unplugged" ? {} : {free:782*GB,total:1000*GB}),used:180*GB,budget:0,reserve:1024**3},
   ];
-  let destination = "app", skipWatched = false;
+  let destination = "app", skipWatched = false, smart = true;
   const usb = new Set<string>();
   const imported = new Set<string>();
   const progress = new Map<string, number>();
@@ -95,7 +95,7 @@ async function start() {
   let paused = false;
   const parts: DrivePartial[] = screen === "empty" ? [] : [{location:"usb",doc:"a",folder:series[1].series,bytes:310*1024**2,item:catalog.find(f => f.id === "1-9")},
     {location:"usb",doc:"b",folder:"Old Show",bytes:96*1024**2}];
-  const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,skipWatched,partials:[...parts]});
+  const storage = () => send({type:"storage",locations:locations.map(l => ({...l})),destination,smart,skipWatched,partials:[...parts]});
   let queue: string[] = [], total = 0, player: PlayerEvent | undefined;
   let opened = 0, quality: 0 | 480 | 720 = 0;
   const transfer = (message = "") => send({ type:"transfer", message, online, ...(link.state === "none" ? { catalog: [], series: [] } : { catalog, categories, series }),
@@ -170,6 +170,8 @@ async function start() {
       }
       case "destination": destination = m.id; storage(); break;
       case "streaming": quality = m.quality; send({ ...m, type:"streaming", used:0, cached:{}, complete:[] }); break;
+      case "smart": smart = m.enabled; storage(); break;
+      case "recent": break;
       case "skipWatched": skipWatched = m.enabled; storage(); break;
       case "removePartial": parts.splice(parts.findIndex(p => p.doc === m.doc), 1); storage(); break;
       case "clearQueue": queue=[]; transfer(); break;

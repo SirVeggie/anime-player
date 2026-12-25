@@ -21,7 +21,7 @@ export interface Location {
   budget: number;
   reserve: number;
 }
-export interface StorageEvent { type: "storage"; locations: Location[]; destination: string; skipWatched: boolean; partials?: DrivePartial[] }
+export interface StorageEvent { type: "storage"; locations: Location[]; destination: string; smart: boolean; skipWatched: boolean; partials?: DrivePartial[] }
 /** An unfinished download on a drive. Without an item, the PC no longer has that exact file. */
 export interface DrivePartial { location: string; doc: string; folder: string; bytes: number; item?: RemoteFile }
 
@@ -210,7 +210,9 @@ export type NativeAction =
   | { action: "clearQueue" }
   | { action: "storage"; id: string; budget: number; reserve: number }
   | { action: "destination"; id: string }
-  | { action: "skipWatched"; enabled: boolean }
+  | { action: "skipWatched" | "smart"; enabled: boolean }
+  /** PC series, the last watched first. Decides which downloads come first. */
+  | { action: "recent"; series: string[] }
   | { action: "assignCategory"; series: string; category: string }
   | { action: "ready" }
   | { action: "update" | "hideUpdate" }
@@ -220,7 +222,7 @@ export type NativeAction =
   | { action: "addFolder" }
   | { action: "scan" }
   | { action: "syncProgress"; folder: string }
-  | { action: "play"; id: string; stream?: string; nextStream?: string; nextOriginal?: boolean; original?: boolean; start?: number; paused?: boolean }
+  | { action: "play"; id: string; pc?: string; pcSeries?: string; stream?: string; nextStream?: string; nextOriginal?: boolean; original?: boolean; start?: number; paused?: boolean }
   | { action: "close" }
   | { action: "toggle" }
   | { action: "fit" }

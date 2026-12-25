@@ -44,6 +44,9 @@ interface Library {
   version?: string;
 }
 
+/** What the PC calls an episode and its series, so downloads can favour what is playing. */
+const pcNames = (ep: Episode | null, list: Episode[]) => ({ pc: ep?.remote?.id, pcSeries: (ep?.remote ?? list.find(e => e.remote)?.remote)?.series });
+
 export function App() {
   const [library, setLibrary] = useState<Library>({ loaded: false, folders: [], episodes: [], scanning: false });
   const [seriesName, setSeriesName] = useState<string | null>(null);
@@ -64,7 +67,7 @@ export function App() {
   const [streaming, setStreaming] = useState<Streaming>({ type: "streaming", quality: 0, limit: 8, preload: false, used: 0, cached: {}, complete: [] });
   const [sync, setSync] = useState<SyncEvent>();
   const [transfer, setTransfer] = useState<Transfer>({ type: "transfer", message: "" });
-  const [storage, setStorage] = useState<StorageEvent>({ type: "storage", locations: [], destination: "app", skipWatched: false });
+  const [storage, setStorage] = useState<StorageEvent>({ type: "storage", locations: [], destination: "app", smart: true, skipWatched: false });
   const remove = removeId ? library.episodes.find(ep => ep.id === removeId) : undefined;
   const downloaded = remove?.id.startsWith("pc-");
   const [menu, setMenu] = useState<SeriesMenu | null>(null);
@@ -203,6 +206,9 @@ export function App() {
   const flat = !!library.flat?.includes(sort);
   const grouped = useMemo(() => groupSeries(unify(library.episodes, withCache(transfer.catalog ?? [], streaming), transfer.series ?? [], library.history, library.chosen)),
     [library.episodes, transfer.catalog, transfer.series, library.history, library.chosen, streaming]);
+  const recent = useMemo(() => JSON.stringify([...new Set(sortSeries(grouped, "watched").filter(s => s.updated > 0)
+    .flatMap(s => s.episodes.flatMap(ep => ep.remote?.series ?? [])))]), [grouped]);
+  useEffect(() => post({ action: "recent", series: JSON.parse(recent) }), [recent]);
   const series = useMemo(() => sortSeries(grouped, sort), [grouped, sort]);
   const titles = useMemo(() => new Map(grouped.map(s => [s.name, s.title])), [grouped]);
   // A series can take the PC's title while its page is open.
@@ -241,7 +247,7 @@ export function App() {
     const index = list.findIndex(e => e.id === ep.id);
     if (save && from && stream && transfer.online && !transfer.queued?.includes(stream)) download([stream], targetFor(from, storage));
     const original = save || ep.remote?.quality === 0 || (!!stream && transfer.queued?.includes(stream));
-    post({ action: "play", id: ep.id, start, stream, original, ...ahead(index >= 0 ? list[index + 1] : undefined, save) });
+    post({ action: "play", id: ep.id, ...pcNames(ep, list), start, stream, original, ...ahead(index >= 0 ? list[index + 1] : undefined, save) });
   }, [transfer.online, transfer.queued, series, ahead, download, storage]);
 
   useEffect(() => {
@@ -272,7 +278,7 @@ export function App() {
       const save = session.save && quality === 0;
       setSession({ id: session.id, stream: session.stream, save, quality, state: null, error: null, receivedAt: performance.now() });
       post({ action: "streaming", quality, preload: streaming.preload, limit: streaming.limit });
-      post({ action: "play", id: session.id, stream: session.stream, start, paused, original: quality === 0, ...ahead(list[idx + 1], save) });
+      post({ action: "play", id: session.id, ...pcNames(ep, list), stream: session.stream, start, paused, original: quality === 0, ...ahead(list[idx + 1], save) });
     };
     const onPrevious = idx > 0 && canPlay(list[idx - 1], transfer.online) ? () => play(list[idx - 1], undefined, session.save) : undefined;
     const onNext = next ? () => play(next, undefined, session.save) : undefined;
@@ -315,6 +321,7 @@ export function App() {
           skip={library.skip ?? 10} setSkip={seconds => { setLibrary(l => ({ ...l, skip: seconds })); post({ action: "skip", seconds }); }}
           rotate={library.rotate !== false} setRotate={enabled => { setLibrary(l => ({ ...l, rotate: enabled })); post({ action: "rotate", enabled }); }}
           setDimAway={enabled => { setLibrary(l => ({ ...l, dimAway: enabled })); post({ action: "dimAway", enabled }); }} autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
+          smart={storage.smart} setSmart={enabled => { setStorage(s => ({ ...s, smart: enabled })); post({ action: "smart", enabled }); }}
           setSkipWatched={enabled => { setStorage(s => ({ ...s, skipWatched: enabled })); post({ action: "skipWatched", enabled }); }}/>
       ) : current ? (
         <SeriesView settings={() => setMenu("settings")} transfer={transfer} storage={storage} remove={setRemove} edit={() => setEditing(true)}

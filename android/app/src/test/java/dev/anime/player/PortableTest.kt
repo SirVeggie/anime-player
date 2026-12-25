@@ -449,6 +449,35 @@ class PortableTest {
         fresh.close()
     }
 
+    @Test fun watchingASeriesSwitchesTheRunningDownload() {
+        val files = listOf("Other", "Watched").mapIndexed { i, series ->
+            JSONObject(item.toString()).put("id", "${i + 1}-${"b".repeat(64)}").put("series", series).put("name", "$series.mkv").put("size", 2L * CHUNK)
+        }
+        val fetched = LinkedBlockingQueue<String>()
+        val go = java.util.concurrent.Semaphore(0)
+        val busy = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, {}, {}, { _, _ -> }, { library }, { null },
+            { _, _, _ -> }) { path, size ->
+            if (path == "/pc/browse") JSONObject().put("files", org.json.JSONArray(files)).put("series", org.json.JSONArray())
+                .put("categories", org.json.JSONArray()).toString().toByteArray()
+            else {
+                fetched.add(path.split("/").let { it[3].take(1) + "@" + it[4].toLong() / CHUNK })
+                go.acquire()
+                ByteArray(size!!)
+            }
+        }
+        busy.handle(JSONObject().put("action", "pc").put("quiet", true))
+        event { it.has("catalog") }
+        busy.handle(JSONObject().put("action", "download").put("ids", org.json.JSONArray(files.map { it.getString("id") })).put("location", "app"))
+        fun next() = fetched.poll(10, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals("1@0", next())
+        busy.watch(Watching("Watched", null))
+        go.release(4)
+        assertEquals("keeps the finished chunk", listOf("2@0", "2@1", "1@1"), List(3) { next() })
+        event { it.optString("message") == "Saved to Library" }
+        for (f in files) assertEquals(2L * CHUNK, File(context.filesDir, "episodes/" + f.getString("id")).length())
+        busy.close()
+    }
+
     @Test fun pcLibraryStaysBrowsableWhileThePcIsAway() {
         downloads.handle(JSONObject().put("action", "pc").put("quiet", true))
         assertTrue(event { it.has("catalog") }.getBoolean("online"))

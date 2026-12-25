@@ -155,8 +155,8 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
   </div>;
 }
 
-export function SettingsPage({ streaming, version, update, backRef, dimAway, setDimAway, rotate, setRotate, skip, setSkip, autoSkip, setAutoSkip, skipWatched, setSkipWatched }: {
-  streaming: Streaming; version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; rotate: boolean; setRotate: (on: boolean) => void; skip: number; setSkip: (seconds: number) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void;
+export function SettingsPage({ streaming, version, update, backRef, dimAway, setDimAway, rotate, setRotate, skip, setSkip, autoSkip, setAutoSkip, skipWatched, setSkipWatched, smart, setSmart }: {
+  streaming: Streaming; version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; rotate: boolean; setRotate: (on: boolean) => void; skip: number; setSkip: (seconds: number) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void; smart: boolean; setSmart: (on: boolean) => void;
 }) {
   const [notices, setNotices] = useState(false);
   useEffect(() => {
@@ -180,6 +180,7 @@ export function SettingsPage({ streaming, version, update, backRef, dimAway, set
       <StreamSettings state={streaming}/>
       <section>
         <h2 className="section-title">Downloads</h2>
+        <Check label="Smart download order" note={`${smart ? "Series take turns, starting with the last watched." : "Downloads go in the order you queued them."} The series you’re watching always goes first.`} on={smart} change={setSmart}/>
         <Check label="“Remaining” skips watched episodes" note="The episode you’re on is always included." on={skipWatched} change={setSkipWatched}/>
       </section>
       <section>
