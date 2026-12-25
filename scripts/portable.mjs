@@ -74,6 +74,8 @@ async function packagePortable() {
   await fs.copyFile(fpcalcPath, path.join(destDir, 'fpcalc.exe'));
   await fs.copyFile(updateBat, path.join(destDir, 'update.bat'));
   await fs.copyFile(updatePs1, path.join(destDir, '_update.ps1'));
+  // Keeps the app from offering the last release, which may be older than this build.
+  await fs.writeFile(path.join(destDir, 'VERSION.txt'), 'dev', 'utf8');
 
   console.log('\nSuccess! Dev portable package ready at:');
   console.log(destDir);

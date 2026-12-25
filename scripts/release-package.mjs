@@ -90,6 +90,11 @@ async function packageRelease() {
     notes: '',
     files: files.map(({ name, sha256, size, url }) => ({ name, sha256, size, url })),
   };
+  // The website's download. The app itself only updates single files.
+  const setupDir = path.join(cargoTargetDir, 'release', 'bundle', 'nsis');
+  const setupName = `Kinokoi-${version}-setup.exe`;
+  await fs.copyFile(path.join(setupDir, `Kinokoi_${version.slice(1)}.0_x64-setup.exe`), path.join(releasesDir, setupName));
+
   await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 
   console.log(`Creating zip archive: ${destDirName}.zip...`);
@@ -103,7 +108,7 @@ async function packageRelease() {
   const commit = getHeadCommit();
   await fs.writeFile(
     buildMetaPath,
-    JSON.stringify({ tag: version, commit, files }, null, 2) + '\n',
+    JSON.stringify({ tag: version, commit, files, setup: setupName }, null, 2) + '\n',
     'utf8',
   );
 
@@ -111,9 +116,7 @@ async function packageRelease() {
   console.log(destDir);
   console.log(`Archive created at:\n${zipPath}`);
   console.log(`Updater manifest:\n${manifestPath}`);
-  console.log('\nWhen publishing the GitHub release, attach:');
-  console.log(`  - ${destDirName}.zip`);
-  console.log('  - manifest.json');
+  console.log(`Installer:\n${path.join(releasesDir, setupName)}`);
 }
 
 packageRelease().catch((err) => {

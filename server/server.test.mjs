@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { createKinokoi } from './server.mjs'
 
 const wait = ms => new Promise(done => setTimeout(done, ms))
@@ -280,6 +281,136 @@ test('accepts signed uploads only, and only what was signed', async t => {
   assert.equal(readdirSync(join(dir, 'android')).filter(name => name.endsWith('.tmp')).length, 0)
   cli('publisher', 'none')
   assert([403, 'closed'].includes(await put({...release, code: 22})))
+})
+
+/** Signs and uploads desktop releases the way scripts/publish-desktop.mjs does. */
+function desktop({url, cli}) {
+  const {publicKey, privateKey} = generateKeyPairSync('ed25519')
+  cli('publisher', publicKey.export({format: 'der', type: 'spki'}).toString('base64url'))
+  const signature = (prefix, data) => sign(null, Buffer.concat([Buffer.from(prefix), Buffer.from(data)]), privateKey).toString('base64url')
+  const file = (name, data) => ({name, sha256: sha(data), size: data.length, url: `${url}/desktop/files/${sha(data)}/${name}`})
+  const announce = (platform, release, prefix = 'kinokoi desktop\n') => {
+    const manifest = Buffer.from(JSON.stringify({schema: 1, platform, notes: '', ...release}))
+    return fetch(`${url}/desktop/${platform}.json`, {method: 'PUT',
+      body: JSON.stringify({signed: manifest.toString('base64url'), signature: signature(prefix, manifest)})})
+  }
+  const upload = (sum, body, signed = signature('kinokoi file\n', sum)) =>
+    fetch(`${url}/desktop/files/${sum}`, {method: 'PUT', body, headers: {'x-signature': signed}}).then(r => r.status)
+  return {file, announce, upload, signature}
+}
+
+test('desktop releases appear once every signed file is there', async t => {
+  const context = await setup(t)
+  const {url, dir} = context
+  const {file, announce, upload, signature} = desktop(context)
+  const [app, dll, setupFile, newer] = [3e6, 1000, 2e6, 1e6].map(size => randomBytes(size))
+  const release = {version: 'v1.9', notes: '## New\n- Safe <b>notes</b>', files: [file('app.exe', app), file('mpv.dll', dll)], setup: file('setup.exe', setupFile)}
+  const live = async () => (await fetch(url + '/desktop/windows.json')).status
+
+  assert.equal((await announce('windows', release, 'kinokoi release\n')).status, 403, 'signed for something else')
+  assert.equal((await announce('linux', {...release, platform: 'windows'})).status, 409, 'the other system')
+  assert.equal((await announce('windows', {...release, files: [{...file('a', app), name: '../a'}]})).status, 409, 'a path as name')
+  assert.equal(await upload(sha(app), app), 403, 'not announced')
+  const first = await announce('windows', release)
+  assert.equal(first.status, 202)
+  assert.deepEqual((await first.json()).missing.sort(), [app, dll, setupFile].map(sha).sort())
+  assert.equal(await live(), 404)
+  assert.equal(await upload(sha(app), dll), 409, 'other content')
+  assert.equal(await upload(sha(app), app, signature('kinokoi file\n', sha(dll))), 403)
+  for (const data of [app, dll, setupFile]) assert.equal(await upload(sha(data), data), 200)
+  assert.equal(await live(), 404, 'files alone publish nothing')
+  assert.equal((await announce('windows', release)).status, 200)
+
+  const listed = await (await fetch(url + '/desktop/windows.json')).json()
+  assert.deepEqual(JSON.parse(Buffer.from(listed.signed, 'base64url')).files, release.files)
+  assert.equal(sha(Buffer.from(await (await fetch(release.files[0].url)).arrayBuffer())), sha(app))
+  const download = await fetch(url + '/desktop/windows/setup')
+  assert.equal(download.url, release.setup.url)
+  assert.match(download.headers.get('content-disposition'), /setup\.exe/)
+  assert.equal(sha(Buffer.from(await download.arrayBuffer())), sha(setupFile))
+  const html = await (await fetch(url)).text()
+  assert.match(html, /Download for Windows/)
+  assert.match(html, /v1\.9/)
+  assert.ok(!html.includes('<b>notes'))
+
+  // 1.10 is newer than 1.9, and unchanged files aren't asked for again.
+  const next = {...release, version: 'v1.10', files: [file('app.exe', newer), file('mpv.dll', dll)]}
+  assert.deepEqual((await (await announce('windows', next)).json()).missing, [sha(newer)])
+  assert.equal(await upload(sha(newer), newer), 200)
+  assert.equal((await announce('windows', next)).status, 200)
+  assert.equal((await announce('windows', release)).status, 409, 'older')
+  assert.equal((await fetch(release.files[0].url)).status, 200, 'an update in progress can finish')
+  assert.equal((await announce('windows', {...next, version: 'v1.11'})).status, 200)
+  assert.equal((await fetch(release.files[0].url)).status, 404, 'files of old releases go away')
+  assert.ok(!readdirSync(join(dir, 'desktop', 'files')).includes(sha(app)))
+})
+
+test('the front page and its pictures', async t => {
+  const {url} = await setup(t)
+  const page = await fetch(url)
+  const html = await page.text()
+  assert.match(page.headers.get('content-security-policy'), /img-src data: 'self'/)
+  for (const text of [/no Windows version/, /no Android version/, /no Linux version/]) assert.match(html, text)
+  const pictures = [...html.matchAll(/src="(\/art\/[^"]+)" width="\d+" height="\d+"/g)]
+  assert.equal(pictures.length, 6)
+  for (const [, path] of pictures) {
+    const response = await fetch(url + path)
+    assert.equal(response.headers.get('content-type'), 'image/webp')
+    assert.equal(Buffer.from(await response.arrayBuffer()).toString('latin1', 8, 12), 'WEBP')
+  }
+  assert.equal((await fetch(url + '/art/constructor')).status, 404)
+})
+
+test('install.sh installs, updates only what changed, and removes itself', {skip: process.platform !== 'linux' || process.getuid() === 0}, async t => {
+  const context = await setup(t)
+  const {url, dir} = context
+  const {file, announce, upload} = desktop(context)
+  const home = join(dir, 'home'), app = join(home, '.local/lib/kinokoi')
+  mkdirSync(home)
+  const pack = (name, files) => {
+    const from = join(dir, 'pack-' + name)
+    rmSync(from, {recursive: true, force: true})
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(from, path, '..'), {recursive: true})
+      writeFileSync(join(from, path), text, {mode: 0o755})
+    }
+    execFileSync('tar', ['-C', from, '-cJf', from + '.tar.xz', ...readdirSync(from)])
+    return readFileSync(from + '.tar.xz')
+  }
+  const publish = async (version, app, runtime) => {
+    const release = {version, files: [file('app.tar.xz', app), file('runtime.tar.xz', runtime)]}
+    for (const sum of (await (await announce('linux', release)).json()).missing) await upload(sum, sum === sha(app) ? app : runtime)
+    assert.equal((await announce('linux', release)).status, 200)
+  }
+  const install = (...args) => promisify(execFile)('sh', ['-c', `curl -fsSL ${url}/install.sh | sh -s -- "$@"`, 'sh', ...args],
+    {env: {PATH: process.env.PATH, HOME: home, KINOKOI_SITE: url}}).then(({stdout}) => ({code: 0, text: stdout}), ({code, stderr}) => ({code, text: stderr}))
+  const read = path => readFileSync(join(app, path), 'utf8')
+
+  const early = await install()
+  assert.equal(early.code, 1)
+  assert.match(early.text, /no Linux version/)
+  const runtime = pack('runtime', {'libcef.so': 'cef', 'locales/en.pak': 'en', 'locales/old.pak': 'old'})
+  await publish('v1.1', pack('app', {'anime-player': 'one'}), runtime)
+  assert.match((await install()).text, /Installing Kinokoi v1\.1/, 'an install that failed can be repeated')
+  assert.equal(read('anime-player') + read('locales/en.pak') + read('VERSION.txt'), 'oneenv1.1')
+  assert.match(readFileSync(join(home, '.local/share/applications/kinokoi.desktop'), 'utf8'), /^Name=Kinokoi$/m)
+
+  writeFileSync(join(app, 'libcef.so'), 'kept')
+  await publish('v1.2', pack('app', {'anime-player': 'two'}), runtime)
+  await install()
+  assert.equal(read('anime-player') + read('libcef.so') + read('VERSION.txt'), 'twokeptv1.2')
+  await publish('v1.3', pack('app', {'anime-player': 'two'}), pack('runtime', {'libcef.so': 'new', 'locales/en.pak': 'en'}))
+  await install()
+  assert.equal(read('libcef.so'), 'new')
+  assert.ok(!existsSync(join(app, 'locales/old.pak')))
+
+  assert.equal((await install('--uninstall')).code, 0)
+  assert.ok(!existsSync(app) && !existsSync(join(home, '.local/bin/kinokoi')))
+  mkdirSync(app, {recursive: true})
+  writeFileSync(join(app, 'mine'), 'x')
+  assert.match((await install()).text, /already has something else/)
+  assert.match((await install('--uninstall')).text, /isn't installed/)
+  assert.equal(read('mine'), 'x')
 })
 
 test('the admin page needs its password and manages invites and PCs', async t => {

@@ -23,15 +23,20 @@ export function checkRelease(dir, release) {
   return {version, code, size, sha256}
 }
 
-/** Reads the header of a signed upload. The key can publish releases and nothing else. */
-export function signedRelease(dir, header, signature) {
+/** The bytes in [text] when the publish key signed them. That key can publish releases and nothing else. */
+export function signed(dir, prefix, text, signature) {
   let key
   try { key = readFileSync(join(dir, 'publish.pub')) } catch { return null }
-  if (!header || !signature || header.length > 1024 || signature.length > 200) return null
-  const data = Buffer.from(header, 'base64url')
+  if (!text || !signature || signature.length > 200) return null
+  const data = Buffer.from(text, 'base64url')
   // The prefix keeps signatures made for anything else from counting here.
-  if (!verify(null, Buffer.concat([Buffer.from('kinokoi release\n'), data]), key, Buffer.from(signature, 'base64url'))) return null
-  return JSON.parse(data)
+  return verify(null, Buffer.concat([Buffer.from(prefix), data]), key, Buffer.from(signature, 'base64url')) ? data : null
+}
+
+export function signedRelease(dir, header, signature) {
+  if (header?.length > 1024) return null
+  const data = signed(dir, 'kinokoi release\n', header, signature)
+  return data && JSON.parse(data)
 }
 
 /** Stores the APK from [source] and makes it the latest. Nothing changes unless it matches the release exactly. */

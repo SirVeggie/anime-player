@@ -13,15 +13,24 @@ use url::Url;
 
 use crate::crash_log;
 
-const MANIFEST_URL: &str =
-    "https://github.com/SirVeggie/anime-player/releases/latest/download/manifest.json";
+/// The public half of the key that signs releases (`node android/publish.mjs key`). The server
+/// can't sign, so nobody who gets into it can hand out an update.
+const PUBLISH_KEY: &str = "MCowBQYDK2VwAyEAnu2r_ktygf1FFFGLUPG-IDRQWDIzCPsjcBXE79dnQIg";
+const PLATFORM: &str = if cfg!(windows) { "windows" } else { "linux" };
 const USER_AGENT: &str = "anime-player-updater";
 const PENDING_DIR: &str = "_pending";
 const APPLY_FILE: &str = "apply.json";
 const APPLY_FAILED_FILE: &str = "apply.failed.json";
 const ERROR_FILE: &str = "error.txt";
 const VERSION_FILE: &str = "VERSION.txt";
-const EXE_NAME: &str = "anime-player.exe";
+/// What a build that wasn't released has in VERSION_FILE. It is never offered an older release.
+const DEV_VERSION: &str = "dev";
+const EXE_NAME: &str = if cfg!(windows) { "anime-player.exe" } else { "anime-player" };
+/// Linux releases are archives. Which ones are unpacked is kept here, as install.sh does.
+const INSTALLED_DIR: &str = ".installed";
+#[cfg(not(windows))]
+const ALLOWED_FILES: &[&str] = &["app.tar.xz", "runtime.tar.xz"];
+#[cfg(windows)]
 const ALLOWED_FILES: &[&str] = &[
     "anime-player.exe",
     "libmpv-2.dll",
@@ -43,10 +52,19 @@ pub struct ManifestFile {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateManifest {
     pub schema: u32,
+    #[serde(default)]
+    pub platform: String,
     pub version: String,
     #[serde(default)]
     pub notes: String,
     pub files: Vec<ManifestFile>,
+}
+
+/// What the server returns: the exact manifest text that was signed, and its signature.
+#[derive(Deserialize)]
+struct SignedManifest {
+    signed: String,
+    signature: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -186,8 +204,12 @@ pub fn apply_pending_update() -> i32 {
     }
 }
 
+/// Release builds on Windows, and on Linux what install.sh put in the user's folder.
 fn updates_supported() -> bool {
-    cfg!(all(windows, not(debug_assertions)))
+    if cfg!(debug_assertions) {
+        return false;
+    }
+    cfg!(windows) || install_dir().is_ok_and(|dir| dir.join(INSTALLED_DIR).is_dir() && dir.join(VERSION_FILE).is_file())
 }
 
 fn install_dir() -> Result<PathBuf, String> {
@@ -270,6 +292,9 @@ fn validate_manifest(manifest: &UpdateManifest) -> Result<(), String> {
     if manifest.schema != 1 {
         return Err(format!("unsupported updater manifest schema {}", manifest.schema));
     }
+    if manifest.platform != PLATFORM {
+        return Err("the update is for another system".to_string());
+    }
     if manifest.version.trim().is_empty() {
         return Err("manifest is missing a version".to_string());
     }
@@ -282,7 +307,8 @@ fn validate_manifest(manifest: &UpdateManifest) -> Result<(), String> {
         }
         normalize_sha256(&file.sha256)?;
         let url = Url::parse(&file.url).map_err(|e| format!("invalid file url for {}: {e}", file.name))?;
-        if url.scheme() != "https" {
+        // Only a test server, set with KINOKOI_SITE, has no certificate.
+        if url.scheme() != "https" && !crate::phone::site().starts_with("http://") {
             return Err(format!("file url for {} must be https", file.name));
         }
     }
@@ -306,6 +332,10 @@ fn sha256_file(path: &Path) -> Result<String, String> {
 }
 
 fn local_file_needs_update(install: &Path, file: &ManifestFile) -> Result<bool, String> {
+    if cfg!(not(windows)) {
+        let unpacked = fs::read_to_string(install.join(INSTALLED_DIR).join(&file.name)).unwrap_or_default();
+        return Ok(unpacked.trim() != normalize_sha256(&file.sha256)?);
+    }
     let path = install.join(&file.name);
     if !path.is_file() {
         return Ok(true);
@@ -329,7 +359,7 @@ fn remote_is_newer(remote: &str, local: Option<&str>) -> bool {
     let Some(local) = local else {
         return true;
     };
-    if local == remote {
+    if local == remote || local == DEV_VERSION {
         return false;
     }
     match (parse_version_parts(remote), parse_version_parts(local)) {
@@ -346,21 +376,37 @@ fn http_client() -> Result<Client, String> {
         .map_err(|e| format!("failed to create HTTP client: {e}"))
 }
 
+/// The manifest, when the publish key signed it.
+fn open_manifest(envelope: &SignedManifest) -> Result<UpdateManifest, String> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    let decode = |text: &str| URL_SAFE_NO_PAD.decode(text).map_err(|e| format!("failed to read update manifest: {e}"));
+    let text = decode(&envelope.signed)?;
+    // The raw key is the end of its DER form. The prefix keeps other signatures from counting.
+    let key = decode(PUBLISH_KEY)?;
+    let message = [b"kinokoi desktop\n".as_slice(), &text].concat();
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &key[key.len() - 32..])
+        .verify(&message, &decode(&envelope.signature)?)
+        .map_err(|_| "the update isn't signed by Kinokoi".to_string())?;
+    let manifest = serde_json::from_slice(&text).map_err(|e| format!("failed to parse update manifest: {e}"))?;
+    validate_manifest(&manifest)?;
+    Ok(manifest)
+}
+
 async fn fetch_manifest() -> Result<UpdateManifest, String> {
     let response = http_client()?
-        .get(MANIFEST_URL)
+        .get(format!("{}/desktop/{PLATFORM}.json", crate::phone::site()))
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
         .map_err(|e| format!("failed to download update manifest: {e}"))?
         .error_for_status()
         .map_err(|e| format!("failed to download update manifest: {e}"))?;
-    let manifest = response
-        .json::<UpdateManifest>()
+    let envelope = response
+        .json::<SignedManifest>()
         .await
         .map_err(|e| format!("failed to parse update manifest: {e}"))?;
-    validate_manifest(&manifest)?;
-    Ok(manifest)
+    open_manifest(&envelope)
 }
 
 fn files_to_download(
@@ -401,7 +447,9 @@ fn refresh_status_from_manifest(
     let install = install_dir()?;
     let (needed, download_bytes) = files_to_download(&install, &manifest)?;
     let current_version = read_local_version()?.or_else(|| inner.status.current_version.clone());
-    let available = remote_is_newer(&manifest.version, current_version.as_deref()) || !needed.is_empty();
+    // Files can differ from the same version after a damaged install, never from an older one.
+    let available = remote_is_newer(&manifest.version, current_version.as_deref())
+        || (!needed.is_empty() && current_version.as_deref() == Some(manifest.version.as_str()));
     inner.manifest = Some(manifest.clone());
     inner.status.current_version = current_version;
     inner.status.latest_version = Some(manifest.version);
@@ -704,6 +752,9 @@ fn spawn_apply_helper() -> Result<(), String> {
         command.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
 
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+
     command
         .spawn()
         .map_err(|e| format!("failed to start update helper: {e}"))?;
@@ -743,7 +794,11 @@ fn apply_pending_update_inner() -> Result<(), String> {
                 continue;
             }
         }
-        fs::copy(&source, &dest).map_err(|e| format!("failed to install {name}: {e}"))?;
+        if cfg!(windows) {
+            fs::copy(&source, &dest).map_err(|e| format!("failed to install {name}: {e}"))?;
+        } else {
+            unpack(&source, &install, name)?;
+        }
     }
 
     fs::write(install.join(VERSION_FILE), plan.version.as_bytes())
@@ -775,6 +830,32 @@ fn apply_pending_update_inner() -> Result<(), String> {
 
     crash_log::log("INFO", &format!("applied update {}", plan.version));
     relaunch_exe(&install.join(EXE_NAME), &install)
+}
+
+/// Unpacks a Linux archive completely before it replaces anything.
+fn unpack(archive: &Path, install: &Path, name: &str) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("failed to install {name}: {e}");
+    let sha256 = sha256_file(archive)?;
+    let unpacked = archive.with_file_name("unpacked");
+    let _ = fs::remove_dir_all(&unpacked);
+    fs::create_dir_all(&unpacked).map_err(failed)?;
+    let status = Command::new("tar").arg("-xJf").arg(archive).arg("-C").arg(&unpacked).status().map_err(failed)?;
+    if !status.success() {
+        return Err(format!("failed to unpack {name}"));
+    }
+    // A stop halfway makes the next check download this archive again.
+    let marks = install.join(INSTALLED_DIR);
+    let _ = fs::remove_file(marks.join(name));
+    for item in fs::read_dir(&unpacked).map_err(failed)? {
+        let item = item.map_err(failed)?;
+        let dest = install.join(item.file_name());
+        if dest.is_dir() {
+            fs::remove_dir_all(&dest).map_err(failed)?;
+        }
+        fs::rename(item.path(), &dest).map_err(failed)?;
+    }
+    fs::create_dir_all(&marks).map_err(failed)?;
+    fs::write(marks.join(name), sha256).map_err(failed)
 }
 
 fn installed_dir_from_helper() -> Result<PathBuf, String> {
@@ -811,6 +892,9 @@ fn relaunch_exe(exe: &Path, install: &Path) -> Result<(), String> {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         command.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+
     command
         .spawn()
         .map_err(|e| format!("failed to relaunch Kinokoi: {e}"))?;
@@ -842,8 +926,14 @@ fn wait_for_pid(pid: u32) {
     }
     #[cfg(not(windows))]
     {
-        let _ = pid;
-        std::thread::sleep(Duration::from_millis(500));
+        // The parent isn't our child, so it can only be watched.
+        let process = PathBuf::from(format!("/proc/{pid}"));
+        for _ in 0..600 {
+            if !process.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 
@@ -851,5 +941,59 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(left), Ok(right)) => left == right,
         _ => a == b,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_newer_versions_are_offered() {
+        assert!(remote_is_newer("v1.25", Some("v1.24")));
+        assert!(remote_is_newer("v2.0", Some("v1.99")));
+        assert!(!remote_is_newer("v1.25", Some("v1.25")));
+        assert!(!remote_is_newer("v1.24", Some("v1.25")));
+        assert!(!remote_is_newer("v1.24", Some(DEV_VERSION)));
+        assert!(remote_is_newer("v1.24", None));
+    }
+
+    #[test]
+    fn unsigned_manifests_are_refused() {
+        // "e30" is {} and the signature is 64 zero bytes.
+        let envelope = SignedManifest { signed: "e30".into(), signature: "A".repeat(86) };
+        assert_eq!(open_manifest(&envelope).unwrap_err(), "the update isn't signed by Kinokoi");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unpacking_replaces_files_and_folders() {
+        let dir = std::env::temp_dir().join(format!("kinokoi-unpack-{}", std::process::id()));
+        let (install, pending) = (dir.join("install"), dir.join("install/_pending"));
+        fs::create_dir_all(dir.join("new/locales")).unwrap();
+        fs::create_dir_all(install.join("locales")).unwrap();
+        fs::create_dir_all(&pending).unwrap();
+        fs::write(dir.join("new/anime-player"), "new").unwrap();
+        fs::write(dir.join("new/locales/en"), "new").unwrap();
+        fs::write(install.join("anime-player"), "old").unwrap();
+        fs::write(install.join("locales/gone"), "old").unwrap();
+        fs::write(install.join("keep"), "mine").unwrap();
+        let archive = pending.join("app.tar.xz");
+        let packed = Command::new("tar").arg("-cJf").arg(&archive).arg("-C").arg(dir.join("new")).args(["anime-player", "locales"]).status().unwrap();
+        assert!(packed.success());
+        let file = ManifestFile { name: "app.tar.xz".into(), sha256: sha256_file(&archive).unwrap(), size: 1, url: String::new() };
+        assert!(local_file_needs_update(&install, &file).unwrap());
+
+        unpack(&archive, &install, "app.tar.xz").unwrap();
+        assert_eq!(fs::read_to_string(install.join("anime-player")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(install.join("locales/en")).unwrap(), "new");
+        assert!(!install.join("locales/gone").exists());
+        assert!(install.join("keep").exists());
+        assert!(!local_file_needs_update(&install, &file).unwrap());
+
+        fs::write(&archive, "damaged").unwrap();
+        assert!(unpack(&archive, &install, "app.tar.xz").is_err());
+        assert_eq!(fs::read_to_string(install.join("anime-player")).unwrap(), "new");
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

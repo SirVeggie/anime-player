@@ -553,7 +553,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_autostart::Builder::new().build())
+        // The name earlier versions registered. Another one would start the app twice.
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("Anime Player").build())
         .setup(|app| {
             crash_log::log(
                 "INFO",

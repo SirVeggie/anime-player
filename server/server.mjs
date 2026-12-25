@@ -5,15 +5,18 @@ import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readState, changeState } from './state.mjs'
-import { page, invitePage, adminPage } from './page.mjs'
+import { pairPage, invitePage, adminPage } from './page.mjs'
+import { landingPage, images } from './landing.mjs'
+import { installer } from './install.mjs'
 import { admin } from './admin.mjs'
-import { folder, latest, publish, signedRelease } from './releases.mjs'
+import { folder, latest, publish, signed, signedRelease } from './releases.mjs'
+import { announce, filePath, findFile, latestDesktop, plain, store, PLATFORMS } from './desktop.mjs'
 
 const hash = text => createHash('sha256').update(text).digest()
 const secret = bytes => randomBytes(bytes).toString('hex')
 const LIMITS = {accept: 10_000, ping: 25_000, silence: 60_000, idle: 120_000, ending: 10_000,
   streams: 16, streamsTotal: 512, attempts: 300, registrations: 10, logins: 10,
-  uploads: 10, upload: 15 * 60_000, body: 10_000}
+  uploads: 10, desktopUploads: 80, upload: 15 * 60_000, body: 10_000}
 const HEAD = 'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: kinokoi-link\r\n\r\n'
 
 export function createKinokoi(dir, options = {}) {
@@ -156,13 +159,13 @@ export function createKinokoi(dir, options = {}) {
   }
 
   /** The JSON of a small request. Undefined when it is unreadable, null after answering that it is too large. */
-  async function read(req, res) {
+  async function read(req, res, limit = 1024) {
     let body = ''
     const timer = setTimeout(() => req.destroy(), limits.body)
     res.on('close', () => clearTimeout(timer))
     for await (const part of req) {
       body += part
-      if (body.length > 1024) {
+      if (body.length > limit) {
         res.writeHead(413, {Connection: 'close'}).end()
         return null
       }
@@ -218,17 +221,75 @@ export function createKinokoi(dir, options = {}) {
     }
   }
 
-  async function apk(req, res) {
-    const info = latest(dir)
-    // Each version has its own file, so a publish never changes a running download.
-    const file = info && await open(join(folder(dir), info.code + '.apk')).catch(() => null)
+  const missingFiles = new Map(PLATFORMS.map(platform => [platform, new Map()]))
+  async function announceDesktop(req, res, platform) {
+    if (!allowed(req, 'desktop ', limits.desktopUploads)) return res.writeHead(429, {Connection: 'close'}).end()
+    const body = await read(req, res, 64 * 1024)
+    if (body === null) return
+    try {
+      const result = announce(dir, platform, body?.signed, body?.signature, missingFiles.get(platform))
+      if (!result) return res.writeHead(403).end()
+      if (!result.missing.length) console.log(`Published ${platform} ${result.release.version}`)
+      res.writeHead(result.missing.length ? 202 : 200, {'Content-Type': 'application/json'}).end(JSON.stringify({missing: result.missing}))
+    } catch (error) {
+      console.error('Release refused:', error.message)
+      res.writeHead(409).end(error.message + '\n')
+    }
+  }
+
+  const storing = new Set()
+  async function uploadFile(req, res, sha256) {
+    const refuseUpload = status => res.writeHead(status, {Connection: 'close'}).end()
+    if (!allowed(req, 'desktop ', limits.desktopUploads)) return refuseUpload(429)
+    const size = [...missingFiles.values()].map(files => files.get(sha256)).find(Boolean)
+    if (!size || !signed(dir, 'kinokoi file\n', Buffer.from(sha256).toString('base64url'), req.headers['x-signature'])) return refuseUpload(403)
+    if (storing.has(sha256)) return refuseUpload(423)
+    storing.add(sha256)
+    const timer = setTimeout(() => req.destroy(), limits.upload)
+    try {
+      await store(dir, sha256, size, req)
+      for (const files of missingFiles.values()) files.delete(sha256)
+      res.writeHead(200).end('Stored\n')
+    } catch (error) {
+      console.error('Upload refused:', error.message)
+      if (!res.destroyed) res.writeHead(409, {Connection: 'close'}).end(error.message + '\n')
+    } finally {
+      clearTimeout(timer)
+      storing.delete(sha256)
+    }
+  }
+
+  async function download(req, res, path, size, name, type = 'application/octet-stream') {
+    const file = await open(path).catch(() => null)
     if (!file) return res.writeHead(404).end()
-    res.writeHead(200, {'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': info.size,
-      'Content-Disposition': `attachment; filename="Kinokoi-${info.version}.apk"`})
+    res.writeHead(200, {'Content-Type': type, 'Content-Length': size, 'Content-Disposition': `attachment; filename="${name}"`})
     if (req.method === 'HEAD') { await file.close(); return res.end() }
     const stream = file.createReadStream()
     res.on('close', () => stream.destroy())
     stream.on('error', () => res.destroy()).pipe(res)
+  }
+
+  function apk(req, res) {
+    const info = latest(dir)
+    if (!info) return res.writeHead(404).end()
+    // Each version has its own file, so a publish never changes a running download.
+    return download(req, res, join(folder(dir), info.code + '.apk'), info.size, `Kinokoi-${info.version}.apk`, 'application/vnd.android.package-archive')
+  }
+
+  /** Everything under /desktop/. */
+  function desktop(req, res, path) {
+    const [, platform, kind] = /^\/desktop\/(windows|linux)\.(json|txt)$/.exec(path) ?? []
+    if (platform) {
+      const release = latestDesktop(dir, platform)
+      if (!release) return res.writeHead(404).end()
+      if (kind === 'txt') return res.writeHead(200, {'Content-Type': 'text/plain; charset=utf-8'}).end(plain(release))
+      return res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(release))
+    }
+    const setup = path === '/desktop/windows/setup' && latestDesktop(dir, 'windows')?.setup
+    if (setup) return res.writeHead(302, {Location: `/desktop/files/${setup.sha256}/${setup.name}`}).end()
+    const [, sha256, name] = /^\/desktop\/files\/([0-9a-f]{64})\/([\w.-]{1,80})$/.exec(path) ?? []
+    const file = sha256 && findFile(dir, sha256, name)
+    return file ? download(req, res, filePath(dir, sha256), file.size, name) : res.writeHead(404).end()
   }
 
   const server = createServer({maxHeaderSize: 8192, requestTimeout: limits.upload, headersTimeout: 10_000, keepAliveTimeout: 5000}, async (req, res) => {
@@ -239,8 +300,13 @@ export function createKinokoi(dir, options = {}) {
       if (req.method === 'POST' && path === '/link/v1/hosts') return await register(req, res)
       if (req.method === 'POST' && path.startsWith('/admin/')) return await manage(req, res, path.slice(7))
       if (req.method === 'PUT' && path === '/android/latest.apk') return await upload(req, res)
+      const [, announced] = req.method === 'PUT' && /^\/desktop\/(windows|linux)\.json$/.exec(path) || []
+      if (announced) return await announceDesktop(req, res, announced)
+      const [, uploaded] = req.method === 'PUT' && /^\/desktop\/files\/([0-9a-f]{64})$/.exec(path) || []
+      if (uploaded) return await uploadFile(req, res, uploaded)
       if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end()
-      const html = path === '/' || path === '/pair' ? page(latest(dir)) : path === '/invite' ? invitePage() : path === '/admin' ? adminPage() : null
+      const html = path === '/' ? landingPage({android: latest(dir), windows: latestDesktop(dir, 'windows'), linux: latestDesktop(dir, 'linux')})
+        : path === '/pair' ? pairPage(latest(dir)) : path === '/invite' ? invitePage() : path === '/admin' ? adminPage() : null
       if (html) {
         return res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': html.csp,
           'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'X-Frame-Options': 'DENY'}).end(html.text)
@@ -250,6 +316,10 @@ export function createKinokoi(dir, options = {}) {
         return info ? res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(info)) : res.writeHead(404).end()
       }
       if (path === '/android/latest.apk') return await apk(req, res)
+      if (path.startsWith('/desktop/')) return await desktop(req, res, path)
+      if (path === '/install.sh') return res.writeHead(200, {'Content-Type': 'text/plain; charset=utf-8'}).end(installer)
+      const image = path.startsWith('/art/') && images.get(path.slice(5))
+      if (image) return res.writeHead(200, {'Content-Type': 'image/webp', 'Content-Length': image.length, 'Cache-Control': 'public, max-age=86400'}).end(image)
       if (path === '/robots.txt') return res.writeHead(200, {'Content-Type': 'text/plain'}).end('User-agent: *\nDisallow: /\n')
       res.writeHead(404).end()
     } catch (error) {

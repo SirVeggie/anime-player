@@ -45,7 +45,7 @@ const MAX_PER_ADDRESS: usize = 16;
 
 type Result<T> = std::result::Result<T, String>;
 
-fn site() -> String {
+pub(crate) fn site() -> String {
     let site = std::env::var("KINOKOI_SITE").ok().filter(|site| !site.is_empty());
     site.unwrap_or_else(|| SITE.into()).trim_end_matches('/').to_string()
 }

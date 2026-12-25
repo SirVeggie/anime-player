@@ -23,18 +23,6 @@ fn stage_runtime_file(src: &Path, file_name: &str) {
     }
 }
 
-/// Windows shows the exe's description in the firewall prompt, Task Manager and the startup list.
-/// Only the exe's details change: `productName` also decides the installer's identity and the
-/// autostart entry, which must stay the same for existing installs.
-fn show_kinokoi_in_exe_details() {
-    let mut config: serde_json::Value = env::var("TAURI_CONFIG")
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
-    config["productName"] = "Kinokoi".into();
-    env::set_var("TAURI_CONFIG", config.to_string());
-}
-
 fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         pkg_config::Config::new()
@@ -85,8 +73,5 @@ fn main() {
         }
     }
 
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        show_kinokoi_in_exe_details();
-    }
     tauri_build::build()
 }

@@ -2,8 +2,7 @@
 
 $ErrorActionPreference = 'Stop'
 
-$Repo = 'SirVeggie/anime-player'
-$ManifestUrl = "https://github.com/$Repo/releases/latest/download/manifest.json"
+$ManifestUrl = 'https://kinokoi.sirveggie.com/desktop/windows.json'
 $InstallDir = $PSScriptRoot
 $ExeName = 'anime-player.exe'
 $VersionPath = Join-Path $InstallDir 'VERSION.txt'
@@ -26,7 +25,7 @@ function Write-Err([string]$Message) {
   Write-Host $Message -ForegroundColor Red
 }
 
-function Get-GitHubHeaders {
+function Get-RequestHeaders {
   return @{
     Accept       = 'application/json, application/octet-stream'
     'User-Agent' = 'anime-player-updater'
@@ -53,10 +52,10 @@ if ($running) {
   exit 1
 }
 
-Write-Info "Checking for updates ($Repo)..."
+Write-Info 'Checking for updates...'
 
 try {
-  $manifest = Invoke-RestMethod -Uri $ManifestUrl -Headers (Get-GitHubHeaders)
+  $manifest = Invoke-RestMethod -Uri $ManifestUrl -Headers (Get-RequestHeaders)
 } catch {
   Write-Err "Failed to download update manifest: $($_.Exception.Message)"
   exit 1
@@ -131,7 +130,7 @@ try {
   foreach ($file in $needed) {
     $dest = Join-Path $PendingDir $file.Name
     Write-Info "Downloading $($file.Name)..."
-    Invoke-WebRequest -Uri $file.Url -OutFile $dest -UseBasicParsing -Headers (Get-GitHubHeaders)
+    Invoke-WebRequest -Uri $file.Url -OutFile $dest -UseBasicParsing -Headers (Get-RequestHeaders)
     $actual = Get-FileSha256Lower $dest
     if ($actual -ne $file.Sha256) {
       throw "SHA256 mismatch for $($file.Name). Expected $($file.Sha256) but got $actual."
