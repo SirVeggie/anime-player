@@ -80,12 +80,14 @@ export function Player(props: {
     window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => setVisible(false), HIDE_AFTER_MS);
   }, []);
+  // Loading and ending pass by themselves, so they don't bring up the controls.
+  const needed = !!session.error || menu !== null || (scrub !== null && !swiping);
+  // A paused video brings them up and leaves them, but a tap can hide them.
+  const keepVisible = needed || (!!st && paused && !st.ended);
   const poke = useCallback(() => {
     setVisible(true);
-    hideSoon();
-  }, [hideSoon]);
-  // Loading and ending pass by themselves, so they don't bring up the controls.
-  const keepVisible = !!session.error || (!!st && paused && !st.ended) || menu !== null || (scrub !== null && !swiping);
+    if (!keepVisible) hideSoon();
+  }, [hideSoon, keepVisible]);
   useEffect(() => {
     if (keepVisible) {
       window.clearTimeout(hideTimer.current);
@@ -161,7 +163,7 @@ export function Player(props: {
     lastTap.current = { t: now, x: e.clientX };
     window.clearTimeout(tapTimer.current);
     tapTimer.current = window.setTimeout(() => {
-      if (visible && !keepVisible) setVisible(false);
+      if (visible && !needed) setVisible(false);
       else poke();
     }, side ? DOUBLE_TAP_MS : 0);
   };

@@ -186,6 +186,8 @@ export type NativeEvent =
   | SyncEvent
   | { type: "syncResult"; message: string }
   | { type: "error"; message: string }
+  /** A button on a headset, keyboard or other remote. */
+  | { type: "media"; key: "next" | "previous" }
   | { type: "back" };
 
 export type NativeAction =

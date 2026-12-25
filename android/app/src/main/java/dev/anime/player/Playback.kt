@@ -147,6 +147,14 @@ internal class Playback(
         }
     }
 
+    fun play() {
+        if (previewing) resumeAfterSeek = true
+        else if (!loaded) paused = false
+        else if (paused) control(JSONObject().put("action", "toggle"))
+    }
+
+    fun skip(seconds: Double) = control(JSONObject().put("action", "seek").put("seconds", position + seconds))
+
     fun control(message: JSONObject) {
         if (!loaded) return
         when (message.getString("action")) {

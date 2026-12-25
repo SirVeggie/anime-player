@@ -63,6 +63,32 @@ class MainActivityTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun mediaButtonsControlOnlyAnOpenPlayer() {
+        val calls = mutableListOf<String>()
+        val buttons = MediaButtons(org.robolectric.RuntimeEnvironment.getApplication(), object : MediaButtons.Handler {
+            override fun play() { calls += "play" }
+            override fun pause() { calls += "pause" }
+            override fun next() { calls += "next" }
+            override fun previous() { calls += "previous" }
+            override fun skip(seconds: Double) { calls += "skip $seconds" }
+            override fun seek(seconds: Double) { calls += "seek $seconds" }
+        })
+        val next = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+        assertFalse("nothing plays", buttons.active || buttons.key(next))
+        buttons.open()
+        buttons.update(false, 12.0)
+        assertTrue(buttons.active)
+        assertFalse("not a media key", buttons.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_A)))
+        buttons.visible(false)
+        assertFalse("in the background", buttons.active)
+        buttons.visible(true)
+        assertTrue(buttons.active)
+        buttons.shut()
+        buttons.visible(true)
+        assertFalse("closed", buttons.active)
+        buttons.close()
+    }
+
     private fun link(name: String) = Intent(Intent.ACTION_VIEW, Uri.parse("kinokoi://pair#" + Base64.getUrlEncoder().withoutPadding()
         .encodeToString("""{"v":1,"name":"$name","cert":"${"ab".repeat(32)}","addresses":["192.168.1.5:47630"],"code":"${"cd".repeat(16)}"}""".toByteArray())))
 

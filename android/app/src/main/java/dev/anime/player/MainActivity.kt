@@ -40,6 +40,23 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         override fun onReceive(context: Context, intent: Intent) = enqueue { playback?.pause() }
     }
 
+    internal val buttons by lazy {
+        MediaButtons(this, object : MediaButtons.Handler {
+            override fun play() {
+                if (audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) enqueue { playback?.play() }
+            }
+            override fun pause() = enqueue { playback?.pause() }
+            // The page knows which episodes are around this one.
+            override fun next() = emit(JSONObject().put("type", "media").put("key", "next"))
+            override fun previous() = emit(JSONObject().put("type", "media").put("key", "previous"))
+            override fun skip(seconds: Double) = enqueue { playback?.skip(seconds) }
+            override fun seek(seconds: Double) =
+                enqueue { playback?.control(JSONObject().put("action", "seek").put("seconds", seconds)) }
+        })
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent) = buttons.key(event) || super.dispatchKeyEvent(event)
+
     // Worker-owned state. A surface can disappear while the app is backgrounded.
     private var screen: Surface? = null
     private var width = 0
@@ -258,6 +275,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             when (data.optString("type")) {
                 "player" -> {
                     watching = !data.getBoolean("paused")
+                    buttons.update(!watching, data.getDouble("position"))
                     if (data.has("portrait")) turn(data.getBoolean("portrait"))
                 }
                 "transfer" -> downloading = data.has("active")
@@ -397,6 +415,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                     View.SYSTEM_UI_FLAG_HIDE_NAVIGATION else View.SYSTEM_UI_FLAG_VISIBLE
         }
         artwork.suspended = enabled
+        if (enabled) buttons.open() else buttons.shut()
         if (!enabled) {
             audio.abandonAudioFocusRequest(focus)
             watching = false
@@ -681,6 +700,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var ready = false
     override fun onStart() {
         super.onStart()
+        buttons.visible(true)
         if (ready) {
             drivesChanged()
             syncPc()
@@ -695,7 +715,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         super.onPause()
     }
 
+    override fun onStop() {
+        buttons.visible(false)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        buttons.close()
         // A new activity may already have taken over.
         if (link.listener === linkChanged) link.listener = null
         if (link.onNetwork === networkChanged) link.onNetwork = null

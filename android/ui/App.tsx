@@ -86,6 +86,7 @@ export function App() {
   const sheetBack = useRef<(() => boolean) | null>(null);
 
   const controls = useRef(false);
+  const mediaKeys = useRef<{ next?: () => void; previous?: () => void }>({});
   const closePlayer = useCallback(() => {
     post({ action: "close" });
     setSession(null);
@@ -153,6 +154,7 @@ export function App() {
         if (state.current.session) setSession((s) => (s ? { ...s, error: event.message } : s));
         else setToast(event.message);
         break;
+      case "media": mediaKeys.current[event.key]?.(); break;
       case "back": {
         const s = state.current;
         if (s.link.offer) post({ action: "dismissPair", id: s.link.offer.id });
@@ -253,6 +255,7 @@ export function App() {
     if (removeId && !remove) setRemove(null);
   }, [seriesName, current, removeId, remove]);
 
+  mediaKeys.current = {};
   if (session) {
     const is = (e: Episode) => e.id === session.id || (!!session.stream && e.remote?.id === session.stream) || !!e.copies?.some(c => c.id === session.id);
     const playing = series.find(s => s.episodes.some(is));
@@ -270,6 +273,9 @@ export function App() {
       post({ action: "streaming", quality, preload: streaming.preload, limit: streaming.limit });
       post({ action: "play", id: session.id, stream: session.stream, start, paused, original: quality === 0, ...ahead(list[idx + 1], save) });
     };
+    const onPrevious = idx > 0 && canPlay(list[idx - 1], transfer.online) ? () => play(list[idx - 1], undefined, session.save) : undefined;
+    const onNext = next ? () => play(next, undefined, session.save) : undefined;
+    mediaKeys.current = { next: onNext, previous: onPrevious };
     return <>
       <Player
         key={session.id}
@@ -279,7 +285,7 @@ export function App() {
         autoSkip={!!library.autoSkip}
         setAutoSkip={setAutoSkip}
         setQuality={session.stream ? setQuality : undefined}
-        onPrevious={idx > 0 && canPlay(list[idx - 1], transfer.online) ? () => play(list[idx - 1], undefined, session.save) : undefined}
+        onPrevious={onPrevious}
         onClose={closePlayer}
         onEnd={() => {
           // Whatever was watched of it before, the next episode follows from its beginning.
@@ -289,7 +295,7 @@ export function App() {
           closePlayer();
         }}
         controls={controls}
-        onNext={next ? () => play(next, undefined, session.save) : undefined}
+        onNext={onNext}
         backRef={playerBack}
       />
       {link.offer && <PairDialog key={link.offer.id} offer={link.offer} />}
