@@ -1,11 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "resources": [
-      "libs/mpv/libmpv-2.dll",
-      "libs/ffmpeg/ffmpeg.exe",
-      "libs/ffmpeg/ffprobe.exe",
-      "libs/chromaprint/fpcalc.exe"
-    ]
+    "targets": ["nsis"],
+    "resources": {
+      "libs/mpv/libmpv-2.dll": "libmpv-2.dll",
+      "libs/ffmpeg/ffmpeg.exe": "ffmpeg.exe",
+      "libs/ffmpeg/ffprobe.exe": "ffprobe.exe",
+      "libs/chromaprint/fpcalc.exe": "fpcalc.exe"
+    }
   }
 }

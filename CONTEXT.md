@@ -682,10 +682,11 @@ view components. Per-screen UI lives in `src/components/`:
   declares rerun triggers for `icons/icon.ico` and `icons/icon.png` so
   Windows executable resources are rebuilt
   after icon changes.
-- For installer builds, `tauri.conf.json` `bundle.resources` ships
-  `libs/mpv/libmpv-2.dll`, `libs/ffmpeg/ffmpeg.exe`,
-  `libs/ffmpeg/ffprobe.exe`, and `libs/chromaprint/fpcalc.exe` next to
-  the exe.
+- For installer builds, `tauri.windows.conf.json` `bundle.resources` puts
+  `libmpv-2.dll`, `ffmpeg.exe`, `ffprobe.exe`, and `fpcalc.exe` next to
+  the exe, where Windows and the app look for them. Only the per-user
+  setup.exe is built: the app keeps its data beside the exe, which an
+  MSI in Program Files couldn't write to.
 
 ### Tauri configuration — `src-tauri/tauri.conf.json`, `capabilities/default.json`
 
