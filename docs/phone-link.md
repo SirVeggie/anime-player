@@ -42,7 +42,7 @@ backpressure, closes streams after 120 s without bytes, and limits streams per h
 not a credential: access is decided by the desktop inside TLS.
 
 The owner makes invites on `SITE/admin` or with the server's CLI and sends them as
-`SITE/invite#<code>`. That page opens `anime-player://invite#<code>`, and the desktop
+`SITE/invite#<code>`. That page opens `kinokoi://invite#<code>`, and the desktop
 app asks before it uses the invite. It also accepts the pasted link or code.
 
 ## Desktop service

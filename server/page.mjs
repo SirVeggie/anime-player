@@ -64,7 +64,7 @@ export function pairPage(release) {
 const inviteScript = `
 const match = /^#([a-z0-9-]{10,60})$/.exec(location.hash)
 if (match) {
-  document.getElementById('open').href = 'anime-player://invite#' + match[1]
+  document.getElementById('open').href = 'kinokoi://invite#' + match[1]
   document.getElementById('code').textContent = match[1]
   document.body.classList.add('valid')
 }

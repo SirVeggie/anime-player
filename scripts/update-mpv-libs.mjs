@@ -72,7 +72,7 @@ function ensureSevenZip() {
 async function fetchJson(url) {
   const headers = {
     Accept: "application/vnd.github+json",
-    "User-Agent": "anime-player-update-mpv-libs",
+    "User-Agent": "kinokoi-update-mpv-libs",
   };
   const token = process.env.GITHUB_TOKEN || process.env.MPV_GITHUB_TOKEN;
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -178,7 +178,7 @@ async function main() {
   console.log(`[INFO] Selected release: ${release.tag_name || release.name}`);
   console.log(`[INFO] Selected asset:   ${asset.name}`);
 
-  const tmpRoot = mkdtempSync(resolve(tmpdir(), "anime-player-mpv-"));
+  const tmpRoot = mkdtempSync(resolve(tmpdir(), "kinokoi-mpv-"));
   const archivePath = resolve(tmpRoot, asset.name);
   const extractDir = resolve(tmpRoot, "extracted");
   mkdirSync(extractDir);

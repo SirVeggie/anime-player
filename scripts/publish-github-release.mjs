@@ -174,7 +174,7 @@ async function publishGithubRelease() {
     }
   }
 
-  const zipName = `AnimePlayer-${targetTag}.zip`;
+  const zipName = `Kinokoi-${targetTag}.zip`;
   const zipPath = path.join(releasesDir, zipName);
   const manifestPath = path.join(releasesDir, 'manifest.json');
 

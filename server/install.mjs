@@ -54,22 +54,22 @@ main() {
   printf %s "$version" > "$dir/VERSION.txt"
 
   mkdir -p "$share/applications" "$(dirname "$bin")"
-  ln -sfn "$dir/anime-player" "$bin"
+  ln -sfn "$dir/kinokoi" "$bin"
   cat > "$entry" <<END
 [Desktop Entry]
 Type=Application
 Name=Kinokoi
 Comment=Browse and play your local anime library
-Exec="$dir/anime-player"
+Exec="$dir/kinokoi"
 Path=$dir
 Icon=$dir/kinokoi.png
 Terminal=false
 Categories=AudioVideo;Video;Player;
-StartupWMClass=anime-player
+StartupWMClass=kinokoi
 END
 
-  missing=$(LC_ALL=C ldd "$dir/anime-player" 2>&1 | sed -n 's/^[[:space:]]*\(lib[^ ]*\) => not found.*/\1/p' | tr '\n' ' ')
-  old=$(LC_ALL=C ldd "$dir/anime-player" 2>&1 | grep -c "version .GLIBC.* not found" || true)
+  missing=$(LC_ALL=C ldd "$dir/kinokoi" 2>&1 | sed -n 's/^[[:space:]]*\(lib[^ ]*\) => not found.*/\1/p' | tr '\n' ' ')
+  old=$(LC_ALL=C ldd "$dir/kinokoi" 2>&1 | grep -c "version .GLIBC.* not found" || true)
   tools=
   for tool in ffmpeg ffprobe fpcalc; do command -v "$tool" >/dev/null || tools="$tools$tool "; done
   say ''

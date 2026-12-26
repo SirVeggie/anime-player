@@ -462,7 +462,7 @@ function App() {
 
   const handleAnilistCallback = useCallback(
     async (url: string) => {
-      if (!url.startsWith("anime-player://anilist-auth")) return;
+      if (!/^(kinokoi|anime-player):\/\/anilist-auth/.test(url)) return;
       setBusy(true);
       try {
         const state = await completeAnilistLogin(url);
@@ -571,7 +571,7 @@ function App() {
     [saveCurrentScrollPosition],
   );
 
-  // The page behind an invite link opens anime-player://invite#code. Any site could, so it only acts after a yes.
+  // The page behind an invite link opens kinokoi://invite#code. Any site could, so it only acts after a yes.
   const handleInvite = useCallback(
     async (url: string) => {
       const confirmed = await confirmDialog({
@@ -596,7 +596,7 @@ function App() {
 
   const handleDeepLink = useCallback(
     (url: string) => {
-      if (/^anime-player:\/\/invite\/?#/.test(url)) void handleInvite(url);
+      if (/^(kinokoi|anime-player):\/\/invite\/?#/.test(url)) void handleInvite(url);
       else void handleAnilistCallback(url);
     },
     [handleAnilistCallback, handleInvite],

@@ -14,9 +14,9 @@ use tauri::{AppHandle, Emitter};
 use zbus::interface;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 
-const BUS_NAME: &str = "org.mpris.MediaPlayer2.anime_player";
+const BUS_NAME: &str = "org.mpris.MediaPlayer2.kinokoi";
 const PATH: &str = "/org/mpris/MediaPlayer2";
-const TRACK_ID: &str = "/com/animeplayer/app/track";
+const TRACK_ID: &str = "/com/sirveggie/kinokoi/track";
 pub const COMMAND_EVENT: &str = "media://command";
 
 #[derive(Clone, Default, PartialEq)]
@@ -92,7 +92,7 @@ impl Root {
 
     #[zbus(property)]
     fn desktop_entry(&self) -> &str {
-        "anime-player"
+        "kinokoi"
     }
 
     #[zbus(property)]

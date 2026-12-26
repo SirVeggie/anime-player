@@ -17,7 +17,7 @@ use crate::crash_log;
 /// can't sign, so nobody who gets into it can hand out an update.
 const PUBLISH_KEY: &str = "MCowBQYDK2VwAyEAnu2r_ktygf1FFFGLUPG-IDRQWDIzCPsjcBXE79dnQIg";
 const PLATFORM: &str = if cfg!(windows) { "windows" } else { "linux" };
-const USER_AGENT: &str = "anime-player-updater";
+const USER_AGENT: &str = "kinokoi-updater";
 const PENDING_DIR: &str = "_pending";
 const APPLY_FILE: &str = "apply.json";
 const APPLY_FAILED_FILE: &str = "apply.failed.json";
@@ -25,14 +25,14 @@ const ERROR_FILE: &str = "error.txt";
 const VERSION_FILE: &str = "VERSION.txt";
 /// What a build that wasn't released has in VERSION_FILE. It is never offered an older release.
 const DEV_VERSION: &str = "dev";
-const EXE_NAME: &str = if cfg!(windows) { "anime-player.exe" } else { "anime-player" };
+const EXE_NAME: &str = if cfg!(windows) { "kinokoi.exe" } else { "kinokoi" };
 /// Linux releases are archives. Which ones are unpacked is kept here, as install.sh does.
 const INSTALLED_DIR: &str = ".installed";
 #[cfg(not(windows))]
 const ALLOWED_FILES: &[&str] = &["app.tar.xz", "runtime.tar.xz"];
 #[cfg(windows)]
 const ALLOWED_FILES: &[&str] = &[
-    "anime-player.exe",
+    "kinokoi.exe",
     "libmpv-2.dll",
     "ffmpeg.exe",
     "ffprobe.exe",
@@ -974,19 +974,19 @@ mod tests {
         fs::create_dir_all(dir.join("new/locales")).unwrap();
         fs::create_dir_all(install.join("locales")).unwrap();
         fs::create_dir_all(&pending).unwrap();
-        fs::write(dir.join("new/anime-player"), "new").unwrap();
+        fs::write(dir.join("new/kinokoi"), "new").unwrap();
         fs::write(dir.join("new/locales/en"), "new").unwrap();
-        fs::write(install.join("anime-player"), "old").unwrap();
+        fs::write(install.join("kinokoi"), "old").unwrap();
         fs::write(install.join("locales/gone"), "old").unwrap();
         fs::write(install.join("keep"), "mine").unwrap();
         let archive = pending.join("app.tar.xz");
-        let packed = Command::new("tar").arg("-cJf").arg(&archive).arg("-C").arg(dir.join("new")).args(["anime-player", "locales"]).status().unwrap();
+        let packed = Command::new("tar").arg("-cJf").arg(&archive).arg("-C").arg(dir.join("new")).args(["kinokoi", "locales"]).status().unwrap();
         assert!(packed.success());
         let file = ManifestFile { name: "app.tar.xz".into(), sha256: sha256_file(&archive).unwrap(), size: 1, url: String::new() };
         assert!(local_file_needs_update(&install, &file).unwrap());
 
         unpack(&archive, &install, "app.tar.xz").unwrap();
-        assert_eq!(fs::read_to_string(install.join("anime-player")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(install.join("kinokoi")).unwrap(), "new");
         assert_eq!(fs::read_to_string(install.join("locales/en")).unwrap(), "new");
         assert!(!install.join("locales/gone").exists());
         assert!(install.join("keep").exists());
@@ -994,7 +994,7 @@ mod tests {
 
         fs::write(&archive, "damaged").unwrap();
         assert!(unpack(&archive, &install, "app.tar.xz").is_err());
-        assert_eq!(fs::read_to_string(install.join("anime-player")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(install.join("kinokoi")).unwrap(), "new");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

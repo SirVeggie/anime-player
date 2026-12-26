@@ -6,11 +6,11 @@ $ProgressPreference = 'SilentlyContinue'
 
 $ManifestUrl = 'https://kinokoi.sirveggie.com/desktop/windows.json'
 $InstallDir = $PSScriptRoot
-$ExeName = 'anime-player.exe'
+$ExeName = 'kinokoi.exe'
 $VersionPath = Join-Path $InstallDir 'VERSION.txt'
 $PendingDir = Join-Path $InstallDir '_pending'
 $AllowedFiles = @(
-  'anime-player.exe',
+  'kinokoi.exe',
   'libmpv-2.dll',
   'ffmpeg.exe',
   'ffprobe.exe',
@@ -30,7 +30,7 @@ function Write-Err([string]$Message) {
 function Get-RequestHeaders {
   return @{
     Accept       = 'application/json, application/octet-stream'
-    'User-Agent' = 'anime-player-updater'
+    'User-Agent' = 'kinokoi-updater'
   }
 }
 
@@ -48,7 +48,7 @@ function Get-FileSha256Lower([string]$Path) {
   return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
-$running = Get-Process -Name 'anime-player' -ErrorAction SilentlyContinue
+$running = Get-Process -Name 'kinokoi' -ErrorAction SilentlyContinue
 if ($running) {
   Write-Err 'Kinokoi is still running. Close it and run update.bat again.'
   exit 1

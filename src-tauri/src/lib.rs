@@ -530,7 +530,7 @@ fn runtime() -> tauri_runtime_wry::Wry {
 /// runtime, leaving the class empty. Hyprland rules and the .desktop entry match on it.
 #[cfg(target_os = "linux")]
 fn set_program_name() {
-    unsafe { glib_sys::g_set_prgname(c"anime-player".as_ptr()) };
+    unsafe { glib_sys::g_set_prgname(c"kinokoi".as_ptr()) };
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -553,8 +553,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        // The name earlier versions registered. Another one would start the app twice.
-        .plugin(tauri_plugin_autostart::Builder::new().app_name("Anime Player").build())
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("Kinokoi").build())
         .setup(|app| {
             crash_log::log(
                 "INFO",
@@ -597,6 +596,7 @@ pub fn run() {
                     crash_log::log("ERROR", &format!("tray setup failed: {error}"));
                 }
             }
+            app_lifecycle::remove_old_startup_entry();
             app_lifecycle::reconcile_launch_at_startup_from_db(app.handle());
 
             // Scratch runs must not redirect desktop links away from the installed player.

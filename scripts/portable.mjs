@@ -6,7 +6,7 @@ async function packagePortable() {
   const cargoTargetDir = process.env.CARGO_TARGET_DIR
     ? path.resolve(process.env.CARGO_TARGET_DIR)
     : path.join(root, 'src-tauri', 'target');
-  const exePath = path.join(cargoTargetDir, 'release', 'anime-player.exe');
+  const exePath = path.join(cargoTargetDir, 'release', 'kinokoi.exe');
   const dllPath = path.join(root, 'src-tauri', 'libs', 'mpv', 'libmpv-2.dll');
   const ffmpegDir = path.join(root, 'src-tauri', 'libs', 'ffmpeg');
   const ffmpegPaths = ['ffmpeg.exe', 'ffprobe.exe'].map((name) =>
@@ -19,7 +19,7 @@ async function packagePortable() {
   try {
     await fs.access(exePath);
   } catch {
-    console.error(`Error: anime-player.exe not found at ${exePath}.`);
+    console.error(`Error: kinokoi.exe not found at ${exePath}.`);
     console.error('Run `npm run portable` to build and package.');
     process.exit(1);
   }
@@ -66,7 +66,7 @@ async function packagePortable() {
   await fs.mkdir(destDir, { recursive: true });
 
   console.log('Copying files...');
-  await fs.copyFile(exePath, path.join(destDir, 'anime-player.exe'));
+  await fs.copyFile(exePath, path.join(destDir, 'kinokoi.exe'));
   await fs.copyFile(dllPath, path.join(destDir, 'libmpv-2.dll'));
   for (const toolPath of ffmpegPaths) {
     await fs.copyFile(toolPath, path.join(destDir, path.basename(toolPath)));

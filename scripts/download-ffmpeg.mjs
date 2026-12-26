@@ -37,7 +37,7 @@ function ensureSevenZip() {
 async function fetchJson(url) {
   const headers = {
     Accept: "application/vnd.github+json",
-    "User-Agent": "anime-player-setup-ffmpeg",
+    "User-Agent": "kinokoi-setup-ffmpeg",
   };
   const token = process.env.GITHUB_TOKEN;
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -85,7 +85,7 @@ async function main() {
     throw new Error("Could not find ffmpeg-master-latest-win64-gpl.zip on GitHub releases.");
   }
 
-  const tmpRoot = mkdtempSync(resolve(tmpdir(), "anime-player-ffmpeg-"));
+  const tmpRoot = mkdtempSync(resolve(tmpdir(), "kinokoi-ffmpeg-"));
   const zipPath = resolve(tmpRoot, picked.asset.name);
   console.log(`[ffmpeg] Downloading ${picked.asset.name}…`);
   const blob = await fetch(picked.asset.browser_download_url);

@@ -26,7 +26,7 @@ if manifest.exists() and json.loads(manifest.read_text())['code'] >= code:
 data = apk.read_bytes()
 assert 0 < len(data) <= 128*1024*1024
 info = dict(version=version, code=code, size=len(data), sha256=hashlib.sha256(data).hexdigest())
-archive = feed.parent/f'AnimePlayer-{version}-arm64-debug.apk'
+archive = feed.parent/f'Kinokoi-{version}-arm64-debug.apk'
 archive.write_bytes(data)
 (feed/'apk.tmp').write_bytes(data)
 (feed/'manifest.tmp').write_text(json.dumps(info))

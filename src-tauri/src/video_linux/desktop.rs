@@ -36,7 +36,7 @@ fn query(command: &str) -> Option<Value> {
 fn client() -> Option<Value> {
     let mut clients = query("j/clients")?;
     let window = clients.as_array_mut()?.iter_mut().find(|c| {
-        c["pid"] == std::process::id() && c["class"] == "anime-player" && c["mapped"] == true
+        c["pid"] == std::process::id() && c["class"] == "kinokoi" && c["mapped"] == true
     })?;
     Some(window.take())
 }

@@ -1,5 +1,5 @@
 [package]
-name = "anime-player"
+name = "kinokoi"
 version = "0.1.0"
 description = "Local lossless video library player"
 authors = ["you"]
@@ -11,7 +11,7 @@ edition = "2021"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "anime_player_lib"
+name = "kinokoi_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -24,6 +24,7 @@ tauri-plugin-opener = "3.0.0-alpha.3"
 # The XDG portal on Linux: the CEF runtime runs GTK 4, and the default GTK 3 dialog would load both.
 tauri-plugin-dialog = { version = "3.0.0-alpha.4", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-autostart = "3.0.0-alpha.3"
+auto-launch = "0.6.1"
 serde = { version = "1", features = ["derive"] }
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }

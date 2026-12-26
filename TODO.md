@@ -1,6 +1,6 @@
 # TODO
 
-Running list of things to do / explore for the Anime Player app.
+Running list of things to do / explore for the Kinokoi app.
 
 ## General UI
 

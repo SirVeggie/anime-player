@@ -79,59 +79,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anime-player"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "cef",
- "getrandom 0.3.4",
- "glib-sys 0.22.11",
- "glow",
- "glutin",
- "httparse",
- "icu_normalizer",
- "if-addrs",
- "ksni",
- "libc",
- "notify",
- "pkg-config",
- "qrcode",
- "raw-window-handle",
- "rcgen",
- "regex",
- "reqwest",
- "ring",
- "rusqlite",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "subtle",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-deep-link",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tauri-runtime-cef",
- "tauri-runtime-wry",
- "tauri-winit",
- "tokio",
- "tokio-rustls",
- "trash",
- "url",
- "uuid",
- "walkdir",
- "webview2-com",
- "windows 0.62.2",
- "winit-common",
- "wmi",
- "x11-dl",
- "zbus",
-]
-
-[[package]]
 name = "anstream"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3214,6 +3161,60 @@ name = "khronos_api"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
+
+[[package]]
+name = "kinokoi"
+version = "0.1.0"
+dependencies = [
+ "auto-launch",
+ "base64 0.22.1",
+ "cef",
+ "getrandom 0.3.4",
+ "glib-sys 0.22.11",
+ "glow",
+ "glutin",
+ "httparse",
+ "icu_normalizer",
+ "if-addrs",
+ "ksni",
+ "libc",
+ "notify",
+ "pkg-config",
+ "qrcode",
+ "raw-window-handle",
+ "rcgen",
+ "regex",
+ "reqwest",
+ "ring",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-deep-link",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tauri-runtime-cef",
+ "tauri-runtime-wry",
+ "tauri-winit",
+ "tokio",
+ "tokio-rustls",
+ "trash",
+ "url",
+ "uuid",
+ "walkdir",
+ "webview2-com",
+ "windows 0.62.2",
+ "winit-common",
+ "wmi",
+ "x11-dl",
+ "zbus",
+]
 
 [[package]]
 name = "kqueue"

@@ -3567,7 +3567,7 @@ fn persist_episode_renames(conn: &mut Connection, plans: &[RenameEpisodePlan]) -
         .enumerate()
         .map(|(index, plan)| {
             format!(
-                "__anime_player_rename_temp__:{}:{index}:{}",
+                "__kinokoi_rename_temp__:{}:{index}:{}",
                 std::process::id(),
                 plan.old_path_string
             )
@@ -3658,7 +3658,7 @@ fn persist_anime_rename(
         .enumerate()
         .map(|(index, plan)| {
             format!(
-                "__anime_player_rename_temp__:{}:{index}:{}",
+                "__kinokoi_rename_temp__:{}:{index}:{}",
                 std::process::id(),
                 plan.old_path_string
             )
@@ -3748,7 +3748,7 @@ fn unique_rename_temp_path(source: &Path, index: usize) -> Result<PathBuf, Strin
 
     for attempt in 0..1000 {
         let candidate = parent.join(format!(
-            ".anime-player-rename-{}-{index}-{attempt}-{file_name}",
+            ".kinokoi-rename-{}-{index}-{attempt}-{file_name}",
             std::process::id()
         ));
         if !candidate.exists() {

@@ -1,6 +1,6 @@
 # Kinokoi
 
-Kinokoi (Anime Player) is a Windows and Linux desktop app for browsing and playing a local video library, with an Android app (Kinokoi) that can watch and download from it. It scans root folders recursively, groups matching filenames into titles and episodes, tracks local watch progress, and plays files through in-process **libmpv** so the UI and video behave like one app window.
+Kinokoi, formerly Anime Player, is a Windows and Linux desktop app for browsing and playing a local video library, with an Android app (Kinokoi) that can watch and download from it. It scans root folders recursively, groups matching filenames into titles and episodes, tracks local watch progress, and plays files through in-process **libmpv** so the UI and video behave like one app window.
 
 ![Home screen](assets/screenshots/homescreen.png)
 ![Category view](assets/screenshots/category.png)
@@ -16,6 +16,8 @@ Everything is at **[kinokoi.sirveggie.com](https://kinokoi.sirveggie.com)**.
 - **Android 8 or later:** install the APK, then pair it, see [Device access](#device-access).
 
 On Windows the library database and settings are in `data/` next to the executable, and on Linux in `~/.local/share/anime-player/`. WebView2 is required on Windows; current systems already have it.
+
+Version 1.25 and older for Windows can't update to later versions, because the program file was renamed. Run the installer once, then with Kinokoi closed copy your `data` folder from the old program's folder to `%LOCALAPPDATA%\Kinokoi`, unless it was already installed there.
 
 To update: Settings → **Updates** → **Update**, then **Restart now**. Only files that changed are downloaded, and the app checks each release's signature first. On Windows you can also close the app and run `update.bat` beside it.
 
@@ -102,7 +104,7 @@ libmpv keyboard input is also enabled in the player area, so standard mpv bindin
 
 ## Development: setup
 
-These steps are for building Anime Player from source, not for installing a release download. Windows and Linux build from the same branch. For the Android app, see `android/`.
+These steps are for building Kinokoi from source, not for installing a release download. Windows and Linux build from the same branch. For the Android app, see `android/`.
 
 ### Windows
 
@@ -167,18 +169,18 @@ For a local-only portable build from the latest code (no git tag, zip, or publis
 npm run portable
 ```
 
-Output goes to `releases/dev/` (`anime-player.exe`, `libmpv-2.dll`, `ffmpeg.exe`, `ffprobe.exe`, `fpcalc.exe`, `update.bat`, `_update.ps1`).
+Output goes to `releases/dev/` (`kinokoi.exe`, `libmpv-2.dll`, `ffmpeg.exe`, `ffprobe.exe`, `fpcalc.exe`, `update.bat`, `_update.ps1`).
 
 ## Development: releases
 
 Windows and Linux share a version tag like `v1.25`. Both builds must come from the tagged commit.
 
-1. **Windows build:** `npm run release` on Windows. It tags the commit unless it has a tag, and writes the installer, the zip and `releases/AnimePlayer-vX.Y/`.
+1. **Windows build:** `npm run release` on Windows. It tags the commit unless it has a tag, and writes the installer, the zip and `releases/Kinokoi-vX.Y/`.
 2. **Linux build:** `npm run release:linux` on the same tag. It writes `releases/linux-vX.Y/`, and stops if the result needs a newer glibc than `install.sh` promises.
 3. **Notes:** `npm run release:notes` drafts `releases/NOTES-vX.Y.md` from the commits. Rewrite it for users.
 4. **Publish:** `npm run release:server -- windows vX.Y releases/NOTES-vX.Y.md`, and the same with `linux`. This signs the release with the publish key and uploads the files the server doesn't have. It can run on any system that has the build's files under `releases/`.
 
-`npm run release:publish` also puts the Windows release on GitHub, with the zip, and needs a signed-in [`gh`](https://cli.github.com/). Version 1.24 and older look for updates only there, so v1.25 has to be published on GitHub too.
+`npm run release:publish` also puts the Windows release on GitHub, with the zip, and needs a signed-in [`gh`](https://cli.github.com/).
 
 The server side is described in [server/README.md](server/README.md) and [docs/phone-link.md](docs/phone-link.md#releases).
 

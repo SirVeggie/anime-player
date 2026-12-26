@@ -5,7 +5,7 @@
 #[cfg_attr(target_os = "linux", tauri_runtime_cef::cef_entry_point)]
 fn main() {
     if std::env::args().any(|arg| arg == "--apply-update") {
-        std::process::exit(anime_player_lib::apply_pending_update());
+        std::process::exit(kinokoi_lib::apply_pending_update());
     }
-    anime_player_lib::run()
+    kinokoi_lib::run()
 }

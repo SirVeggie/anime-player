@@ -421,7 +421,7 @@ pub async fn set_anilist_media_score(
 
 fn access_token_from_callback(callback_url: &str) -> Result<String, String> {
     let url = Url::parse(callback_url).map_err(|e| format!("Invalid AniList callback URL: {e}"))?;
-    if url.scheme() != "anime-player" || url.host_str() != Some("anilist-auth") {
+    if !matches!(url.scheme(), "kinokoi" | "anime-player") || url.host_str() != Some("anilist-auth") {
         return Err(format!(
             "Unexpected AniList callback URL. Expected {REDIRECT_URI}."
         ));

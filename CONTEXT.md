@@ -138,7 +138,7 @@ view components. Per-screen UI lives in `src/components/`:
   (`hide_anilist_features` in SQLite `settings`) controls whether linking UI,
   the episode-page AniList banner, and score controls appear — independent of
   login state. Login uses the implicit OAuth flow with the
-  `anime-player://anilist-auth` deep-link callback; `App.tsx` handles the
+  `anime-player://anilist-auth` deep-link callback (`kinokoi://` works too, but the AniList app still has the old address); `App.tsx` handles the
   callback, validates/stores the token through Rust, and refreshes auth state in
   the UI.
 - Users can link titles and use AniList covers/metadata without logging in.
@@ -264,7 +264,7 @@ view components. Per-screen UI lives in `src/components/`:
   the portable `VERSION.txt` tag, checks
   `<site>/desktop/{windows,linux}.json`, verifies its Ed25519 signature with the
   key in `updater.rs`, downloads only files whose SHA256 changed into `<install>/_pending/`, then
-  restarts via `anime-player.exe --apply-update` (handled in `main.rs` before
+  restarts via `kinokoi.exe --apply-update` (handled in `main.rs` before
   Tauri / single-instance). Large sidecars (`libmpv-2.dll`, ffmpeg, ffprobe)
   are skipped when they already match. Linux releases are two archives, the app and
   Chromium, whose hashes are kept in `<install>/.installed/`; copies that `install.sh`
@@ -714,6 +714,9 @@ view components. Per-screen UI lives in `src/components/`:
   deep-link and single-instance plugins support the AniList
   `anime-player://anilist-auth` OAuth callback (single-instance also restores a
   tray-hidden window).
+- The old name "Anime Player" remains where changing it would lose or move data: the Linux data
+  folder, `anime-player.db`, the Tauri identifier (browser profile), `localStorage` keys, the
+  `ANIME_PLAYER_*` test variables, and Android's `dev.anime.player`.
 - Window: 1280x800 default, min 800x600. The app is shown as **Kinokoi**, which is also
   the Windows `productName`. The identifier, binary name, autostart entry, deep-link
   scheme and data paths keep the old name, because installs, autostart and updates depend on them.

@@ -3,7 +3,7 @@ export const BINARIES_TAG = 'binaries';
 
 /** Files the updater may replace. VERSION.txt is written from the manifest version. */
 export const INSTALL_FILES = [
-  'anime-player.exe',
+  'kinokoi.exe',
   'libmpv-2.dll',
   'ffmpeg.exe',
   'ffprobe.exe',

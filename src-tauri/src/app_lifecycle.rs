@@ -79,6 +79,16 @@ pub fn set_close_into_tray(app: &AppHandle, enabled: bool) -> Result<(), String>
     Ok(())
 }
 
+/// Up to v1.25 the app registered itself under its old name, which would now start it twice.
+pub fn remove_old_startup_entry() {
+    let path = std::env::current_exe().unwrap_or_default();
+    let _ = auto_launch::AutoLaunchBuilder::new()
+        .set_app_name("Anime Player")
+        .set_app_path(&path.to_string_lossy())
+        .build()
+        .and_then(|old| old.disable());
+}
+
 pub fn sync_launch_at_startup(app: &AppHandle, enabled: bool) {
     let autolaunch = app.autostart();
     let result = if enabled {
@@ -168,7 +178,7 @@ struct LinuxTray(AppHandle);
 #[cfg(target_os = "linux")]
 impl ksni::Tray for LinuxTray {
     fn id(&self) -> String {
-        "anime-player".into()
+        "kinokoi".into()
     }
 
     fn title(&self) -> String {

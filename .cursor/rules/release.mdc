@@ -10,8 +10,7 @@ local workflow. Do **not** add GitHub Actions; releases are built on Windows and
 
 Updates come from the Kinokoi server: publish each system with
 `npm run release:server -- windows|linux <tag> releases/NOTES-<tag>.md` (README,
-"Development: releases"). The GitHub steps below are for the portable zip, and v1.25 needs
-them because older versions only look for updates there.
+"Development: releases"). The GitHub steps below are only for the portable zip.
 
 ## Prerequisites
 
@@ -33,7 +32,7 @@ This runs `tauri build` then `release:package`, which:
 
 - Creates an annotated tag `vMAJOR.MINOR` at HEAD (or reuses the tag already
   on HEAD).
-- Writes `releases/AnimePlayer-<tag>.zip` and `releases/manifest.json`.
+- Writes `releases/Kinokoi-<tag>.zip` and `releases/manifest.json`.
 
 If the user already ran a recent `npm run release` and artifacts match the
 intended tag, skip the rebuild after confirming with them.
@@ -57,7 +56,7 @@ title in the notes.
 #### Release title (GitHub)
 
 Use **the tag alone** as the GitHub release title, e.g. `v1.7` — not
-`Anime Player v1.7`. `release:publish` sets this automatically.
+`Kinokoi v1.7`. `release:publish` sets this automatically.
 
 #### Release body structure
 
@@ -146,7 +145,7 @@ with the zip and `manifest.json` attached.
 
 Each versioned GitHub release must include:
 
-- `AnimePlayer-<tag>.zip`
+- `Kinokoi-<tag>.zip`
 - `manifest.json` (schema 1: version, notes, per-file name/sha256/size/url)
 
 Version 1.24 and older fetch `releases/latest/download/manifest.json` and download only

@@ -13,7 +13,7 @@ const site = process.env.KINOKOI_SITE ?? /^kinokoi\.site=(https:\/\/\S+)$/m.exec
 const key = createPrivateKey(readFileSync(process.env.KINOKOI_KEY ?? '.android.local/updates/publish.key'));
 const signature = (prefix, data) => sign(null, Buffer.concat([Buffer.from(prefix), data]), key).toString('base64url');
 
-const folder = platform === 'windows' ? `releases/AnimePlayer-${version}` : `releases/linux-${version}`;
+const folder = platform === 'windows' ? `releases/Kinokoi-${version}` : `releases/linux-${version}`;
 const setup = `releases/Kinokoi-${version}-setup.exe`;
 const sources = new Map();
 const describe = (path, name) => {

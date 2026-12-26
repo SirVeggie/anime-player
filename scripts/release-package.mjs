@@ -15,7 +15,7 @@ async function packageRelease() {
   const cargoTargetDir = process.env.CARGO_TARGET_DIR
     ? path.resolve(process.env.CARGO_TARGET_DIR)
     : path.join(root, 'src-tauri', 'target');
-  const exePath = path.join(cargoTargetDir, 'release', 'anime-player.exe');
+  const exePath = path.join(cargoTargetDir, 'release', 'kinokoi.exe');
   const dllPath = path.join(root, 'src-tauri', 'libs', 'mpv', 'libmpv-2.dll');
   const ffmpegDir = path.join(root, 'src-tauri', 'libs', 'ffmpeg');
   const ffmpegPaths = ['ffmpeg.exe', 'ffprobe.exe'].map((name) =>
@@ -26,7 +26,7 @@ async function packageRelease() {
   const updatePs1 = path.join(root, 'scripts', '_update.ps1');
 
   const sourceByName = {
-    'anime-player.exe': exePath,
+    'kinokoi.exe': exePath,
     'libmpv-2.dll': dllPath,
     'ffmpeg.exe': ffmpegPaths[0],
     'ffprobe.exe': ffmpegPaths[1],
@@ -51,7 +51,7 @@ async function packageRelease() {
 
   const version = getAndTagVersion();
   const releasesDir = path.join(root, 'releases');
-  const destDirName = `AnimePlayer-${version}`;
+  const destDirName = `Kinokoi-${version}`;
   const destDir = path.join(releasesDir, destDirName);
   const destVersion = path.join(destDir, 'VERSION.txt');
   const zipPath = path.join(releasesDir, `${destDirName}.zip`);

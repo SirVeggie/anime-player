@@ -16,18 +16,20 @@ export CXXFLAGS=$CFLAGS
 npm run build
 cargo build --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol --locked
 : "${CEF_PATH:=$(find "$target/release" src-tauri/target/{release,debug} -type d -name cef_linux_x86_64 2>/dev/null | head -n 1 | xargs -r realpath)}"
-needs=$(objdump -T "$target/release/anime-player" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
+needs=$(objdump -T "$target/release/kinokoi" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
 [ "$(printf '%s\nGLIBC_2.39\n' "$needs" | sort -V | tail -n 1)" = GLIBC_2.39 ] || { echo "This build needs $needs. install.sh promises 2.39."; exit 1; }
 
 rm -rf "$out"
 mkdir -p "$out/app" "$out/runtime"
-install -m 755 "$target/release/anime-player" "$out/app/"
+install -m 755 "$target/release/kinokoi" "$out/app/"
+# What v1.25 restarts after an update, and what its app menu entry opens.
+ln -s kinokoi "$out/app/anime-player"
 install -m 644 src-tauri/icons/icon.png "$out/app/kinokoi.png"
 for f in chrome_100_percent.pak chrome_200_percent.pak chrome-sandbox icudtl.dat libcef.so libvk_swiftshader.so \
          libvulkan.so.1 locales resources.pak v8_context_snapshot.bin vk_swiftshader_icd.json; do
   cp -rL "$CEF_PATH/$f" "$out/runtime/"
 done
-strip "$out/app/anime-player" "$out/runtime/"*.so*
+strip "$out/app/kinokoi" "$out/runtime/"*.so*
 chmod -R u=rwX,go=rX "$out/runtime"
 # The same Chromium always gives the same archive, so an update only downloads it when it changed.
 pack() {

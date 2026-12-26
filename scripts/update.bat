@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-tasklist /FI "IMAGENAME eq anime-player.exe" 2>nul | find /I "anime-player.exe" >nul
+tasklist /FI "IMAGENAME eq kinokoi.exe" 2>nul | find /I "kinokoi.exe" >nul
 if not errorlevel 1 (
   echo Close Kinokoi before updating.
   pause

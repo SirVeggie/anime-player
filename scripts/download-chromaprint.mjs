@@ -37,7 +37,7 @@ function ensureSevenZip() {
 async function fetchJson(url) {
   const headers = {
     Accept: "application/vnd.github+json",
-    "User-Agent": "anime-player-setup-chromaprint",
+    "User-Agent": "kinokoi-setup-chromaprint",
   };
   const token = process.env.GITHUB_TOKEN;
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -85,7 +85,7 @@ async function main() {
     throw new Error("Could not find a Windows x86_64 fpcalc zip on Chromaprint releases.");
   }
 
-  const tmpRoot = mkdtempSync(resolve(tmpdir(), "anime-player-chromaprint-"));
+  const tmpRoot = mkdtempSync(resolve(tmpdir(), "kinokoi-chromaprint-"));
   const zipPath = resolve(tmpRoot, picked.asset.name);
   console.log(`[chromaprint] Downloading ${picked.asset.name}...`);
   const blob = await fetch(picked.asset.browser_download_url);

@@ -1,6 +1,6 @@
 # Kinokoi for Android
 
-ARM64 app of Anime Player, shown as Kinokoi on the device.
+ARM64 app of Kinokoi.
 The app ID and data paths keep their original names. Library merges local
 folders, drives, private downloads and the PC catalog into one list. Data &
 Storage holds transfers, the PC connection and folders. Settings holds

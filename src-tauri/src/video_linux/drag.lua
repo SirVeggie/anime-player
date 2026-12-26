@@ -2,7 +2,7 @@
 -- window.drag needs the compositor's button-press context, so arm a binding on
 -- hover instead of trying to dispatch it from an IPC request after button-down.
 local pid = @PID@
-local key = "anime_player_drag_" .. pid
+local key = "kinokoi_drag_" .. pid
 local enabled = @ENABLED@
 local state = _G[key]
 if state then
@@ -43,10 +43,10 @@ state.bind = hl.bind("mouse:272", function()
     end
     state.held = true
     hl.dispatch(hl.dsp.window.drag())
-end, { non_consuming = true, description = "Anime Player drag" })
+end, { non_consuming = true, description = "Kinokoi drag" })
 
 state.close = hl.on("window.close", function(w)
-    if w.pid ~= pid or w.class ~= "anime-player" then return end
+    if w.pid ~= pid or w.class ~= "kinokoi" then return end
     restore()
     state.bind:unbind()
     state.close:remove()
