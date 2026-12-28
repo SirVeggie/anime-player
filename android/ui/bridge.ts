@@ -13,6 +13,7 @@ export interface Location {
   name: string;
   volume: string;
   volumeName?: string;
+  removable?: boolean;
   status: "ready" | "readonly" | "no_access" | "disconnected";
   /** Missing when the storage provider doesn't say. */
   free?: number;
@@ -157,6 +158,7 @@ export interface Transfer {
   series?: Details[];
   saved?: (RemoteFile & { complete: boolean; bytes: number })[];
   active?: string;
+  moving?: boolean;
   bytes?: number;
   number?: number;
   total?: number;
@@ -218,6 +220,7 @@ export type NativeAction =
   | { action: "download"; ids: string[]; location: string }
   | { action: "grantFolder" | "deleteOriginal"; id: string }
   | { action: "grantFolder"; folder: string }
+  | { action: "moveDownloads"; ids: string[]; location: string }
   | { action: "removeDownload"; ids: string[] }
   | { action: "removePartial"; location: string; doc: string }
   | { action: "clearQueue" }

@@ -146,7 +146,7 @@ internal class Downloads(
     private val restoreIndex: (List<Pair<JSONObject, File>>) -> Unit,
     private val index: (JSONObject, File?) -> Unit,
     private val library: () -> Library,
-    private val poster: (String) -> ByteArray?,
+    private val poster: (id: String, online: Boolean) -> ByteArray?,
     private val indexSeries: (folder: String, docId: String, name: String) -> Unit,
     private val source: ((path: String, size: Int?) -> ByteArray)? = null,
 ) {
@@ -313,6 +313,63 @@ internal class Downloads(
 
     private var running = false
 
+    private inner class Move(val source: File, val number: Int, val total: Int) {
+        fun checkRunning() {
+            if (stop || closed) throw IOException("Stopped")
+        }
+
+        fun progress(bytes: Long, message: String = "") {
+            checkRunning()
+            emit(state(message).put("moving", true).put("active", source.name).put("bytes", bytes)
+                .put("number", number).put("total", total))
+        }
+
+        // A matching filename and length alone are never enough to discard the private copy.
+        fun verify(tree: Tree, doc: Tree.Doc): String {
+            val size = source.length()
+            progress(size, "Verifying copy…")
+            val digest = MessageDigest.getInstance("SHA-256")
+            source.inputStream().use { local ->
+                tree.hold(doc.id, "r").use { held ->
+                    val drive = java.io.FileInputStream(held.file.fileDescriptor).channel
+                    check(drive.size() == size) { "Incomplete copy. Original kept." }
+                    var offset = 0L
+                    while (offset < size) {
+                        checkRunning()
+                        val count = minOf(CHUNK.toLong(), size - offset).toInt()
+                        val bytes = drive.range(offset, count)
+                        check(bytes.contentEquals(local.channel.range(offset, count))) {
+                            "Drive contents differ. Original kept. Check the conflicting file or unfinished download."
+                        }
+                        digest.update(bytes)
+                        offset += count
+                    }
+                }
+            }
+            return Portable.hex(digest.digest())
+        }
+    }
+
+    private fun moveDownloads(message: JSONObject) {
+        val location = message.getString("location")
+        val ids = message.getJSONArray("ids")
+        val selected = (0 until ids.length()).map { ids.getString(it) }.toSet()
+        val items = saved().filter { it.getBoolean("complete") && it.getString("id") in selected }
+        check(items.isNotEmpty() && items.size == selected.size) { "Select completed downloads in app storage." }
+        for ((i, item) in items.withIndex()) {
+            val id = item.getString("id")
+            val move = Move(File(dir, id), i + 1, items.size)
+            move.progress(0)
+            transferTo(item, location, move)
+            move.checkRunning()
+            check(move.source.delete()) { "Copied to drive, but couldn’t remove the app copy." }
+            index(item, null)
+            File(dir, "$id.json").delete()
+        }
+        report("Moved to drive")
+        storage()
+    }
+
     fun handle(message: JSONObject) {
         val action = message.getString("action")
         if (action == "stopDownloads") {
@@ -331,6 +388,7 @@ internal class Downloads(
             limits.edit().putBoolean("smart", smart).apply()
             reconsider = true
         }
+        if (action == "moveDownloads") stop = false
         if (action == "download") synchronized(queue) {
             val ids = message.getJSONArray("ids")
             val pending = queue.snapshot().second
@@ -402,6 +460,7 @@ internal class Downloads(
                         report(if (stop) "Paused" else "Saved to Library")
                         if (stop) storage()
                     }
+                    "moveDownloads" -> moveDownloads(message)
                     "clearQueue" -> {
                         queue.clear()
                         targets.clear()
@@ -456,7 +515,8 @@ internal class Downloads(
                     }
                 }
             } catch (e: Exception) {
-                if (action == "download") synchronized(queue) { running = false }
+                if (action == "moveDownloads") stop = false
+        if (action == "download") synchronized(queue) { running = false }
                 if (action == "analysis" || action == "removal") {
                     emit(JSONObject().put("type",action).put("state","failed").put("id",message.getString("id"))
                         .put("message", if (e is IllegalStateException) e.message else "Couldn’t reach the PC. Refresh the library to see what happened."))
@@ -472,6 +532,11 @@ internal class Downloads(
                     if (message.optBoolean("quiet")) { report(); return@execute }
                 }
                 report(when {
+                    action == "moveDownloads" -> when {
+                        stop -> "Move stopped. Completed moves stay on the drive."
+                        e is IllegalStateException -> e.message ?: "Move failed"
+                        else -> "Move failed. Check the drive and try again."
+                    }
                     stop && action == "download" -> "Paused. Select unfinished episodes to resume."
                     action == "removePartial" -> "Couldn’t remove the unfinished download. Check that the drive is connected."
                     e is IllegalStateException -> e.message ?: "Transfer failed"
@@ -482,7 +547,7 @@ internal class Downloads(
                     e is IOException && e.message == "Chunk verification failed" -> "Verification failed after retries. Resume to try again."
                     else -> "The connection or the storage failed. Check both, then retry."
                 })
-                if (action == "download" || action == "removePartial") storage()
+                if (action == "download" || action == "moveDownloads" || action == "removePartial") storage()
             }
         }
     }
@@ -566,8 +631,9 @@ internal class Downloads(
     }
 
     /** Writes the shared disk format, so a drive filled here reads the same as one filled by the PC. */
-    private fun transferTo(item: JSONObject, location: String) {
+    private fun transferTo(item: JSONObject, location: String, move: Move? = null) {
         val tree = library().tree(location) ?: error("That folder is no longer in the app. Clear the queue and pick another.")
+        if (move != null) check(tree.removable) { "Choose an added folder on a removable drive." }
         fun ready() = when (tree.status()) {
             Tree.Status.READY -> Unit
             Tree.Status.DISCONNECTED -> error("The drive for this download is not connected. Reconnect it, then resume.")
@@ -575,26 +641,29 @@ internal class Downloads(
         }
         ready()
         try {
-            copyTo(tree, item, location)
+            copyTo(tree, item, location, move)
         } catch (e: Exception) {
             if (!stop && !closed && e !is Switched) ready()
             throw e
         }
     }
 
-    private fun copyTo(tree: Tree, item: JSONObject, location: String) {
-        val info = seriesInfo[item.getString("series")]?.takeIf { it.has("id") }
-            ?: error("Refresh the PC library, then resume.")
+    private fun copyTo(tree: Tree, item: JSONObject, location: String, move: Move?) {
+        val series = item.getString("series")
+        val key = item.optString("seriesId")
+        val info = seriesInfo[series]?.takeIf { it.has("id") && (key.isEmpty() || it.getString("id") == key) }
+            ?: if (move != null && key.isNotEmpty()) JSONObject().put("series", series).put("id", key)
+            else error("Refresh the PC library, then resume.")
         val (folder, manifest) = seriesFolder(tree, info)
         folders[tree.uri.toString() + info.getString("id")] = folder.id
         try {
-            copyInto(tree, folder, manifest, info, item, location)
+            copyInto(tree, folder, manifest, info, item, location, move)
         } finally {
             runCatching { library().checkPartials(location, tree, folder.id, folder.name) }
         }
     }
 
-    private fun copyInto(tree: Tree, folder: Tree.Doc, manifest: JSONObject?, info: JSONObject, item: JSONObject, location: String) {
+    private fun copyInto(tree: Tree, folder: Tree.Doc, manifest: JSONObject?, info: JSONObject, item: JSONObject, location: String, move: Move?) {
         val id = item.getString("id")
         val size = item.getLong("size")
         val kids = tree.children(folder.id)
@@ -602,7 +671,7 @@ internal class Downloads(
         val other = Portable.otherRelease(name, id)
         val clash = kids.find { Portable.same(it.name, name) }
         var file = kids.find { !it.dir && it.size == size && (Portable.same(it.name, name) || Portable.same(it.name, other)) }
-        var sha: String? = null
+        var sha = file?.let { move?.verify(tree, it) }
         if (file == null) {
             var partial = kids.find { !it.dir && it.name == Portable.partial(id) }
             // Unknown capacity still downloads. A full drive then fails on write and keeps the partial.
@@ -618,22 +687,40 @@ internal class Downloads(
                 val fd = held.file
                 val input = java.io.FileInputStream(fd.fileDescriptor)
                 val output = java.io.FileOutputStream(fd.fileDescriptor)
-                copyChunks(id, size, input.channel, output.channel, digest)
+                if (move == null) copyChunks(id, size, input.channel, output.channel, digest)
+                else move.source.inputStream().use { local ->
+                    downloadTo(input.channel, output.channel, size, null, move::checkRunning) { at, count ->
+                        move.progress(at)
+                        local.channel.range(at, count)
+                    }
+                }
             }
             check(tree.find(partial.id)?.size == size) { "The drive didn’t keep the whole file. Try again." }
-            sha = Portable.hex(digest.digest())
+            sha = move?.verify(tree, partial) ?: Portable.hex(digest.digest())
             file = tree.rename(partial.id, if (clash == null) name else other)
         }
         val next = Portable.merge(manifest, info, item, file.name, sha)
         val art = info.optString("poster")
         if (art.isNotEmpty() && (next.optString("coverId") != art || kids.none { it.name == Portable.COVER })) runCatching {
-            poster(art)?.let {
+            poster(art, move == null)?.let {
                 tree.replace(folder.id, Portable.COVER, ".cover.tmp", it)
                 next.put("cover", Portable.COVER).put("coverId", art)
             }
         }.onFailure { Log.w("Downloads", "Cannot save cover", it) }
-        tree.replace(folder.id, Portable.MANIFEST, Portable.STAGED, next.toString(1).toByteArray())
+        val json = next.toString(1)
+        val bytes = json.toByteArray()
+        if (move != null) {
+            move.checkRunning()
+            check(bytes.size <= Portable.MAX_MANIFEST) { "Series metadata is too large. Original kept." }
+        }
+        tree.replace(folder.id, Portable.MANIFEST, Portable.STAGED, bytes)
         val doc = file.id
+        if (move != null) {
+            check(tree.manifestText(tree.children(folder.id)) == json &&
+                tree.find(doc)?.size == size && tree.status() == Tree.Status.READY) {
+                "Couldn’t confirm the finished copy. Original kept."
+            }
+        }
         streams.downloaded(id) { start, length ->
             runCatching {
                 tree.hold(doc, "r").use { held ->
@@ -642,6 +729,7 @@ internal class Downloads(
             }.getOrNull()
         }
         indexSeries(location, folder.id, folder.name)
+        if (move != null) return
         val (done, pending) = queue.snapshot()
         emit(state().put("active", id).put("bytes", size).put("number", done + 1).put("total", done + pending.size))
     }

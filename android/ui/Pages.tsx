@@ -1,9 +1,9 @@
-import { useEffect, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { type DrivePartial, post, type Streaming, type SyncEvent, type Folder, type LinkEvent, type RemoteFile, type StorageEvent, type Transfer } from "./bridge";
 import { Poster } from "./Collection";
 import { naturalCompare, size } from "./format";
 import { IconChevron, IconPlus, IconRefresh, IconTrash, IconLibrary, IconStorage, IconSettings } from "./Icons";
-import { StorageLocation } from "./Storage";
+import { locationName, roomIn, Sheet, StorageLocation } from "./Storage";
 import { PcSection } from "./Pairing";
 import { Notices } from "./Notices";
 
@@ -26,13 +26,13 @@ export function DownloadStatus({ t, titles, open }: { t: Transfer; titles: Title
   if (!item) return null;
   const bytes = t.bytes ?? 0;
   const content = <>
-    <strong className="ellipsis">Downloading {t.number}/{t.total} · {titles.get(item.series) ?? item.series}</strong>
+    <strong className="ellipsis">{t.moving ? "Moving" : "Downloading"} {t.number}/{t.total} · {titles.get(item.series) ?? item.series}</strong>
     <progress value={bytes} max={item.size}/>
     <small>{t.message || `${size(bytes)} of ${size(item.size)} · Keep app open`}</small>
   </>;
   return <div className="pc-status">
     {open ? <button className="status-open" onClick={open}>{content}</button> : <div>{content}</div>}
-    <button className="btn" onClick={() => post({ action: "stopDownloads" })}>Pause</button>
+    <button className="btn" onClick={() => post({ action: "stopDownloads" })}>{t.moving ? "Stop" : "Pause"}</button>
   </div>;
 }
 
@@ -51,6 +51,23 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
   refresh: () => void; resume: (ids: string[], location?: string) => void; forget: (f: Folder) => void;
 }) {
   const [remove, setRemove] = useState<{ title: string; ids: string[]; drive?: DrivePartial } | null>(null);
+  const [move, setMove] = useState<{ title: string; files: RemoteFile[] }>();
+  const [target, setTarget] = useState("");
+  const drives = storage.locations.filter(l => l.removable && l.status === "ready");
+  const scroll = useRef<HTMLElement>(null);
+  const pcBack = useRef<(() => boolean) | null>(null);
+  useEffect(() => {
+    backRef.current = () => {
+      if (move) { setMove(undefined); return true; }
+      return pcBack.current?.() ?? false;
+    };
+    return () => { backRef.current = null; };
+  }, [backRef, move]);
+  const moveButton = (title: string, files: RemoteFile[]) => <button className="btn" disabled={!!t.active}
+    aria-label={`Move ${title} to drive`} onClick={() => {
+      setTarget(drives.length === 1 ? drives[0].id : "");
+      setMove({ title, files });
+    }}>Move</button>;
   const [open, setOpen] = useState("");
   const saved = savedSeries(t.saved ?? []);
   const files = new Map(t.catalog?.map(f => [f.id, f]));
@@ -71,7 +88,7 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
   const resumable = unfinished.filter(u => u.id);
   return <div className="view">
     <header className="topbar"><h1>Data &amp; Storage</h1></header>
-    <main className="scroll page">
+    <main ref={scroll} className="scroll page">
       <section>
         <h2 className="section-title">Transfers</h2>
         <DownloadStatus t={t} titles={titles}/>
@@ -98,7 +115,7 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
           }}>Resume all</button></div>}
         </>}
       </section>
-      <PcSection sync={sync} link={link} transfer={t} refresh={refresh} backRef={backRef}/>
+      <PcSection sync={sync} link={link} transfer={t} refresh={refresh} backRef={pcBack}/>
       <section>
         <h2 className="section-title">Storage</h2>
         <ul className="folder-list">
@@ -117,7 +134,8 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
       {!!t.saved?.length && <section>
         <h2 className="section-title">In app storage <span className="count">{size(saved.reduce((sum, s) => sum + s.bytes, 0))}</span></h2>
         <ul className="saved">{saved.map(s => {
-          const partial = s.files.filter(f => !f.complete).length;
+          const complete = s.files.filter(f => f.complete);
+          const partial = s.files.length - complete.length;
           const expanded = open === s.name;
           return <li key={s.name}>
             <div className="saved-row">
@@ -127,18 +145,42 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
                   <small>{s.files.length} episode{s.files.length === 1 ? "" : "s"} · {size(s.bytes)}{partial > 0 && ` · ${partial} unfinished`}</small></span>
                 <IconChevron/>
               </button>
+              {!!complete.length && moveButton(title(s.name), complete)}
               <button className="icon-btn" disabled={!!t.active} aria-label={`Remove all of ${title(s.name)}`}
                 onClick={() => setRemove({ title: s.files.length === 1 ? label(s.files[0]) : `All ${s.files.length} episodes of ${title(s.name)}`, ids: s.files.map(f => f.id) })}><IconTrash/></button>
             </div>
             <div className="saved-files" inert={!expanded}><ul>{s.files.map(f => <li key={f.id} className="saved-row">
               <span className="location-text"><span className="ellipsis">{episode(f)}</span>
                 <small>{f.complete ? size(f.size) : `${size(f.bytes)} of ${size(f.size)} downloaded`}</small></span>
+              {f.complete && s.files.length > 1 && moveButton(label(f), [f])}
               <button className="icon-btn" disabled={!!t.active} aria-label={"Remove " + f.name} onClick={() => setRemove({ title: label(f), ids: [f.id] })}><IconTrash/></button>
             </li>)}</ul></div>
           </li>;
         })}</ul>
       </section>}
     </main>
+    {move && <Sheet title="Move to drive" onClose={() => setMove(undefined)}>
+      <p>{move.title} · {move.files.length} complete {move.files.length === 1 ? "episode" : "episodes"} · {size(move.files.reduce((sum, f) => sum + f.size, 0))}</p>
+      {drives.length ? <>
+        <p className="sheet-note">Each episode leaves app storage once its copy is verified. Keep the drive connected until the move finishes.</p>
+        {drives.map(l => {
+          const room = roomIn(l);
+          return <label className="select-item" key={l.id}>
+            <span className="location-text"><span>{locationName(l)}</span>
+              <small>{l.volume} · {room == null ? "Free space unknown" : `Room for ${size(room)}`}</small></span>
+            <input type="radio" name="drive" checked={target === l.id} onChange={() => setTarget(l.id)}/>
+          </label>;
+        })}
+      </> : <p className="sheet-note">Connect a USB drive or SD card and add a writable folder under Storage first.</p>}
+      <div className="sheet-actions">
+        <button className="btn" onClick={() => setMove(undefined)}>Cancel</button>
+        <button className="btn primary" disabled={!!t.active || !drives.some(l => l.id === target)} onClick={() => {
+          post({ action: "moveDownloads", ids: move.files.map(f => f.id), location: target });
+          setMove(undefined);
+          scroll.current?.scrollTo(0, 0);
+        }}>Move to drive</button>
+      </div>
+    </Sheet>}
     {remove && <div className="dialog-backdrop" onClick={() => setRemove(null)}>
       <div className="dialog" role="alertdialog" onClick={e => e.stopPropagation()}>
         <h3>Remove from this device?</h3><p>{remove.title}</p><p>{remove.drive && !remove.drive.item ? "This part can’t be resumed any more. Watch progress will stay." : "The PC copy and watch progress will stay."}</p>

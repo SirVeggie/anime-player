@@ -409,7 +409,7 @@ open class PcLinkTest {
         val events = LinkedBlockingQueue<JSONObject>()
         val context = RuntimeEnvironment.getApplication()
         val indexed = LinkedBlockingQueue<File>()
-        val downloads = Downloads(context, link, events::put, {}, {}, { _, f -> f?.let(indexed::put) }, { error("no library") }, { null }, { _, _, _ -> })
+        val downloads = Downloads(context, link, events::put, {}, {}, { _, f -> f?.let(indexed::put) }, { error("no library") }, { _, _ -> null }, { _, _, _ -> })
         context.getSharedPreferences("download-limits", 0).edit().putLong("reserve", 0).commit()
         context.filesDir.resolve("episodes").mkdirs()
         downloads.handle(JSONObject().put("action", "pc"))

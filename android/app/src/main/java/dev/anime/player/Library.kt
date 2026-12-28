@@ -203,7 +203,7 @@ class Library internal constructor(private val context: Context, private val pos
         db.rawQuery("SELECT f.name, SUM(e.size) FROM folders f LEFT JOIN episodes e ON e.folder=f.id WHERE f.id=?", arrayOf(id)).use { c ->
             c.moveToFirst()
             JSONObject().put("id", id).put("name", c.getString(0)).put("used", c.getLong(1)).put("volume", tree.volume)
-                .put("volumeName", tree.volumeName()).put("status", now.name.lowercase())
+                .put("removable", tree.removable).put("volumeName", tree.volumeName()).put("status", now.name.lowercase())
                 .put("free", space?.free).put("total", space?.total)
         }
     }

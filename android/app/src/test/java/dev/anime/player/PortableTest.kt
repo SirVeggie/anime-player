@@ -95,7 +95,7 @@ class PortableTest {
         ShadowContentResolver.registerProviderInternal("test.drive", drive)
         context.contentResolver.takePersistableUriPermission(drive.tree,
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        downloads = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, {}, {}, { _, _ -> }, { library }, { byteArrayOf(1, 2) },
+        downloads = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, {}, {}, { _, _ -> }, { library }, { _, _ -> byteArrayOf(1, 2) },
             { folder, doc, name -> library.scanSeries(folder, doc, name) }) { path, size ->
             if (path == "/pc/browse") JSONObject().put("files", JSONArray().put(item)).put("categories", JSONArray())
                 .put("series", JSONArray().put(JSONObject("""{"id":"lib:7","series":"Show: Two","offset":48,"category":"Ongoing","poster":"${"b".repeat(64)}"}""")))
@@ -373,6 +373,49 @@ class PortableTest {
         assertEquals("old", out.getJSONArray("episodes").getJSONObject(1).getString("sha256"))
     }
 
+    @Test fun moveVerifiesCopiesOfflineAndKeepsOriginalOnConflict() {
+        val authority = "com.android.externalstorage.documents"
+        val external = FakeDrive(anime.parentFile!!)
+        external.attachInfo(context, android.content.pm.ProviderInfo().apply { this.authority = authority })
+        ShadowContentResolver.registerProviderInternal(authority, external)
+        org.robolectric.Shadows.shadowOf(context).declareComponentUnbindable(
+            android.content.ComponentName(context, DriveService::class.java))
+        val tree = drive.tree.buildUpon().authority(authority).build()
+        context.contentResolver.takePersistableUriPermission(tree,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val folder = library.add(tree)
+        assertEquals("Saved to Library", download("app"))
+        val id = item.getString("id")
+        val local = File(context.filesDir, "episodes/$id")
+        library.indexDownload(item, local)
+        library.save("pc-$id", 422.0, 1440.0)
+        val dest = File(anime, "Show_ Two/Show - 49.mkv")
+        dest.parentFile!!.mkdirs()
+        dest.writeBytes(ByteArray(data.size))
+        requests = 0
+        fun move(): String {
+            downloads.handle(JSONObject().put("action", "moveDownloads").put("location", folder)
+                .put("ids", JSONArray().put(id)))
+            return event { it.optString("message").isNotEmpty() && !it.has("active") }.getString("message")
+        }
+        val conflict = move()
+        assertTrue(conflict, conflict.contains("Original kept"))
+        assertArrayEquals(data, local.readBytes())
+        assertTrue(dest.delete())
+        external.connected = false
+        assertTrue(move().contains("not connected"))
+        assertTrue(local.exists())
+        external.connected = true
+        assertEquals("Moved to drive", move())
+        assertFalse(local.exists())
+        assertFalse(File(local.path + ".json").exists())
+        assertArrayEquals(data, dest.readBytes())
+        library.unindexDownload(id)
+        assertEquals(422.0, library.resume(episodes().single().getString("id")), 0.01)
+        assertEquals("lib:7#49", episodes().single().getString("key"))
+        assertEquals(0, requests)
+    }
+
     @Test fun downloadsResumeOntoTheDriveAndReadBackOffline() {
         val folder = library.add(drive.tree)
         failAt = CHUNK.toLong()
@@ -421,7 +464,7 @@ class PortableTest {
         File(dir, ".${"0".repeat(16)}.part").writeText("old")
 
         val fresh = Library(context)
-        val restarted = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, {}, {}, { _, _ -> }, { fresh }, { null },
+        val restarted = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, {}, {}, { _, _ -> }, { fresh }, { _, _ -> null },
             { _, _, _ -> }) { _, _ -> throw IOException("away") }
         fresh.scan()
         events.clear()
@@ -455,7 +498,7 @@ class PortableTest {
         }
         val fetched = LinkedBlockingQueue<String>()
         val go = java.util.concurrent.Semaphore(0)
-        val busy = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, {}, {}, { _, _ -> }, { library }, { null },
+        val busy = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, {}, {}, { _, _ -> }, { library }, { _, _ -> null },
             { _, _, _ -> }) { path, size ->
             if (path == "/pc/browse") JSONObject().put("files", org.json.JSONArray(files)).put("series", org.json.JSONArray())
                 .put("categories", org.json.JSONArray()).toString().toByteArray()
@@ -484,7 +527,7 @@ class PortableTest {
         downloads.handle(JSONObject().put("action", "skipWatched").put("enabled", true))
         event { it.optString("type") == "storage" }
         val seen = mutableListOf<JSONObject>()
-        val away = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, { seen.add(it) }, {}, { _, _ -> }, { library }, { null },
+        val away = Downloads(context, PcLink(PairingStore(context.noBackupFilesDir)), { events.add(it) }, { seen.add(it) }, {}, { _, _ -> }, { library }, { _, _ -> null },
             { _, _, _ -> }) { _, _ -> throw IOException("away") }
         away.restore()
         val cached = event { it.has("catalog") }

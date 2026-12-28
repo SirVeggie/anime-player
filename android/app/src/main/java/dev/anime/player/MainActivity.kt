@@ -511,7 +511,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 else library.unindexDownload(item.getString("id"))
                 snapshot(cachePosters = file != null)
             }
-        }, library = { library }, poster = { id -> posters.open(id, true)?.use { it.readBytes() } },
+        }, library = { library }, poster = { id, online -> posters.open(id, online)?.use { it.readBytes() } },
         indexSeries = { folder, doc, name ->
             enqueue {
                 library.scanSeries(folder, doc, name)
@@ -556,7 +556,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 link.restart(onlyRelay = true)
                 transfers.value.handle(message)
             }
-            "removal", "analysis", "download", "stopDownloads", "removeDownload", "removePartial", "storage", "destination", "skipWatched", "smart", "recent", "clearQueue" -> transfers.value.handle(message)
+            "removal", "analysis", "download", "stopDownloads", "moveDownloads", "removeDownload", "removePartial", "storage", "destination", "skipWatched", "smart", "recent", "clearQueue" -> transfers.value.handle(message)
             "score" -> {
                 val id = message.getString("id")
                 val change = if (message.has("score")) message.getDouble("score") else null

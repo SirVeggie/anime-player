@@ -214,6 +214,11 @@ affect synced copies. The app preserves progress and external subtitles.
 Completed files appear in Library and are playable offline. Data & Storage
 lists private PC downloads, including incomplete copies. Removing one keeps
 progress and never deletes the PC original or an imported SAF file.
+Use **Move** beside a series or expand it to move one episode. Choose a writable
+folder already added on a USB drive or SD card. Only complete downloads move.
+Keep the app open and the drive connected. Each video is read back and checked
+against the private copy before that copy is removed. Stopping leaves completed
+moves on the drive. Choose Move again to continue with the remaining videos.
 Uninstalling or clearing app data removes private downloads. Embedded
 tracks travel with the video. External subtitle files are not copied.
 The server reads only indexed, present video files under registered roots.

@@ -36,6 +36,8 @@ internal class Tree(private val context: Context, val uri: Uri) {
 
     fun find(id: String): Doc? = list(document(id))?.firstOrNull()
 
+    val removable get() = DriveFile.removable(document(root))
+
     fun status(): Status = try {
         when {
             find(root) == null -> Status.DISCONNECTED
