@@ -232,6 +232,11 @@ per kind per playback so seeking back lets you watch a skipped sequence.
 With it off, a skip button shows for five seconds when an opening or ending
 starts, then only while the controls are visible.
 
+**Score** beside the category shows the series' AniList score and changes it. The PC does this
+with its own AniList login, so it has to be on, logged in and have the series linked.
+The login never reaches the device. Deleting a series is separate and doesn't touch the
+score. Tapping the cover or the title of a linked series opens it on AniList.
+
 Every paired device can start detection and move PC videos to Trash.
 
 Build the Linux worker from the repo root with `bash android/build-detector.sh`

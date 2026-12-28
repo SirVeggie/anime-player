@@ -29,7 +29,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio_rustls::TlsAcceptor;
 
 use relay::{Account, Status};
-use service::{lock, Detection, Device, Host, Service};
+use service::{lock, Detection, Device, Host, ScoreAnswer, Service};
 
 /// The public server: the install page behind pairing links, and the relay. A build can set
 /// it with KINOKOI_SITE. Tests can set the same variable when the app runs.
@@ -463,6 +463,13 @@ impl Host for App {
 
     fn trash(&self, path: &Path) -> Result<()> {
         crate::library::move_path_to_trash(path)
+    }
+
+    fn score(&self, anime: i64, change: Option<f64>) -> ScoreAnswer<'_> {
+        Box::pin(async move {
+            let db = self.0.state::<crate::db::AppDatabase>();
+            crate::anilist::phone_score(&db, anime, change).await
+        })
     }
 
     fn library_changed(&self) {

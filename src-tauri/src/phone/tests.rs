@@ -20,8 +20,9 @@ use tokio_rustls::{client::TlsStream, TlsConnector};
 
 use super::files::{hex, sha256};
 use super::relay::Status;
-use super::service::{Detection, Host};
+use super::service::{Detection, Host, ScoreAnswer};
 use super::{lock, Phone};
+use crate::anilist::PhoneScore;
 
 const MIB8: usize = 8 * 1024 * 1024;
 
@@ -32,6 +33,8 @@ struct FakeHost {
     refuse: Mutex<Option<PathBuf>>,
     jobs: Mutex<HashMap<i64, bool>>,
     started: AtomicUsize,
+    /// What AniList has, or how asking it fails.
+    score: Mutex<Result<PhoneScore, String>>,
 }
 
 impl Host for FakeHost {
@@ -53,6 +56,20 @@ impl Host for FakeHost {
         fs::rename(path, self.bin.join(path.file_name().unwrap())).map_err(|e| e.to_string())?;
         lock(&self.trashed).push(path.into());
         Ok(())
+    }
+    fn score(&self, _: i64, change: Option<f64>) -> ScoreAnswer<'_> {
+        Box::pin(async move {
+            let mut score = lock(&self.score);
+            if let (Some(change), Ok(PhoneScore::Ready(now))) = (change, &mut *score) {
+                *now = Some(change).filter(|score| *score > 0.0);
+            }
+            match &*score {
+                Ok(PhoneScore::Ready(now)) => Ok(PhoneScore::Ready(*now)),
+                Ok(PhoneScore::SignedOut) => Ok(PhoneScore::SignedOut),
+                Ok(PhoneScore::Unlinked) => Ok(PhoneScore::Unlinked),
+                Err(error) => Err(error.clone()),
+            }
+        })
     }
     fn library_changed(&self) {}
     fn phones_changed(&self) {}
@@ -91,6 +108,7 @@ impl Fixture {
             refuse: Mutex::default(),
             jobs: Mutex::default(),
             started: AtomicUsize::new(0),
+            score: Mutex::new(Ok(PhoneScore::Ready(None))),
         });
         let phone = Phone::new(db.path().clone(), "Test PC".into(), site.into(), host.clone()).unwrap();
         let fixture = Self { dir, root, phone, host, _db: db };
@@ -626,6 +644,53 @@ fn detection_uses_the_app_and_runs_one_title_at_a_time() {
         assert_eq!(client.get(&path("One")).await.json()["state"], "done");
         assert_eq!(client.call("POST", &path("Two"), &detect, "").await.json()["state"], "running");
     });
+}
+
+#[test]
+fn scores_go_through_the_pc_and_say_why_they_cannot() {
+    let f = Fixture::new();
+    f.series(1, "One");
+    let video = f.video("1.mkv", b"x");
+    f.episode(10, 1, &video, Some(1.0));
+    block_on(async {
+        let mut client = f.paired().await;
+        let id = client.get("library").await.json()[0]["id"].as_str().unwrap().to_string();
+        let path = format!("score/{id}");
+        let save = [("X-Anime-Action", "score")];
+        assert_eq!(client.get(&path).await.json(), json!({"state": "ready", "score": null}));
+        assert_eq!(client.call("POST", &path, &[], r#"{"score":85}"#).await.status, 403);
+        for body in ["", "{}", r#"{"score":null}"#, r#"{"score":101}"#, r#"{"score":-1}"#] {
+            assert_eq!(client.call("POST", &path, &save, body).await.status, 422, "{body}");
+        }
+        assert_eq!(client.get(&path).await.json()["score"], json!(null));
+        let saved = client.call("POST", &path, &save, r#"{"score":85}"#).await.json();
+        assert_eq!(saved, json!({"state": "ready", "score": 85.0}));
+        assert_eq!(client.get(&path).await.json(), saved);
+        assert_eq!(client.call("POST", &path, &save, r#"{"score":0}"#).await.json()["score"], json!(null));
+
+        for (answer, expected) in [
+            (Ok(PhoneScore::SignedOut), json!({"state": "signedOut"})),
+            (Ok(PhoneScore::Unlinked), json!({"state": "unlinked"})),
+            (Err("Invalid token".to_string()), json!({"state": "signedOut"})),
+            (Err("No luck".to_string()), json!({"state": "failed", "message": "No luck"})),
+        ] {
+            *lock(&f.host.score) = answer;
+            assert_eq!(client.get(&path).await.json(), expected);
+            assert_eq!(client.call("POST", &path, &save, r#"{"score":85}"#).await.json(), expected);
+        }
+        fs::write(&video, b"changed").unwrap();
+        assert_eq!(client.get(&path).await.status, 409);
+    });
+}
+
+#[test]
+fn a_score_needs_a_link_and_a_login() {
+    let f = Fixture::new();
+    f.series(1, "One");
+    let score = || block_on(crate::anilist::phone_score(&f._db, 1, Some(85.0))).unwrap();
+    assert_eq!(score(), PhoneScore::Unlinked);
+    f.sql("UPDATE anime SET anilist_id=5 WHERE id=1", []);
+    assert_eq!(score(), PhoneScore::SignedOut);
 }
 
 #[test]

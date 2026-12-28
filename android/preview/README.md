@@ -6,8 +6,8 @@ on port 4196, or on PREVIEW_PORT. Refresh after editing the UI. Restart for serv
 
 - http://127.0.0.1:4196/review opens the device and screen picker.
 - http://127.0.0.1:4196/ renders the app directly at browser size for Playwright.
-- Both accept `?screen=` with home, wide, series, category, episodes, data,
-  downloading, settings, player, unplugged, offline, empty, relay, unpaired,
+- Both accept `?screen=` with home, wide, series, category, episodes, score,
+  signedout, data, downloading, settings, player, unplugged, offline, empty, relay, unpaired,
   removed, pair, expired, update or notices.
 - Wide thumbnails accept `&art=landscape` or `&art=backdrop`. Omit to see
   the shipped layout. Review links also accept `&device=phone`, `small`

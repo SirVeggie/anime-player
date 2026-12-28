@@ -277,6 +277,7 @@ class Library internal constructor(private val context: Context, private val pos
                     .put("number", display).put("name", c.getString(8).substringAfterLast('/'))
                     .put("poster", details.optString("poster").ifBlank { null })
                     .put("displayTitle", details.optString("displayTitle").ifBlank { null })
+                    .put("anilist", details.optLong("anilist").takeIf { it > 0 })
                     .put("added", details.optLong("added").takeIf { it > 0 })
                     .put("category", overrides.getString(series, null) ?: details.optString("category", "Uncategorised"))
                     .put("customCategory", overrides.contains(series))

@@ -408,8 +408,18 @@ pub async fn set_anilist_media_score(
 ) -> Result<AnilistMediaStatus, String> {
     let (token, anilist_id) = auth_and_media_id_for_anime(&db, anime_id)?
         .ok_or("Title is not linked to AniList or AniList is not logged in.")?;
-    let mut status = save_remote_score(&token, anilist_id, score).await?;
-    if let Some(cached) = fresh_cached_media_status(&db, anime_id)? {
+    save_and_cache_score(&db, &token, anime_id, anilist_id, score).await
+}
+
+async fn save_and_cache_score(
+    db: &AppDatabase,
+    token: &str,
+    anime_id: i64,
+    anilist_id: i64,
+    score: Option<f64>,
+) -> Result<AnilistMediaStatus, String> {
+    let mut status = save_remote_score(token, anilist_id, score).await?;
+    if let Some(cached) = fresh_cached_media_status(db, anime_id)? {
         status.episodes = status.episodes.or(cached.episodes);
         status.status = status.status.or(cached.status);
         status.mean_score = cached.mean_score;
@@ -417,6 +427,37 @@ pub async fn set_anilist_media_score(
     }
     db.with_conn(|conn| cache_anilist_media_status(conn, anime_id, &status))?;
     Ok(status)
+}
+
+/// A title's score as a paired phone may see it. The login stays on this PC.
+#[derive(Debug, PartialEq)]
+pub enum PhoneScore {
+    /// `None` means the user hasn't scored it.
+    Ready(Option<f64>),
+    SignedOut,
+    Unlinked,
+}
+
+/// Reads the score from AniList, or saves `change` first. Zero removes the score.
+pub async fn phone_score(
+    db: &AppDatabase,
+    anime_id: i64,
+    change: Option<f64>,
+) -> Result<PhoneScore, String> {
+    // Without a link, logging in wouldn't help.
+    let Some(anilist_id) = media_id_for_anime(db, anime_id)? else {
+        return Ok(PhoneScore::Unlinked);
+    };
+    let Some(token) = db.with_conn(|conn| get_setting(conn, TOKEN_KEY))? else {
+        return Ok(PhoneScore::SignedOut);
+    };
+    let status = match change {
+        Some(score) => save_and_cache_score(db, &token, anime_id, anilist_id, Some(score)).await?,
+        // Not from the cache, since the score may have changed on the website.
+        None => fetch_and_cache_media_status(db, Some(&token), anime_id, anilist_id).await?,
+    };
+    // AniList says 0 for no score.
+    Ok(PhoneScore::Ready(status.score.filter(|score| *score > 0.0)))
 }
 
 fn access_token_from_callback(callback_url: &str) -> Result<String, String> {

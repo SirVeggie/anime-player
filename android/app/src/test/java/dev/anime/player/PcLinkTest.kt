@@ -371,6 +371,32 @@ open class PcLinkTest {
         assertEquals(2, pc.seen.size)
     }
 
+    @Test fun scoresAreAskedThroughThePc() {
+        var answer = Answer(200, """{"state":"ready","score":85}""".toByteArray())
+        val pc = pc { answer }
+        val link = link(peer(pc.address))
+        val look = score(file, null, link::request)
+        assertEquals("ready", look.getString("state"))
+        assertEquals(85.0, look.getDouble("score"), 0.0)
+        assertFalse(look.getBoolean("saving"))
+        assertTrue(score(file, 90.5, link::request).getBoolean("saving"))
+        assertEquals(listOf("GET /pc/score/$file HTTP/1.1", "POST /pc/score/$file HTTP/1.1"), pc.seen.map { it.line })
+        assertEquals("score", pc.seen[1].headers["x-anime-action"])
+        assertEquals(90.5, JSONObject(String(pc.seen[1].body)).getDouble("score"), 0.0)
+
+        fun message() = score(file, 90.0, link::request).also { assertEquals("failed", it.getString("state")) }.getString("message")
+        answer = Answer(404)
+        assertTrue(message().contains("too old"))
+        answer = Answer(409)
+        assertTrue(message().contains("changed on the PC"))
+        pc.close()
+        assertTrue(message().contains("reach your PC"))
+        answer = Answer(401)
+        val other = pc { Answer(401) }
+        val removed = score(file, null, link(peer(other.address))::request)
+        assertEquals("My PC removed this device. Pair it again.", removed.getString("message"))
+    }
+
     @Test fun downloadResumesWhenTheRouteChanges() {
         val port = freePort()
         val home = pc(port = port) { seen ->

@@ -21,6 +21,8 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity(), SurfaceHolder.Callback {
     private val worker = Executors.newSingleThreadScheduledExecutor()
+    /** AniList scores, in order and without waiting for downloads. */
+    private val scores = Executors.newSingleThreadExecutor()
     private val link by lazy { PcLink.get(this) }
     private val posters by lazy { Posters(applicationContext, link) }
     private val artwork by lazy { Artwork(contentResolver) }
@@ -230,9 +232,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     // Only the bundled, read-only Vite output can reach the bridge.
     private inner class LocalAssets : WebViewClient() {
-        // The notices link to source code. Those open in the browser, never in here.
+        // The notices link to source code and series to AniList. Those open in the browser, never in here.
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (request.hasGesture() && request.url.scheme == "https" && request.url.host == "github.com")
+            if (request.hasGesture() && request.url.scheme == "https" && request.url.host in listOf("github.com", "anilist.co"))
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
             return true
         }
@@ -489,6 +491,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 transfers.value.handle(message)
             }
             "removal", "analysis", "download", "stopDownloads", "removeDownload", "removePartial", "storage", "destination", "skipWatched", "smart", "recent", "clearQueue" -> transfers.value.handle(message)
+            "score" -> {
+                val id = message.getString("id")
+                val change = if (message.has("score")) message.getDouble("score") else null
+                scores.execute {
+                    val answer = score(id, change) { link.request(it) }
+                    runOnUiThread { if (!isDestroyed) emit(answer) }
+                }
+            }
             "streaming" -> enqueue {
                 val store = Streaming.get(applicationContext)
                 store.configure(message)
@@ -733,6 +743,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         if (link.onNetwork === networkChanged) link.onNetwork = null
         if (transfers.isInitialized()) transfers.value.close()
         sync.close()
+        scores.shutdown()
         unregisterReceiver(noisy)
         unregisterReceiver(drives)
         audio.abandonAudioFocusRequest(focus)

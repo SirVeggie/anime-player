@@ -8,8 +8,9 @@ import { isRemoteOnly, streamSource, unify, withCache } from "./unify";
 import { continueWith, sortSeries, SORTS, type Sort } from "./sort";
 import { Browse, Poster, CategoryBar, sections } from "./Collection";
 import { Sheet } from "./Storage";
-import { SeriesSettings, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
-import type { Streaming, SyncEvent, Analysis, LinkEvent, Removal, StorageEvent, Transfer, UpdateEvent } from "./bridge";
+import { ScoreSheet, roundScore } from "./Score";
+import { SeriesSettings, pcSeries, removeLocal, type SeriesMenu, type LocalFiles } from "./SeriesSettings";
+import type { ScoreEvent, Streaming, SyncEvent, Analysis, LinkEvent, Removal, StorageEvent, Transfer, UpdateEvent } from "./bridge";
 import { PairDialog } from "./Pairing";
 import { Player, type PlayerSession } from "./Player";
 
@@ -75,6 +76,8 @@ export function App() {
   const [update, setUpdate] = useState<UpdateEvent>({ type: "update", hidden: true });
   const [review, setReview] = useState<Removal>();
   const [analysis, setAnalysis] = useState<Analysis>();
+  const [scoring, setScoring] = useState<string | null>(null);
+  const [score, setScore] = useState<ScoreEvent>();
   const pending = useRef<{ id: string; files: LocalFiles } | null>(null);
   const [busy, setBusy] = useState(false);
   const closeMenu = () => { if (!pending.current) { setMenu(null); setReview(undefined); } };
@@ -83,8 +86,8 @@ export function App() {
     post({ action: "pc" });
   };
   // Back handling reads the latest UI state without re-installing the bridge.
-  const state = useRef({ seriesName, tab, picking, confirmForget, session, sorting, editing, remove, menu, link });
-  state.current = { seriesName, tab, picking, confirmForget, session, sorting, editing, remove, menu, link };
+  const state = useRef({ seriesName, tab, picking, confirmForget, session, sorting, editing, remove, menu, link, scoring });
+  state.current = { seriesName, tab, picking, confirmForget, session, sorting, editing, remove, menu, link, scoring };
   const playerBack = useRef<(() => boolean) | null>(null);
   const pageBack = useRef<(() => boolean) | null>(null);
   const sheetBack = useRef<(() => boolean) | null>(null);
@@ -114,6 +117,12 @@ export function App() {
         post({action:"pc"});
         break;
       }
+      case "score":
+        setScore(event);
+        // The sheet shows it otherwise.
+        if (event.saving && state.current.scoring !== event.id)
+          setToast(event.state !== "ready" ? "The AniList score wasn’t confirmed. Open it again to check." : event.score ? `AniList score saved: ${roundScore(event.score)}` : "AniList score removed");
+        break;
       case "analysis":
         setAnalysis(event);
         if (event.state === "done") {
@@ -166,6 +175,7 @@ export function App() {
           if (!playerBack.current?.()) closePlayer();
         } else if (s.remove) setRemove(null);
         else if (s.menu) closeMenu();
+        else if (s.scoring) setScoring(null);
         else if (s.sorting) setSorting(false);
         else if (s.editing) setEditing(false);
         else if (s.confirmForget) setConfirmForget(null);
@@ -258,7 +268,7 @@ export function App() {
   }, [returnTo, library.loaded, series]);
 
   useEffect(() => {
-    if (seriesName && !current) { setSeriesName(null); closeMenu(); }
+    if (seriesName && !current) { setSeriesName(null); setScoring(null); closeMenu(); }
     if (removeId && !remove) setRemove(null);
   }, [seriesName, current, removeId, remove]);
 
@@ -324,7 +334,7 @@ export function App() {
           smart={storage.smart} setSmart={enabled => { setStorage(s => ({ ...s, smart: enabled })); post({ action: "smart", enabled }); }}
           setSkipWatched={enabled => { setStorage(s => ({ ...s, skipWatched: enabled })); post({ action: "skipWatched", enabled }); }}/>
       ) : current ? (
-        <SeriesView settings={() => setMenu("settings")} transfer={transfer} storage={storage} remove={setRemove} edit={() => setEditing(true)}
+        <SeriesView score={score} openScore={id => { setScore(undefined); setScoring(id); }} settings={() => setMenu("settings")} transfer={transfer} storage={storage} remove={setRemove} edit={() => setEditing(true)}
           series={current} source={source} hideAway={hideAway} showAll={() => setSource("all")}
           onBack={() => setSeriesName(null)} onPlay={play} pick={() => setPicking(true)}
           saveAndPlay={ep => play(ep, ep.start, true)}
@@ -391,6 +401,10 @@ export function App() {
             setBusy(true);
             post({action:"removal",id:remote.id,token:remote.token});
           }}/>
+      </Sheet>}
+
+      {scoring && current && <Sheet title="AniList score" onClose={() => setScoring(null)}>
+        <ScoreSheet id={scoring} title={current.title} pc={link.name ?? "your PC"} answer={score} close={() => setScoring(null)}/>
       </Sheet>}
 
       {sorting && <Sheet title="Sort by" onClose={() => setSorting(false)}>
@@ -669,7 +683,8 @@ function LibraryView(props: {
   );
 }
 
-function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPlay, edit, transfer, storage, remove, pick, fetch, saveAndPlay }: {
+function SeriesView({ score, openScore, settings, series, source, hideAway, showAll, onBack, onPlay, edit, transfer, storage, remove, pick, fetch, saveAndPlay }: {
+  score?: ScoreEvent; openScore: (id: string) => void;
   saveAndPlay: (ep: Episode) => void;
   settings: () => void; transfer: Transfer; storage: StorageEvent; remove: (id: string) => void; edit: () => void; series: Series;
   source: Source; hideAway: boolean; showAll: () => void; onBack: () => void; onPlay: (ep: Episode) => void; pick: () => void; fetch: (ep: Episode) => void;
@@ -681,6 +696,10 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
   const keys = new Set<string>();
   const partial = new Map(transfer.saved?.filter(f => !f.complete).map(f => [f.id, f]));
   const here = availability(series);
+  const { id: pcId } = pcSeries(series, transfer);
+  // The native side opens AniList links in the browser.
+  const site = series.anilist && { href: `https://anilist.co/anime/${series.anilist}`, target: "_blank", rel: "noreferrer" };
+  const cover = <Poster name={series.title} art={series.episodes.find(ep => ep.art)?.art} poster={next.poster} pc={!!transfer.online} />;
   const stream = streamSource(next, transfer.online);
   const saving = !!stream && queued.has(stream);
   const fetchable = !canPlay(next, transfer.online) && !!next.remote && !queued.has(next.remote.id);
@@ -697,11 +716,14 @@ function SeriesView({ settings, series, source, hideAway, showAll, onBack, onPla
       </header>
       <main className="scroll">
         <div className="series-hero" style={{ "--hue": seriesHue(series.title) } as React.CSSProperties}>
-          <Poster name={series.title} art={series.episodes.find(ep => ep.art)?.art} poster={next.poster} pc={!!transfer.online} />
+          {site ? <a className="hero-cover" aria-label={`Open ${series.title} on AniList`} {...site}>{cover}</a> : cover}
           <div className="hero-info">
+            <div className="hero-chips">
             {series.local || onPc(series) ? <button className="category-edit" onClick={edit}>{next.category || "Uncategorised"} ▾</button> :
               <span className="muted">{next.category || "Uncategorised"}</span>}
-            <h2>{series.title}</h2>
+            {pcId && <button className="category-edit" onClick={() => openScore(pcId)}>{score?.id === pcId && score.state === "ready" && score.score ? `Score ${roundScore(score.score)}` : "Score"} ▾</button>}
+            </div>
+            <h2>{site ? <a {...site}>{series.title}</a> : series.title}</h2>
             <p className="muted">
               {[`${series.episodes.length} episode${series.episodes.length === 1 ? "" : "s"}`, `${series.watched} watched`, here].filter(Boolean).join(" · ")}
             </p>

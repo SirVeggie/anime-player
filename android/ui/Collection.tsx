@@ -9,6 +9,8 @@ export interface Details {
   displayTitle?: string;
   /** When the PC last got an episode. */
   added?: number;
+  /** The AniList ID, when linked on the PC. */
+  anilist?: number;
   category?: string;
   poster?: string;
   offset?: number;

@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -20,6 +21,7 @@ use super::catalog::{self, Images};
 use super::files::{hex, random_hex, sha256};
 use super::http::{self, ReadError, Request, Response};
 use super::sync;
+use crate::anilist::PhoneScore;
 
 const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
 const FIRST_REQUEST: Duration = Duration::from_secs(10);
@@ -32,6 +34,8 @@ const MAX_NAME: usize = 60;
 const WORKERS: usize = 8;
 const SYNC: &str = "/pc/progress";
 const LAST_SEEN_STEP: i64 = 60;
+/// Phones wait a little longer than this.
+const ANILIST_TIME: Duration = Duration::from_secs(20);
 
 pub enum Detection {
     Running(String),
@@ -39,12 +43,16 @@ pub enum Detection {
     Failed,
 }
 
+pub type ScoreAnswer<'a> = Pin<Box<dyn Future<Output = Result<PhoneScore, String>> + Send + 'a>>;
+
 /// What the service needs from the rest of the app.
 pub trait Host: Send + Sync + 'static {
     /// Queues the app's own OP/ED detection for a title.
     fn detect(&self, anime: i64, title: &str) -> Result<(), String>;
     /// Detection work for a title, or how the last of it ended. `None` without any.
     fn detection(&self, anime: i64) -> Option<Detection>;
+    /// The title's AniList score, after saving `change` if there is one.
+    fn score(&self, anime: i64, change: Option<f64>) -> ScoreAnswer<'_>;
     /// Moves to the trash, never deletes for good.
     fn trash(&self, path: &Path) -> Result<(), String>;
     fn library_changed(&self);
@@ -377,6 +385,12 @@ impl Service {
                 return self.work(move |service| service.op_ed(&id, !get)).await;
             }
         }
+        if let Some(id) = path.strip_prefix("/pc/score/").filter(|id| catalog::is_id(id)) {
+            if !(get || post("score")) {
+                return Some(Response::empty(403));
+            }
+            return self.score(id.to_string(), (!get).then_some(&*request.body)).await;
+        }
         if path == SYNC && post("sync") {
             let body = request.body.clone();
             return self.work(move |service| {
@@ -444,6 +458,36 @@ impl Service {
             _ => return Some(Response::empty(404)),
         };
         Some(Response::ok("application/json", data))
+    }
+
+    /// Shows the score of the episode's title, or saves the one in `body` first.
+    async fn score(self: &Arc<Self>, id: String, body: Option<&[u8]>) -> Option<Response> {
+        #[derive(Deserialize)]
+        struct Change {
+            score: f64,
+        }
+        let change = match body.map(serde_json::from_slice::<Change>) {
+            None => None,
+            // The range of the desktop's own field.
+            Some(Ok(Change { score })) if (0.0..=100.0).contains(&score) => Some(score),
+            Some(_) => return Some(Response::empty(422)),
+        };
+        let title = self.work(move |service| catalog::title_of(&service.database, &id)).await?;
+        let Some((anime, ..)) = title else { return Some(Response::empty(409)) };
+        let failed = |message: &str| json!({"state": "failed", "message": message});
+        let answer = match timeout(ANILIST_TIME, self.host.score(anime, change)).await {
+            Ok(Ok(PhoneScore::Ready(score))) => json!({"state": "ready", "score": score}),
+            Ok(Ok(PhoneScore::SignedOut)) => json!({"state": "signedOut"}),
+            Ok(Ok(PhoneScore::Unlinked)) => json!({"state": "unlinked"}),
+            // The login ran out or was revoked on the website.
+            Ok(Err(error)) if error.to_ascii_lowercase().contains("invalid token") => json!({"state": "signedOut"}),
+            Ok(Err(error)) => {
+                crate::crash_log::log("WARN", &format!("phone score failed: {error}"));
+                failed(&error)
+            }
+            Err(_) => failed("AniList took too long to answer."),
+        };
+        Some(Response::json(&answer))
     }
 
     fn running(&self, anime: i64) -> bool {

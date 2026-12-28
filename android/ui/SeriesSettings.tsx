@@ -11,6 +11,13 @@ export function removeLocal(files: LocalFiles) {
   if (files.downloads.length) post({ action: "removeDownload", ids: files.downloads });
 }
 
+/** The PC titles behind a series, and a PC file that stands for it when there is only one title. */
+export function pcSeries(series: Series, transfer: Transfer) {
+  const titles = new Set(series.episodes.map(ep => ep.pcSeries).filter(Boolean));
+  const links = series.episodes.filter(ep => ep.pcId && (!transfer.catalog || transfer.catalog.some(f => f.id === ep.pcId)));
+  return { titles, id: titles.size > 1 ? undefined : (links.find(ep => ep.id.startsWith("pc-")) ?? links[0])?.pcId };
+}
+
 export function SeriesSettings({ series, transfer, menu, change, analysis, detect, refresh, review, check, confirm, busy }: {
   series: Series; transfer: Transfer; menu: SeriesMenu; change: (m: SeriesMenu) => void;
   analysis?: Analysis; detect: (id: string) => void; refresh: () => void;
@@ -25,9 +32,7 @@ export function SeriesSettings({ series, transfer, menu, change, analysis, detec
   const downloads = new Set(episodes.filter(ep => ep.id.startsWith("pc-")).map(ep => ep.id.slice(3)));
   for (const f of transfer.saved ?? []) if (f.series === series.name) downloads.add(f.id);
   const targets = { originals: originals.map(ep => ep.id), downloads: [...downloads] };
-  const titles = new Set(series.episodes.map(ep => ep.pcSeries).filter(Boolean));
-  const links = series.episodes.filter(ep => ep.pcId && (!transfer.catalog || transfer.catalog.some(f => f.id === ep.pcId)));
-  const id = titles.size > 1 ? undefined : (links.find(ep => ep.id.startsWith("pc-")) ?? links[0])?.pcId;
+  const { titles, id } = pcSeries(series, transfer);
   const waiting = !!transfer.active || !!transfer.loading || !!transfer.queued?.length;
   const job = analysis?.id === id ? analysis : undefined;
   const running = analysis?.state === "waiting" || analysis?.state === "running";

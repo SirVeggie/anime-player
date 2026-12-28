@@ -62,12 +62,14 @@ the device was removed and has to pair again.
 | Request | Meaning |
 |---|---|
 | `GET /pc/hello` | `{"name": string, "addresses": ["ip:port"], "relay": {"url", "host"} or null, "manage": bool}`. Phones refresh their saved addresses and relay from it. A missing `relay` changes nothing. `manage` is always true now, and `false` came from older desktop apps. |
-| `GET /pc/browse`, `/pc/poster/…`, `/pc/episode/…`, `/pc/library` | As in `android/pc-library.mjs`, with the same payloads, ids, headers and status codes. In `browse`, a series can also have `displayTitle`, the AniList title when the PC is set to show those, and `added`, when its newest episode came in, in milliseconds. `series` stays the name that identifies it. |
+| `GET /pc/browse`, `/pc/poster/…`, `/pc/episode/…`, `/pc/library` | As in `android/pc-library.mjs`, with the same payloads, ids, headers and status codes. In `browse`, a series can also have `displayTitle`, the AniList title when the PC is set to show those, `anilist`, its AniList ID when linked, and `added`, when its newest episode came in, in milliseconds. `series` stays the name that identifies it. |
 | `GET /pc/stream/<id>/duration` | FFprobe duration in seconds as `{"seconds": 1440.0}`. |
 | `GET /pc/stream/<id>/<height>/<index>` | One eight-second MPEG-TS segment (the last may be shorter). Height is 480 or 720, index starts at zero. H.264 and the first audio track as stereo 48 kHz AAC. Segments share one clock and join without a gap in the audio frames. |
 | `GET /pc/stream/<id>/subtitles` | First subtitle track as ASS when convertible. Segments and subtitles use the original file version ID, the same SHA-256 response header as downloads and an 8 MiB cap. A changed video returns 409. An unavailable track or failed conversion returns 422. |
 | `GET /pc/progress` | `{"library", "episodes", "categories"}`: every episode that was ever played or reset and every series whose category was changed, keyed and shaped as in [the drive file](portable-format.md#offline-progress). `library` is the part of the ids before the first colon. `GET /pc/progress/<16 hex>` with the start of the SHA-256 of an earlier answer returns 204 if nothing changed. |
 | `POST /pc/progress` | With `X-Anime-Action: sync` and `{"episodes", "categories"}`, at most 256 KiB. The newest change of each entry wins. Returns what the PC has afterwards for every entry it knows. A time in the future counts as now. 422 if an entry is invalid. Older desktop apps return 404 for the `GET`. |
+| `GET /pc/score/<id>` | The AniList score of the episode's series, asked with the PC's own login: `{"state": "ready", "score": 85}`, with null for no score, or a `state` of `signedOut`, `unlinked` or `failed` with a `message`. 409 if the file changed. Older desktop apps return 404. |
+| `POST /pc/score/<id>` | With `X-Anime-Action: score` and `{"score": 85}`, 0 to 100, saves it first. 0 removes the score. The same answers, and 422 for an invalid score. |
 | `GET` and `POST /pc/op-ed/…`, `/pc/removal/…` | The same. Every paired device may use them. |
 
 Addresses are numeric, `ipv4:port` or `[ipv6]:port` without a zone, at most 16, and never

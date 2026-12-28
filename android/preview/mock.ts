@@ -23,7 +23,7 @@ async function start() {
   const series: Details[] = seed.map((name, i) => {
     const wide = i >= 12 && i < 16;
     const source = wide ? frames[i - 12] : covers[i > 15 ? i - 4 : i];
-    return { series: source?.series ?? name, offset:i===0 ? 48 : 0, added: 1000 + i * 7 % 18, displayTitle: i === 1 ? "Frieren: Beyond Journey’s End" : undefined, poster: source?.poster,
+    return { series: source?.series ?? name, anilist: i % 5 === 4 ? undefined : 100 + i, offset:i===0 ? 48 : 0, added: 1000 + i * 7 % 18, displayTitle: i === 1 ? "Frieren: Beyond Journey’s End" : undefined, poster: source?.poster,
       category: categories[i < 6 ? 0 : i < 9 ? 1 : i < 12 ? 2 : wide ? 3 : 4] };
   });
   const catalog: RemoteFile[] = series.flatMap((s, i) =>
@@ -54,6 +54,7 @@ async function start() {
   const flat = new Set<Sort>();
   const detected = new Set<string>([series[0].series]);
   const demoSegments = [{kind:"op",start:35,end:125},{kind:"ed",start:1320,end:1410}] as const;
+  const scores = new Map([[series[0].series, 85]]);
   let writable = false;
   const GB = 1e9;
   const locations: Location[] = [
@@ -188,6 +189,15 @@ async function start() {
         if (!m.start) { detected.add(files.get(m.id)!.series); library(); }
         send({type:"analysis",id:m.id,state:m.start?"running":"done",message:m.start?"Fingerprinting 2/12":"Detection finished"});
         break;
+      case "score": {
+        const s = details.get(files.get(m.id)!.series)!;
+        const saving = m.score != null;
+        const state = !online ? "failed" : screen === "signedout" ? "signedOut" : s.anilist ? "ready" : "unlinked";
+        if (saving && state === "ready") scores.set(s.series, m.score!);
+        setTimeout(() => send({ type: "score", id: m.id, state, saving, score: state === "ready" ? scores.get(s.series) || null : undefined,
+          message: online ? undefined : "Couldn’t reach your PC. Check your connection and that Kinokoi is open on the PC." }), 500);
+        break;
+      }
       case "removal": {
         const title=files.get(m.id)!.series;
         const items=catalog.filter(f=>f.series===title);
@@ -249,9 +259,10 @@ async function start() {
       }
       console.warn("Missing preview control", selector);
     }
-    if (["series","category","episodes"].includes(screen)) {
+    if (["series","category","episodes","score","signedout"].includes(screen)) {
       await click(".series-card");
       if (screen === "category") await click(".category-edit");
+      if (screen === "score" || screen === "signedout") await click(".category-edit + .category-edit");
       if (screen === "episodes") await click(".hero-actions .btn:last-child");
     }
     if (["data","downloading","relay","unpaired","removed"].includes(screen)) await click('[aria-label="Data & Storage"]');

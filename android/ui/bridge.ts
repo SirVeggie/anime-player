@@ -172,10 +172,17 @@ export interface LinkEvent {
   /** A link was opened and waits for the user. */
   offer?: { id: number; name: string; replaces?: string; busy: boolean; expired: boolean; error?: string };
 }
+/** The series' AniList score, asked through the PC. No score means it has none. */
+export interface ScoreEvent {
+  type: "score"; id: string; state: "ready" | "signedOut" | "unlinked" | "failed"; score?: number | null; message?: string;
+  /** Answers a save, not a look. */
+  saving: boolean;
+}
 export interface UpdateEvent { type: "update"; version?: string; hidden: boolean }
 
 export type NativeEvent =
   | Streaming
+  | ScoreEvent
   | LinkEvent
   | UpdateEvent
   | Removal
@@ -194,6 +201,8 @@ export type NativeEvent =
 
 export type NativeAction =
   | { action: "streaming"; quality: Streaming["quality"]; limit: number; preload: boolean }
+  /** With a score, saves it. Zero removes it. */
+  | { action: "score"; id: string; score?: number }
   | { action: "removal"; id: string; token?: string }
   | { action: "deleteOriginals"; ids: string[] }
   | { action: "autoSkip" | "dimAway" | "rotate"; enabled: boolean }

@@ -53,6 +53,7 @@ export interface Series {
   name: string;
   title: string;
   added: number;
+  anilist?: number;
   episodes: Episode[];
   updated: number;
   watched: number;
@@ -81,6 +82,7 @@ export function groupSeries(episodes: Episode[]): Series[] {
     return {
       name,
       title: list.find(ep => ep.displayTitle)?.displayTitle ?? name,
+      anilist: list.find(ep => ep.anilist)?.anilist,
       added: Math.max(...list.map(ep => ep.added ?? 0)),
       episodes: list,
       updated: Math.max(...list.map((e) => e.updated || 0)),

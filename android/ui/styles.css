@@ -289,6 +289,10 @@ h1, h2, h3, p { margin: 0; }
   animation: fade-up 0.25s ease;
 }
 .series-hero .poster { width: 110px; grid-row: span 2; }
+.hero-cover { grid-row: span 2; display: block; border-radius: var(--radius-lg); }
+.hero-cover:active, .hero-info h2 a:active { opacity: .7; }
+.hero-info h2 a { color: inherit; text-decoration: none; }
+.hero-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
 .hero-info { display: flex; flex-direction: column; gap: 8px; min-width: 0; align-items: flex-start; }
 .hero-info h2 { font-size: 20px; font-weight: 600; line-height: 1.25; word-break: break-word; }
 .series-hero > .btn { justify-self: start; max-width: 100%; }
@@ -298,6 +302,7 @@ h1, h2, h3, p { margin: 0; }
 }
 @media (max-width: 599px) {
   .series-hero { align-items: center; gap: 14px; }
+  .hero-cover { grid-row: auto; }
   .series-hero .poster { grid-row: auto; width: clamp(76px, 26vw, 110px); }
   .series-hero > .btn { grid-column: 1 / -1; justify-self: stretch; }
   .series-hero .btn-sub { max-width: 55%; }
@@ -688,6 +693,15 @@ html.playing { color-scheme: normal; }
 .storage label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .storage input { width: 100px; font: inherit; background: var(--surface-3); border: none; border-radius: 6px; padding: 10px; }
 
+.score-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
+.score-sheet p { color: var(--text-muted); line-height: 1.45; font-size: 14px; }
+.score-sheet .warning { color: var(--danger); }
+.score-sheet .score-saved { color: var(--focus-color); }
+.score-stepper { display: flex; gap: 10px; }
+.score-stepper .btn { width: 64px; min-height: 56px; font-size: 24px; }
+.score-stepper input { flex: 1; width: 0; min-width: 0; border: 0; border-radius: 12px; background: var(--surface-3); color: inherit;
+  font: inherit; font-size: 26px; font-weight: 600; text-align: center; }
+.score-stepper :disabled { opacity: .5; }
 .series-settings { display: grid; gap: 12px; overflow-wrap: anywhere; }
 .series-settings p { color: var(--text-muted); line-height: 1.45; font-size: 14px; }
 .series-settings .warning { color: var(--danger); }
