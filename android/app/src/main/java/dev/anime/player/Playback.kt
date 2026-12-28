@@ -72,6 +72,8 @@ internal class Playback(
     private var previewing = false
     private var earlyEnds = 0
     private var resumeAfterSeek = false
+    /** Between the start and the end of a fast-forward, whose speed can change meanwhile. */
+    private var fast = false
     /** Fast-forward started from a pause, which returns afterwards. */
     private var pauseAfterFast = false
     private val preferences = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
@@ -183,6 +185,7 @@ internal class Playback(
         resumeAfterSeek = false
         paused = true
         if (loaded) {
+            fast = false
             command("set", "speed", "1")
             command("set", "pause", "yes")
             tick()
@@ -223,9 +226,10 @@ internal class Playback(
                 return
             }
             "fast" -> {
-                val enabled = message.getBoolean("enabled")
-                if (enabled) pauseAfterFast = paused
-                command("set", "speed", if (enabled) "2" else "1")
+                val enabled = message.has("speed")
+                if (enabled && !fast) pauseAfterFast = paused
+                fast = enabled
+                command("set", "speed", if (enabled) message.getDouble("speed").toString() else "1")
                 if (pauseAfterFast) command("set", "pause", if (enabled) "no" else "yes")
                 if (!enabled) pauseAfterFast = false
             }

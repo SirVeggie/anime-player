@@ -688,7 +688,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 }
             }
             "toggle", "seek", "preview", "fast", "fit", "track" -> {
-                if (action == "toggle" || (action == "fast" && message.getBoolean("enabled"))) audio.requestAudioFocus(focus)
+                if (action == "toggle" || (action == "fast" && message.has("speed"))) audio.requestAudioFocus(focus)
                 enqueue { playback?.control(message) }
             }
             "exit" -> finish()

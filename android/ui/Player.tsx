@@ -19,10 +19,16 @@ export interface PlayerSession {
 
 const HIDE_AFTER_MS = 3500;
 const DOUBLE_TAP_MS = 280;
-/** Holding a finger still this long near a side edge plays or rewinds at HOLD_RATE. */
+/** Holding a finger still this long near a side edge plays or rewinds fast, until it lifts. */
 const HOLD_MS = 400;
 const HOLD_EDGE = 0.25;
-const HOLD_RATE = 2;
+/** Speeds of a hold. It starts at 2×, and sliding up or down steps through the rest. */
+const HOLD_RATES = [0.5, 1, 1.5, 2, 3, 4, 8];
+const HOLD_START = HOLD_RATES.indexOf(2);
+/** Slide per step, as a part of the screen's shorter side. Half the ladder fits: 8× needs a start near the bottom. */
+const HOLD_STEP = 0.27;
+/** Steps from the middle of a speed before it changes. Over a half, so a still finger can't flicker between two. */
+const HOLD_SWITCH = 0.6;
 /** A slide starting this close (px) to a screen edge is meant for the phone: back, home or notifications. */
 const SYSTEM_EDGE = 40;
 const SKIP_PROMPT_MS = 5000;
@@ -61,10 +67,11 @@ export function Player(props: {
   const [pendingSeek, setPendingSeek] = useState<{ to: number; at: number } | null>(null);
   const [flash, setFlash] = useState<{ side: "left" | "right"; total: number; key: number } | null>(null);
   const [hold, setHold] = useState<"forward" | "back" | null>(null);
+  const [holdRate, setHoldRate] = useState(HOLD_RATES[HOLD_START]);
   const [, setTick] = useState(0);
 
   // Live position: interpolate between native updates while playing.
-  const rate = hold === "forward" ? HOLD_RATE : 1;
+  const rate = hold === "forward" ? holdRate : 1;
   let position = st ? st.position + (st.paused ? 0 : rate * (performance.now() - session.receivedAt) / 1000) : episode?.position ?? 0;
   if (pendingSeek) position = pendingSeek.to + (paused ? 0 : rate * (performance.now() - pendingSeek.at) / 1000);
   if (duration > 0) position = Math.min(position, duration);
@@ -217,7 +224,7 @@ export function Player(props: {
     seekTo(seconds);
   };
   const gesture = useRef<{
-    id: number; x: number; y: number; from: number; target: number; edge: boolean; axis?: "x" | "y" | "hold" | "ignored";
+    id: number; x: number; y: number; from: number; target: number; edge: boolean; speed: number; axis?: "x" | "y" | "hold" | "ignored";
   } | null>(null);
   // Doubles as the wait before a hold and as its rewind clock.
   const holdTimer = useRef<number | undefined>(undefined);
@@ -225,27 +232,41 @@ export function Player(props: {
     const g = gesture.current;
     if (!g || g.axis) return;
     g.axis = "hold";
-    g.from = position;
+    g.target = position;
     window.clearTimeout(tapTimer.current);
     lastTap.current = null;
     setFlash(null);
     setHold(side);
+    setHoldRate(HOLD_RATES[g.speed]);
     setSwiping(true);
-    if (side === "forward") return post({ action: "fast", enabled: true });
-    const began = performance.now();
+    if (side === "forward") return post({ action: "fast", speed: HOLD_RATES[g.speed] });
+    let last = performance.now();
     const step = () => {
-      g.target = Math.max(0, g.from - HOLD_RATE * (performance.now() - began) / 1000);
+      const now = performance.now();
+      g.target = Math.max(0, g.target - HOLD_RATES[g.speed] * (now - last) / 1000);
+      last = now;
       preview(g.target, true);
     };
     step();
     holdTimer.current = window.setInterval(step, 100);
+  };
+  /** Up is faster, `slide` being how far up the finger is from where it went down. */
+  const holdSlide = (slide: number, screen: number) => {
+    const g = gesture.current!;
+    const at = HOLD_START + slide / (screen * HOLD_STEP);
+    if (Math.abs(at - g.speed) < HOLD_SWITCH) return;
+    const speed = Math.max(0, Math.min(HOLD_RATES.length - 1, Math.round(at)));
+    if (speed === g.speed) return;
+    g.speed = speed;
+    setHoldRate(HOLD_RATES[speed]);
+    if (hold === "forward") post({ action: "fast", speed: HOLD_RATES[speed] });
   };
   const holdLatest = useRef(holdBegin);
   holdLatest.current = holdBegin;
   const holdEnd = (target: number) => {
     window.clearInterval(holdTimer.current);
     setHold(null);
-    if (hold === "forward") post({ action: "fast", enabled: false });
+    if (hold === "forward") post({ action: "fast" });
     else if (hold) commit(target);
   };
   useEffect(() => () => {
@@ -262,7 +283,7 @@ export function Player(props: {
           e.currentTarget.setPointerCapture(e.pointerId);
           const { clientWidth: w, clientHeight: h } = e.currentTarget;
           const edge = Math.min(e.clientX, w - e.clientX, e.clientY, h - e.clientY) < SYSTEM_EDGE;
-          gesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: position, target: position, edge };
+          gesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: position, target: position, edge, speed: HOLD_START };
           window.clearTimeout(holdTimer.current);
           const x = e.clientX / w;
           const side = x > 1 - HOLD_EDGE ? "forward" : x < HOLD_EDGE ? "back" : null;
@@ -274,6 +295,7 @@ export function Player(props: {
           const g = gesture.current;
           if (!g || g.id !== e.pointerId) return;
           const dx = e.clientX - g.x, dy = g.y - e.clientY;
+          if (g.axis === "hold") return holdSlide(dy, Math.min(e.currentTarget.clientWidth, e.currentTarget.clientHeight));
           const begin = !g.axis;
           if (begin) {
             if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
@@ -372,7 +394,7 @@ export function Player(props: {
       )}
 
       {hold ? <div className={`hold-badge ${hold}`}>
-        {hold === "back" && <IconFast />}{HOLD_RATE}× · {formatTime(shown)}
+        {hold === "back" && <IconFast />}{holdRate}× · {formatTime(shown)}
         {hold === "forward" && <IconFast />}
       </div> : scrub !== null && <div className="scrub-clock">{formatTime(scrub)}</div>}
       {st && !session.error && scrub === null && !hold && (

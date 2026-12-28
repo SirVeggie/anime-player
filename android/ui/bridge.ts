@@ -247,7 +247,7 @@ export type NativeAction =
   /** Exact is for rewinding, where every picture counts. */
   | { action: "preview"; seconds: number; exact?: boolean }
   /** Double speed while a finger is held. */
-  | { action: "fast"; enabled: boolean }
+  | { action: "fast"; /** Left out to go back to normal. */ speed?: number }
   | { action: "track"; type: "audio" | "sub"; id: number }
   | { action: "forget"; id: string };
 

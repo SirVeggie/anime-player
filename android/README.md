@@ -244,6 +244,11 @@ Slides on the video that start within 40 px of a screen edge are ignored, since
 they are usually meant for the phone (back, home, notifications). Taps and holds
 still work there.
 
+Holding a finger near the right or left edge of the video plays or rewinds at 2×
+until it lifts. Sliding it up or down meanwhile steps through 0.5×, 1×, 1.5×, 2×,
+3×, 4× and 8×. About half of that fits on the screen, so 8× takes a hold that
+starts near the bottom.
+
 **Score** beside the category shows the series' AniList score and changes it. The PC does this
 with its own AniList login, so it has to be on, logged in and have the series linked.
 The login never reaches the device. Deleting a series is separate and doesn't touch the
