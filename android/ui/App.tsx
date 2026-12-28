@@ -505,8 +505,9 @@ function EpisodeSlot({ state, value, title, get, trash }: {
       <span className={`disc ${layer(now === "waiting" || now === "active")}`} aria-hidden>
         <svg viewBox="0 0 24 24">
           <circle className="disc-base" cx="12" cy="12" r="10" />
-          {/* A stroke as wide as its radius draws a solid wedge. */}
-          <circle className="disc-fill" cx="12" cy="12" r="5" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - 100 * fill} />
+          {/* A stroke as wide as its radius draws a solid wedge. WebView measures so small a circle a
+              couple of percent short, so the dash hides fully before the start and ends past the full turn. */}
+          <circle className="disc-fill" cx="12" cy="12" r="5" pathLength="100" strokeDasharray="104 200" strokeDashoffset={104.5 - 104 * fill} />
           <g className={now === "waiting" ? "disc-arc on" : "disc-arc"}><circle cx="12" cy="12" r="8.75" pathLength="100" /></g>
         </svg></span>
     </>}
