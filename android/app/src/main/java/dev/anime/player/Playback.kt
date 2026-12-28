@@ -12,6 +12,7 @@ private object Engine {
     init { System.loadLibrary("anime") }
     external fun create(context: Context, surface: Surface): Long
     external fun destroy(handle: Long)
+    external fun surface(handle: Long, surface: Surface?): Int
     external fun command(handle: Long, args: Array<out String>): Int
     external fun read(handle: Long, property: String): ByteArray?
     external fun poll(handle: Long): Int
@@ -59,6 +60,10 @@ internal class Playback(
     private var lastStats = -1000L
     private var paused = true
     private var position = 0.0
+    private var ended = false
+    /** Plays only the sound, without a surface. */
+    var hidden = false
+        private set
     private var duration = 0.0
     private var lastSave = 0L
     private var tracks = JSONArray()
@@ -74,6 +79,12 @@ internal class Playback(
 
     /** True while a quick reaction matters: until the file plays, and right before it ends. */
     val eager get() = !loaded || (!paused && duration > 0 && duration - position < 1)
+
+    /** Whether nothing would play if left alone. */
+    val resting get() = loaded && paused
+
+    /** Where to go on after closing this session early. The library keeps less, such as nothing of the first minute. */
+    val point: Double? get() = position.takeUnless { ended }
 
     private fun applyFit() = command("set", "panscan", if (fill) "1" else "0")
 
@@ -102,6 +113,7 @@ internal class Playback(
         previous.command("set", "pause", "yes")
         previous.save()
         handle = previous.handle
+        hidden = previous.hidden
         previous.handle = 0
         retired += previous.files
         previous.files.clear()
@@ -111,10 +123,11 @@ internal class Playback(
     }
 
     /** Continues with the engine of a previous session on the same surface, if there is one. */
-    fun open(surface: Surface, width: Int, height: Int, startPaused: Boolean, previous: Playback? = null) {
+    fun open(surface: Surface?, width: Int, height: Int, startPaused: Boolean, previous: Playback? = null) {
         previous?.let(::take)
         val resume = start ?: library.resume(progressKey)
         initialPosition = resume
+        position = resume
         peeking = library.watched(progressKey)
         opened = SystemClock.elapsedRealtime()
         paused = startPaused
@@ -130,14 +143,40 @@ internal class Playback(
                 "fd://${source.file.fd}"
             }
         }
-        if (handle == 0L) handle = Engine.create(context.applicationContext, surface)
+        if (handle == 0L) handle = Engine.create(context.applicationContext, checkNotNull(surface) { "No surface" })
         check(handle != 0L) { "Cannot initialize mpv" }
-        resize(width, height)
+        if (surface != null) show(surface, width, height)
         command("loadfile", video, "replace", "-1", "start=$resume")
     }
 
-    fun resize(width: Int, height: Int) {
+    /** Goes on without a picture, so the surface can disappear. False when there is no sound to go on with. */
+    fun hide(): Boolean {
+        if (hidden) return true
+        if (!loaded || paused || read("current-tracks/audio/id") == null) return false
+        // Without a video track nothing is decoded for it. Changing the output waits until the surface is unused.
+        command("set", "vid", "no")
+        command("set", "vo", "null")
+        check(Engine.surface(handle, null) >= 0) { "Cannot leave the surface" }
+        hidden = true
+        return true
+    }
+
+    /** Adjusts to the size of the surface, and brings the picture back after [hide]. */
+    fun show(surface: Surface, width: Int, height: Int) {
+        if (hidden) check(Engine.surface(handle, surface) >= 0) { "Cannot use the surface" }
         command("set", "android-surface-size", "${width}x$height")
+        if (!hidden) return
+        hidden = false
+        command("set", "vo", "gpu")
+        command("set", "vid", video() ?: "auto")
+    }
+
+    private fun video(): String? {
+        for (i in 0 until (read("track-list/count")?.toIntOrNull() ?: 0)) {
+            val key = "track-list/$i/"
+            if (read(key + "type") == "video" && read(key + "albumart") != "yes") return read(key + "id")
+        }
+        return null
     }
 
     fun pause() {
@@ -237,7 +276,7 @@ internal class Playback(
         val wasPaused = paused
         paused = read("pause") == "yes"
         duration = seconds("duration") ?: duration
-        var ended = read("eof-reached") == "yes" && duration > 0 && read("seeking") != "yes"
+        ended = read("eof-reached") == "yes" && duration > 0 && read("seeking") != "yes"
         // Losing the drive also looks like the end of the file. Never record that as watched.
         // Android can take a moment to notice, so an early end on a drive has to last before it counts.
         if (ended && (seconds("time-pos") ?: position) < duration - 10) {
@@ -284,7 +323,7 @@ internal class Playback(
         }
         // Null leaves a field out: the quality of a local file, a shape that isn't known yet.
         emit(JSONObject().put("quality", media?.quality).put("portrait", portrait).put("loaded", parts).put("stats", stats).put("type", "player").put("id", id).put("paused", paused)
-            .put("ended", ended).put("fill", fill)
+            .put("ended", ended).put("fill", fill).put("background", hidden)
             .put("position", position).put("duration", duration).put("tracks", tracks))
     }
 

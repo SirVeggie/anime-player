@@ -1,6 +1,7 @@
 package dev.anime.player
 
 import android.content.Context
+import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.SystemClock
@@ -25,6 +26,9 @@ internal class MediaButtons(context: Context, private val handler: Handler) : Au
     private var state = PlaybackState.STATE_NONE
     private var position = 0L
     private var updated = 0L
+    private var title = ""
+    private var series = ""
+    private var duration = 0L
 
     init {
         session.setCallback(object : MediaSession.Callback() {
@@ -44,6 +48,19 @@ internal class MediaButtons(context: Context, private val handler: Handler) : Au
     }
 
     val active get() = session.isActive
+    val token: MediaSession.Token get() = session.sessionToken
+
+    /** What the lock screen shows. */
+    fun describe(title: String, series: String) {
+        this.title = title
+        this.series = series
+        duration = 0
+        describe()
+    }
+
+    private fun describe() = session.setMetadata(MediaMetadata.Builder()
+        .putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_ARTIST, series)
+        .putLong(MediaMetadata.METADATA_KEY_DURATION, if (duration > 0) duration else -1).build())
 
     fun open() {
         open = true
@@ -57,14 +74,18 @@ internal class MediaButtons(context: Context, private val handler: Handler) : Au
         report(PlaybackState.STATE_NONE, 0)
     }
 
-    /** In the background there is no player to control, so the buttons are left to other apps. */
+    /** In the background there is usually no player to control, so the buttons are left to other apps. */
     fun visible(value: Boolean) {
         visible = value
         session.isActive = open && value
     }
 
-    fun update(paused: Boolean, seconds: Double) {
+    fun update(paused: Boolean, seconds: Double, length: Double = 0.0) {
         if (!open) return
+        if ((length * 1000).toLong() != duration) {
+            duration = (length * 1000).toLong()
+            describe()
+        }
         val now = if (paused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING
         val to = (seconds * 1000).toLong()
         val expected = position + if (paused) 0 else SystemClock.elapsedRealtime() - updated

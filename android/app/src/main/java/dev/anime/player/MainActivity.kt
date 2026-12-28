@@ -72,6 +72,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var pcLibrary: JSONObject? = null
     private var playback: Playback? = null
     private var startPaused = false
+    /** When playback without a screen last had something to do, and when the CPU was last kept awake for it. */
+    private var busyAt = 0L
+    private var wokenAt = 0L
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,12 +125,74 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         // A restored activity still carries the link it was once opened with.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) openLink(intent)
         web.loadUrl("https://appassets.androidplatform.net/index.html")
-        worker.scheduleWithFixedDelay({ guarded { playback?.let(::follow) } }, 250, 300, TimeUnit.MILLISECONDS)
+        worker.scheduleWithFixedDelay({ guarded { playback?.let(::follow); tend() } }, 250, 300, TimeUnit.MILLISECONDS)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openLink(intent)
+    }
+
+    /** The screen is off and the sound goes on. Only the UI thread changes it. */
+    @Volatile private var away = false
+    private var started = false
+    private val wake by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kinokoi:screen-off")
+            .apply { setReferenceCounted(false) }
+    }
+
+    /** False when playback should pause as usual, such as after leaving for another app. */
+    private fun goAway(): Boolean {
+        if (away) return true
+        if (!watching || !library.screenOff || getSystemService(PowerManager::class.java).isInteractive) return false
+        if (!PlayingService.start(this, buttons.token)) return false
+        away = true
+        enqueue {
+            busyAt = SystemClock.elapsedRealtime()
+            wokenAt = 0
+            if (playback?.hide() != true) {
+                rest()
+                runOnUiThread { comeBack() }
+            } else tend()
+        }
+        return true
+    }
+
+    private fun comeBack() {
+        if (!away) return
+        away = false
+        PlayingService.stop()
+        if (!started) buttons.visible(false)
+    }
+
+    /** Keeps the CPU awake while the sound goes on without a screen. After a long pause, playback ends. */
+    private fun tend() {
+        if (!away) return
+        val session = playback ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!session.resting) {
+            busyAt = now
+            // Runs out by itself, which leaves enough time to start the next episode.
+            if (wokenAt == 0L || now - wokenAt > WAKE / 2) {
+                wokenAt = now
+                wake.acquire(WAKE)
+            }
+        } else if (now - busyAt > PATIENCE) {
+            suspendPlayback()
+            runOnUiThread { comeBack() }
+        }
+    }
+
+    private fun rest() {
+        startPaused = true
+        playback?.let { it.pause(); syncPc() }
+    }
+
+    /** Closes the engine but keeps the place, for when the player is on screen again. */
+    private fun suspendPlayback() {
+        startPaused = true
+        playback?.let { requestedStart = it.point }
+        stopPlayback()
     }
 
     private var following: Playback? = null
@@ -277,7 +342,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             when (data.optString("type")) {
                 "player" -> {
                     watching = !data.getBoolean("paused")
-                    buttons.update(!watching, data.getDouble("position"))
+                    buttons.update(!watching, data.getDouble("position"), data.getDouble("duration"))
                     if (data.has("portrait")) turn(data.getBoolean("portrait"))
                 }
                 "transfer" -> downloading = data.has("active")
@@ -419,6 +484,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         artwork.suspended = enabled
         if (enabled) buttons.open() else buttons.shut()
         if (!enabled) {
+            comeBack()
             if (transfers.isInitialized()) transfers.value.watch(null)
             audio.abandonAudioFocusRequest(focus)
             watching = false
@@ -516,6 +582,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
                 library.setRotate(message.getBoolean("enabled"))
                 snapshot()
             }
+            "screenOff" -> enqueue {
+                library.setScreenOff(message.getBoolean("enabled"))
+                snapshot()
+            }
             "skip" -> enqueue {
                 library.setSkip(message.getInt("seconds"))
                 snapshot()
@@ -576,6 +646,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             "forget" -> enqueue { library.forget(message.getString("id")); scanError = null; snapshot(); transfers.value.refreshStorage() }
             "play" -> {
                 immersive(true)
+                buttons.describe(message.optString("title"), message.optString("series"))
                 hold()
                 transfers.value.watch(message.optString("pcSeries").ifBlank { null }?.let { Watching(it, message.optString("pc").ifBlank { null }) })
                 val granted = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
@@ -663,10 +734,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun attach(previous: Playback? = null) {
-        val surface = screen?.takeIf { it.isValid } ?: return
+        val surface = screen?.takeIf { it.isValid }
+        // With the screen off, the next episode takes over an engine that already plays without one.
+        if (surface == null && previous?.hidden != true) return
         val id = requested ?: return
         val current = playback
-        if (current != null) current.resize(width, height)
+        if (current != null) surface?.let { current.show(it, width, height) }
         else {
             fun item(source: String): JSONObject? {
                 val files = pcLibrary?.optJSONArray("files") ?: return null
@@ -704,8 +777,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         enqueue {
             screen = null
-            startPaused = true
-            stopPlayback()
+            if (playback?.hidden != true) suspendPlayback()
         }
     }
 
@@ -716,6 +788,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var ready = false
     override fun onStart() {
         super.onStart()
+        started = true
         buttons.visible(true)
         if (ready) {
             drivesChanged()
@@ -724,19 +797,25 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onPause() {
-        enqueue {
-            startPaused = true
-            playback?.let { it.pause(); syncPc() }
-        }
+        if (!goAway()) enqueue(::rest)
         super.onPause()
     }
 
+    override fun onResume() {
+        super.onResume()
+        comeBack()
+        // The surface can have survived a short look away.
+        enqueue { if (playback?.hidden == true) attach() }
+    }
+
     override fun onStop() {
-        buttons.visible(false)
+        started = false
+        buttons.visible(away)
         super.onStop()
     }
 
     override fun onDestroy() {
+        comeBack()
         buttons.close()
         // A new activity may already have taken over.
         if (link.listener === linkChanged) link.listener = null
@@ -750,10 +829,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         enqueue {
             stopPlayback()
             if (catalog.isInitialized()) library.close()
+            if (wake.isHeld) wake.release()
         }
         worker.shutdown()
         root.removeView(web)
         web.destroy()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val WAKE = 60_000L
+        const val PATIENCE = 10 * 60_000L
     }
 }

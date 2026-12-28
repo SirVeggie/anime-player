@@ -61,6 +61,12 @@ class Library internal constructor(private val context: Context, private val pos
     }
     val rotate get() = categories.getBoolean("rotate", true)
 
+    /** Whether the sound goes on after the screen is turned off in the player. */
+    fun setScreenOff(enabled: Boolean) {
+        categories.edit().putBoolean("screenOff", enabled).apply()
+    }
+    val screenOff get() = categories.getBoolean("screenOff", false)
+
     /** Seconds of one double tap in the player. */
     val skip get() = categories.getInt("skip", 10)
     fun setSkip(seconds: Int) {
@@ -297,7 +303,7 @@ class Library internal constructor(private val context: Context, private val pos
                 .put("watched", if (c.isNull(4)) null else c.getInt(4) != 0))
         }
         return JSONObject().put("history", history).put("chosen", JSONObject(overrides.all.toMap())).put("categories", order).put("type", "library").put("version", BuildConfig.VERSION_NAME)
-            .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true)).put("rotate", rotate).put("skip", skip)
+            .put("autoSkip", timing.getBoolean("auto", false)).put("dimAway", categories.getBoolean("dimAway", true)).put("rotate", rotate).put("screenOff", screenOff).put("skip", skip)
             .put("sort", categories.getString("sort", null)).put("flat", JSONArray(categories.getStringSet("flat", null).orEmpty())).put("folders", folders).put("episodes", episodes)
     }
 

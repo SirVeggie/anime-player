@@ -88,6 +88,8 @@ export interface LibraryEvent {
   dimAway?: boolean;
   /** Turn the screen to match the video. On unless turned off. */
   rotate?: boolean;
+  /** Keep the sound going after the screen is turned off. Off unless turned on. */
+  screenOff?: boolean;
   /** Seconds of one double tap in the player. */
   skip?: number;
   sort?: Sort;
@@ -104,6 +106,8 @@ export interface PlayerEvent {
   duration: number;
   paused: boolean;
   ended: boolean;
+  /** Only the sound plays, with the screen off. */
+  background?: boolean;
   fill: boolean;
   tracks: Track[];
   /** What of a stream is on this device, as [from, to] between 0 and 1. */
@@ -205,7 +209,7 @@ export type NativeAction =
   | { action: "score"; id: string; score?: number }
   | { action: "removal"; id: string; token?: string }
   | { action: "deleteOriginals"; ids: string[] }
-  | { action: "autoSkip" | "dimAway" | "rotate"; enabled: boolean }
+  | { action: "autoSkip" | "dimAway" | "rotate" | "screenOff"; enabled: boolean }
   | { action: "skip"; seconds: number }
   | { action: "sort"; value: Sort }
   | { action: "flat"; sort: Sort; enabled: boolean }
@@ -231,7 +235,7 @@ export type NativeAction =
   | { action: "addFolder" }
   | { action: "scan" }
   | { action: "syncProgress"; folder: string }
-  | { action: "play"; id: string; pc?: string; pcSeries?: string; stream?: string; nextStream?: string; nextOriginal?: boolean; original?: boolean; start?: number; paused?: boolean }
+  | { action: "play"; id: string; title?: string; series?: string; pc?: string; pcSeries?: string; stream?: string; nextStream?: string; nextOriginal?: boolean; original?: boolean; start?: number; paused?: boolean }
   | { action: "close" }
   | { action: "toggle" }
   | { action: "fit" }

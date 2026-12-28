@@ -39,6 +39,7 @@ interface Library {
   autoSkip?: boolean;
   dimAway?: boolean;
   rotate?: boolean;
+  screenOff?: boolean;
   skip?: number;
   sort?: Sort;
   flat?: Sort[];
@@ -146,7 +147,7 @@ export function App() {
         setUpdate(event);
         break;
       case "library":
-        setLibrary({ loaded: true, history: event.history, chosen: event.chosen, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, rotate: event.rotate, skip: event.skip, sort: event.sort, flat: event.flat, version: event.version });
+        setLibrary({ loaded: true, history: event.history, chosen: event.chosen, categories: event.categories, folders: event.folders, episodes: event.episodes, scanning: event.scanning, scanError: event.scanError, autoSkip: event.autoSkip, dimAway: event.dimAway, rotate: event.rotate, screenOff: event.screenOff, skip: event.skip, sort: event.sort, flat: event.flat, version: event.version });
         break;
       case "player":
         // Right after a quality change, the last events of the old stream can still arrive.
@@ -257,7 +258,7 @@ export function App() {
     const index = list.findIndex(e => e.id === ep.id);
     if (save && from && stream && transfer.online && !transfer.queued?.includes(stream)) download([stream], targetFor(from, storage));
     const original = save || ep.remote?.quality === 0 || (!!stream && transfer.queued?.includes(stream));
-    post({ action: "play", id: ep.id, ...pcNames(ep, list), start, stream, original, ...ahead(index >= 0 ? list[index + 1] : undefined, save) });
+    post({ action: "play", id: ep.id, title: ep.title, series: from?.title, ...pcNames(ep, list), start, stream, original, ...ahead(index >= 0 ? list[index + 1] : undefined, save) });
   }, [transfer.online, transfer.queued, series, ahead, download, storage]);
 
   useEffect(() => {
@@ -288,7 +289,7 @@ export function App() {
       const save = session.save && quality === 0;
       setSession({ id: session.id, stream: session.stream, save, quality, state: null, error: null, receivedAt: performance.now() });
       post({ action: "streaming", quality, preload: streaming.preload, limit: streaming.limit });
-      post({ action: "play", id: session.id, ...pcNames(ep, list), stream: session.stream, start, paused, original: quality === 0, ...ahead(list[idx + 1], save) });
+      post({ action: "play", id: session.id, title: ep?.title, series: playing?.title, ...pcNames(ep, list), stream: session.stream, start, paused, original: quality === 0, ...ahead(list[idx + 1], save) });
     };
     const onPrevious = idx > 0 && canPlay(list[idx - 1], transfer.online) ? () => play(list[idx - 1], undefined, session.save) : undefined;
     const onNext = next ? () => play(next, undefined, session.save) : undefined;
@@ -330,6 +331,7 @@ export function App() {
         <SettingsPage streaming={streaming} version={library.version} update={update.version} backRef={pageBack} dimAway={library.dimAway !== false}
           skip={library.skip ?? 10} setSkip={seconds => { setLibrary(l => ({ ...l, skip: seconds })); post({ action: "skip", seconds }); }}
           rotate={library.rotate !== false} setRotate={enabled => { setLibrary(l => ({ ...l, rotate: enabled })); post({ action: "rotate", enabled }); }}
+          screenOff={!!library.screenOff} setScreenOff={enabled => { setLibrary(l => ({ ...l, screenOff: enabled })); post({ action: "screenOff", enabled }); }}
           setDimAway={enabled => { setLibrary(l => ({ ...l, dimAway: enabled })); post({ action: "dimAway", enabled }); }} autoSkip={!!library.autoSkip} setAutoSkip={setAutoSkip} skipWatched={storage.skipWatched}
           smart={storage.smart} setSmart={enabled => { setStorage(s => ({ ...s, smart: enabled })); post({ action: "smart", enabled }); }}
           setSkipWatched={enabled => { setStorage(s => ({ ...s, skipWatched: enabled })); post({ action: "skipWatched", enabled }); }}/>

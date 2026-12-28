@@ -155,8 +155,8 @@ export function DataPage({ sync, titles, link, backRef, transfer: t, storage, fo
   </div>;
 }
 
-export function SettingsPage({ streaming, version, update, backRef, dimAway, setDimAway, rotate, setRotate, skip, setSkip, autoSkip, setAutoSkip, skipWatched, setSkipWatched, smart, setSmart }: {
-  streaming: Streaming; version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; rotate: boolean; setRotate: (on: boolean) => void; skip: number; setSkip: (seconds: number) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void; smart: boolean; setSmart: (on: boolean) => void;
+export function SettingsPage({ streaming, version, update, backRef, dimAway, setDimAway, rotate, setRotate, screenOff, setScreenOff, skip, setSkip, autoSkip, setAutoSkip, skipWatched, setSkipWatched, smart, setSmart }: {
+  streaming: Streaming; version?: string; update?: string; backRef: MutableRefObject<(() => boolean) | null>; dimAway: boolean; setDimAway: (on: boolean) => void; rotate: boolean; setRotate: (on: boolean) => void; screenOff: boolean; setScreenOff: (on: boolean) => void; skip: number; setSkip: (seconds: number) => void; autoSkip: boolean; setAutoSkip: (on: boolean) => void; skipWatched: boolean; setSkipWatched: (on: boolean) => void; smart: boolean; setSmart: (on: boolean) => void;
 }) {
   const [notices, setNotices] = useState(false);
   useEffect(() => {
@@ -175,6 +175,7 @@ export function SettingsPage({ streaming, version, update, backRef, dimAway, set
         <h2 className="section-title">Playback</h2>
         <Check label="Auto-skip openings and endings" note="Also in the player. Applies to every series." on={autoSkip} change={setAutoSkip}/>
         <Check label="Force rotation" note="Turns the screen to landscape or portrait to match the video." on={rotate} change={setRotate}/>
+        <Check label="Keep playing with the screen off" note="The sound goes on when you turn off the screen in the player, also through the next episodes." on={screenOff} change={setScreenOff}/>
         <SkipSetting value={skip} change={setSkip}/>
       </section>
       <StreamSettings state={streaming}/>

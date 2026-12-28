@@ -63,6 +63,10 @@ class MainActivityTest {
         library.setSkip(15)
         assertEquals(15, Library(activity).run { skip.also { close() } })
         library.setSkip(10)
+        assertFalse(library.screenOff)
+        library.setScreenOff(true)
+        assertTrue(Library(activity).run { screenOff.also { close() } })
+        library.setScreenOff(false)
         library.close()
         controller.pause().stop().destroy()
     }
@@ -91,6 +95,26 @@ class MainActivityTest {
         buttons.visible(true)
         assertFalse("closed", buttons.active)
         buttons.close()
+    }
+
+    @Test fun serviceShowsThePlayerAndAlwaysReachesTheForeground() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val session = android.media.session.MediaSession(app, "test")
+        assertTrue(PlayingService.start(app, session.sessionToken))
+        val service = Robolectric.buildService(PlayingService::class.java, shadowOf(app).nextStartedService).create().startCommand(0, 1)
+        assertNotNull(shadowOf(service.get()).lastForegroundNotification)
+        assertFalse(shadowOf(service.get()).isStoppedBySelf)
+        PlayingService.stop()
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        service.destroy()
+        // Turned on again before the service came up.
+        assertTrue(PlayingService.start(app, session.sessionToken))
+        PlayingService.stop()
+        val late = Robolectric.buildService(PlayingService::class.java, shadowOf(app).nextStartedService).create().startCommand(0, 1)
+        assertNotNull(shadowOf(late.get()).lastForegroundNotification)
+        assertTrue(shadowOf(late.get()).isStoppedBySelf)
+        late.destroy()
+        session.release()
     }
 
     private fun link(name: String) = Intent(Intent.ACTION_VIEW, Uri.parse("kinokoi://pair#" + Base64.getUrlEncoder().withoutPadding()

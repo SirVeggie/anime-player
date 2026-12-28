@@ -187,7 +187,7 @@ export function Player(props: {
   const subs = tracks.filter((t) => t.type === "sub");
   const advanced = useRef(false);
   useEffect(() => {
-    if (st?.ended && !advanced.current && scrub === null && !pendingSeek && !session.error && !document.hidden) {
+    if (st?.ended && !advanced.current && scrub === null && !pendingSeek && !session.error && (!document.hidden || st.background)) {
       advanced.current = true;
       props.onEnd();
     }

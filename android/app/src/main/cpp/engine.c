@@ -58,6 +58,22 @@ void API(destroy)(JNIEnv *env, jobject self, jlong handle) {
     release(env, (Player *)(intptr_t)handle);
 }
 
+// Moves the engine to another Surface, or off the last one with null. The video output has to be shut before.
+jint API(surface)(JNIEnv *env, jobject self, jlong handle, jobject surface) {
+    Player *p = (Player *)(intptr_t)handle;
+    jobject held = surface ? (*env)->NewGlobalRef(env, surface) : NULL;
+    if (surface && !held) return MPV_ERROR_NOMEM;
+    int64_t wid = (intptr_t)held;
+    int result = mpv_set_option(p->mpv, "wid", MPV_FORMAT_INT64, &wid);
+    if (result < 0) {
+        if (held) (*env)->DeleteGlobalRef(env, held);
+        return result;
+    }
+    if (p->surface) (*env)->DeleteGlobalRef(env, p->surface);
+    p->surface = held;
+    return result;
+}
+
 // Commands use only internal ASCII names, numeric values and fd:// descriptors.
 jint API(command)(JNIEnv *env, jobject self, jlong handle, jobjectArray args) {
     Player *p = (Player *)(intptr_t)handle;

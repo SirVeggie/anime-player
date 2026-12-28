@@ -52,6 +52,9 @@ uses a decoded still when available and falls back to initials.
    for some profiles.
 4. Pause, leave the app, restart, and check Continue watching. Confirm the
    folder still opens. Test losing focus, headphones and screen lock.
+   After a lock in the first minute, the player still has its place. With Keep playing with
+   the screen off, check the sound, the lock screen controls, the picture after unlocking and
+   the change to the next episode. Going to another app always pauses.
 5. Rescan, then forget a folder and verify that the source files remain.
 
 ## Third-party components
