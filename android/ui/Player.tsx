@@ -23,6 +23,8 @@ const DOUBLE_TAP_MS = 280;
 const HOLD_MS = 400;
 const HOLD_EDGE = 0.25;
 const HOLD_RATE = 2;
+/** A slide starting this close (px) to a screen edge is meant for the phone: back, home or notifications. */
+const SYSTEM_EDGE = 40;
 const SKIP_PROMPT_MS = 5000;
 
 export function Player(props: {
@@ -215,7 +217,7 @@ export function Player(props: {
     seekTo(seconds);
   };
   const gesture = useRef<{
-    id: number; x: number; y: number; from: number; target: number; axis?: "x" | "y" | "hold";
+    id: number; x: number; y: number; from: number; target: number; edge: boolean; axis?: "x" | "y" | "hold" | "ignored";
   } | null>(null);
   // Doubles as the wait before a hold and as its rewind clock.
   const holdTimer = useRef<number | undefined>(undefined);
@@ -258,9 +260,11 @@ export function Player(props: {
           if (!st) return poke();
           if (!e.isPrimary || original.current !== null) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          gesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: position, target: position };
+          const { clientWidth: w, clientHeight: h } = e.currentTarget;
+          const edge = Math.min(e.clientX, w - e.clientX, e.clientY, h - e.clientY) < SYSTEM_EDGE;
+          gesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: position, target: position, edge };
           window.clearTimeout(holdTimer.current);
-          const x = e.clientX / e.currentTarget.clientWidth;
+          const x = e.clientX / w;
           const side = x > 1 - HOLD_EDGE ? "forward" : x < HOLD_EDGE ? "back" : null;
           if (!side || session.error || duration <= 0 || (side === "forward" && st.ended)) return;
           holdTimer.current = window.setTimeout(() => holdLatest.current(side), HOLD_MS);
@@ -273,7 +277,7 @@ export function Player(props: {
           const begin = !g.axis;
           if (begin) {
             if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
-            g.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+            g.axis = g.edge ? "ignored" : Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
             window.clearTimeout(tapTimer.current);
             window.clearTimeout(holdTimer.current);
             lastTap.current = null;

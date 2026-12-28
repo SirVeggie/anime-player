@@ -240,6 +240,10 @@ per kind per playback so seeking back lets you watch a skipped sequence.
 With it off, a skip button shows for five seconds when an opening or ending
 starts, then only while the controls are visible.
 
+Slides on the video that start within 40 px of a screen edge are ignored, since
+they are usually meant for the phone (back, home, notifications). Taps and holds
+still work there.
+
 **Score** beside the category shows the series' AniList score and changes it. The PC does this
 with its own AniList login, so it has to be on, logged in and have the series linked.
 The login never reaches the device. Deleting a series is separate and doesn't touch the
